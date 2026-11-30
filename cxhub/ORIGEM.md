@@ -336,6 +336,27 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
   `processCancellation` e `gravarLinhaSemCosmos`, e os casos da trava nas rotas. Testes mudados: o que a rota repassa ao
   `processResend`, ao `processRefund` e ao `processCancellation`.
 
+- O catálogo da Ápice só oferece o SKU que existe no Tiny do varejo (2026-11-30). O robô que cria o reenvio da Ápice no
+  Olist do varejo (empresas `AP COSMETICS`) devolvia a linha quando a coluna O trazia um SKU que não existe lá: 6 linhas
+  de 05 a 24/11, todas por mimo (10533 quatro vezes, 01354 e 15516). O 10533 (Necessaire Verde) está no
+  `gold.dim_produto_gobeauty` e no Tiny só nas empresas de atacado. O `comOTiny` só tirava o SKU **inativo** na cópia
+  do cadastro do Tiny; o que **faltava** nela passava. E essa cópia (`api.vw_tiny_cadastro_produtos`) parou em
+  16/09/2025: ela sozinha cortaria o produto lançado depois, como o Noor Elixir (20922), vendido milhares de vezes no
+  varejo. O que mudou:
+  - `shared/lib/datamart/catalogo.ts`: o `comOTiny` só deixa o SKU com prova no varejo (`existeNoVarejo`): ativo na cópia
+    do cadastro **ou** vendido no varejo nos últimos dias. O `montarCatalogo` ganhou o parâmetro `vendidosNoVarejo` (só
+    vale na Ápice);
+  - `shared/lib/datamart/catalogoServer.ts`: a consulta `SQL_VENDIDOS_NO_VAREJO_DA_APICE` (os códigos dos itens dos
+    pedidos do Tiny do ES, do RJ e de SP nos últimos `DIAS_DE_VENDA_NO_VAREJO` = 180 dias, que o Data Mart atualiza todo
+    dia), em paralelo com as outras duas, com teto de 15 s (`TETO_DAS_VENDAS_NO_VAREJO_MS`; ~2,3 s medidos com o banco
+    aquecido). A falha dela sobe como a das outras: 502, e nada fica guardado;
+  - conferido no banco 43 em 30/11: dos 60 SKUs usados como mimo ou troca na planilha de 05 a 24/11, saem só os 3 que o
+    robô recusou. O catálogo da Ápice perde ~108 SKUs sem prova no varejo (94 deles só existem no atacado).
+
+  A Central de Tickets repete o mesmo filtro no proxy dela (segunda trava). Testes: o bloco "Ápice: só fica o SKU com
+  prova de que existe no Tiny do varejo" em `integration/api-datamart-products.test.ts`, e o primeiro caso de lá passou a
+  esperar as 3 consultas.
+
 ## Testes
 
 - Mudados para o contrato novo: `shared/gchatAlert.test.ts` e `shared/gravarLinhaAviso.test.ts` (Slack, e dois casos

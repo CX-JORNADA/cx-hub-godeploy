@@ -37,6 +37,27 @@ order by codigo,
     then to_timestamp(data_criacao, 'DD/MM/YYYY HH24:MI:SS') end desc nulls last,
   empresa, id`;
 
+/** Quantos dias de venda no varejo provam que o SKU ainda existe no Tiny (a prova que a cópia do cadastro não dá). */
+export const DIAS_DE_VENDA_NO_VAREJO = 180;
+
+/**
+ * A consulta das vendas leva ~2,3 s com o banco aquecido (medido em 2026-11-30, ~1,35 milhão de itens em 180 dias) e
+ * passa disso com ele frio: os 5 s padrão do Metabase ficariam no limite. Ela roda junto das outras duas, e o catálogo
+ * fica 6 h guardado, então o teto maior só pesa na primeira leitura.
+ */
+export const TETO_DAS_VENDAS_NO_VAREJO_MS = 15_000;
+
+/**
+ * Os códigos numéricos vendidos no Tiny do varejo da Ápice (as empresas `AP COSMETICS` do ES, do RJ e de SP) nos últimos
+ * `DIAS_DE_VENDA_NO_VAREJO` dias. São as tabelas de pedidos do Tiny, que o Data Mart atualiza todo dia, ao contrário da
+ * cópia do cadastro (parada em 16/09/2025). O pedido entra pela data (índice) e os itens pelo `id_pedido`.
+ */
+export const SQL_VENDIDOS_NO_VAREJO_DA_APICE = ['es', 'rj', 'sp']
+    .map((cd) => `select i.codigo_produto from api.tiny_pedidos_ap_cosmetics_${cd}_itens i
+where i.codigo_produto ~ '^[0-9]+$'
+  and i.id_pedido in (select p.id_pedido from api.tiny_pedidos_ap_cosmetics_${cd} p where p.data_pedido >= current_date - ${DIAS_DE_VENDA_NO_VAREJO})`)
+    .join('\nunion\n');
+
 const texto = (valor: unknown): string => (valor === null || valor === undefined ? '' : String(valor));
 
 function linhaDoDataMart([sku, nome, ativo, codigoShopify, preco]: unknown[]): LinhaDoDataMart {
@@ -53,8 +74,8 @@ function linhaDoTiny([codigo, nome, ativo]: unknown[]): LinhaDoTiny {
     return { codigo: texto(codigo), nome: texto(nome), ativo: ativo === true };
 }
 
-async function consultar(sql: string, oQue: string): Promise<unknown[][]> {
-    const linhas = await consultarDataMart(sql);
+async function consultar(sql: string, oQue: string, opcoes: { timeoutMs?: number } = {}): Promise<unknown[][]> {
+    const linhas = await consultarDataMart(sql, opcoes);
     if (linhas.length >= LIMITE_DE_LINHAS_DO_METABASE) {
         console.warn(`[Catálogo] ${oQue}: ${linhas.length} linhas, o limite do Metabase — o catálogo pode ter vindo cortado`);
     }
@@ -65,17 +86,21 @@ const guardados = new Map<MarcaDoCatalogo, { validoAte: number; produtos: Catalo
 
 /**
  * O catálogo da marca: do cache, se foi lido há menos de `VALIDADE_DO_CATALOGO_MS`, ou do Data Mart (a Ápice lê também o
- * Tiny). Falha do Metabase sobe como `MetabaseError` e nada é guardado.
+ * cadastro e as vendas do Tiny do varejo). Falha do Metabase, em qualquer das consultas, sobe como `MetabaseError` e nada
+ * é guardado: sem a prova do varejo, a Ápice não monta um catálogo que o robô do Olist recusaria.
  */
 export async function catalogoDaMarca(marca: MarcaDoCatalogo, agora: number = Date.now()): Promise<CatalogoItem[]> {
     const guardado = guardados.get(marca);
     if (guardado && guardado.validoAte > agora) return guardado.produtos;
 
-    const [linhas, tiny] = await Promise.all([
+    const [linhas, tiny, vendidos] = await Promise.all([
         consultar(sqlDoCatalogo(marca), `catálogo da ${marca}`),
         marca === 'apice' ? consultar(SQL_DO_TINY_DA_APICE, 'Tiny da Ápice') : Promise.resolve([]),
+        marca === 'apice'
+            ? consultar(SQL_VENDIDOS_NO_VAREJO_DA_APICE, 'vendas no varejo da Ápice', { timeoutMs: TETO_DAS_VENDAS_NO_VAREJO_MS })
+            : Promise.resolve([]),
     ]);
-    const produtos = montarCatalogo(marca, linhas.map(linhaDoDataMart), tiny.map(linhaDoTiny));
+    const produtos = montarCatalogo(marca, linhas.map(linhaDoDataMart), tiny.map(linhaDoTiny), vendidos.map(([codigo]) => texto(codigo)));
     guardados.set(marca, { validoAte: agora + VALIDADE_DO_CATALOGO_MS, produtos });
     return produtos;
 }

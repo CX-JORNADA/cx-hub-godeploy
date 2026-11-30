@@ -5,7 +5,10 @@ import { ehMarcaDoCatalogo, type CatalogoItem } from '../../../../shared/lib/dat
 import { catalogoDaMarca } from '../../../../shared/lib/datamart/catalogoServer';
 import { MetabaseError } from '../../../../shared/lib/metabase/index';
 
-/** A conferência do token no Cosmos e as duas consultas ao Metabase (em paralelo). */
+/**
+ * A conferência do token no Cosmos e as consultas ao Metabase em paralelo: o catálogo e, na Ápice, o cadastro e as vendas
+ * do Tiny do varejo (esta com teto de 15 s: `TETO_DAS_VENDAS_NO_VAREJO_MS`).
+ */
 export const maxDuration = 30;
 
 type Resposta = { products: CatalogoItem[] } | { error: string };

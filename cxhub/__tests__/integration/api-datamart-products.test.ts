@@ -49,9 +49,11 @@ beforeEach(() => {
     vi.stubEnv('METABASE_API_KEY', 'chave');
     vi.stubEnv('METABASE_DATABASE_ID', '43');
     tokenCosmos = 200;
-    respostaMetabase = (sql) => (sql.includes('vw_tiny_cadastro_produtos')
-        ? linhas([['30001', 'Escova Polvo', true]])
-        : linhas([['20001', '7898953490213 - Shampoo Nutritivo 300ml', true, null, 49.9], ['AP01041', 'Sérum Kokeshi', true, '20014', 99]]));
+    respostaMetabase = (sql) => {
+        if (sql.includes('vw_tiny_cadastro_produtos')) return linhas([['30001', 'Escova Polvo', true]]);
+        if (sql.includes('tiny_pedidos_ap_cosmetics')) return linhas([['20001']]);
+        return linhas([['20001', '7898953490213 - Shampoo Nutritivo 300ml', true, null, 49.9], ['AP01041', 'Sérum Kokeshi', true, '20014', 99]]);
+    };
     for (const m of ['log', 'warn', 'error'] as const) vi.spyOn(console, m).mockImplementation(() => {});
 });
 
@@ -74,8 +76,75 @@ describe('GET /api/datamart/products', () => {
             ],
         });
         expect(conferencias).toEqual([`${COSMOS}/organizations/3/carriers?per_page=1`]);
-        expect(consultas).toHaveLength(2);
+        expect(consultas).toHaveLength(3);
         expect(consultas[0]).toContain("marca = 'apice' and is_kit = false");
+        expect(consultas[2]).toContain('tiny_pedidos_ap_cosmetics_es_itens');
+    });
+
+    // 2026-11-30: o robô que cria o reenvio no Olist do varejo devolvia a linha com o mimo 10533 (só no Tiny do atacado).
+    describe('Ápice: só fica o SKU com prova de que existe no Tiny do varejo', () => {
+        beforeEach(() => {
+            respostaMetabase = (sql) => {
+                if (sql.includes('vw_tiny_cadastro_produtos')) {
+                    return linhas([['20683', 'Shampoo Cachos', true], ['20700', 'Máscara Antiga', false], ['20701', 'Leave-in Reativado', false]]);
+                }
+                if (sql.includes('tiny_pedidos_ap_cosmetics')) return linhas([['20922'], ['20701'], [' 35237 ']]);
+                return linhas([
+                    ['10533', 'Necessaire Verde', true, null, null],
+                    ['20922', '7908790701431-APICE NOOR ELIXIR MASCARA', true, null, 59.9],
+                    ['20683', 'Shampoo', true, null, 39.9],
+                    ['35237', 'Necessaire Puffer', true, null, null],
+                ]);
+            };
+        });
+
+        it('sai o SKU do Data Mart que não está na cópia do cadastro nem foi vendido no varejo', async () => {
+            instalarFetch();
+
+            const res = await pedir('brand=apice');
+
+            const skus = (await res.json()).products.map((p: { sku: string }) => p.sku);
+            expect(res.status).toBe(200);
+            expect(skus).not.toContain('10533');
+            expect(skus).not.toContain('20700');
+            expect(skus.sort()).toEqual(['20683', '20701', '20922', '35237']);
+        });
+
+        it('fica o produto novo, fora da cópia (parada em 09/2025), porque foi vendido no varejo', async () => {
+            instalarFetch();
+
+            const res = await pedir('brand=apice');
+
+            const noor = (await res.json()).products.find((p: { sku: string }) => p.sku === '20922');
+            expect(noor).toEqual({ id: fnv1a32('20922'), sku: '20922', name: 'APICE NOOR ELIXIR MASCARA', price: '59.90', is_kit: false, ativo: true });
+        });
+
+        it('a consulta das vendas pega os três CDs do varejo nos últimos 180 dias', async () => {
+            instalarFetch();
+
+            await pedir('brand=apice');
+
+            const vendas = consultas.find((sql) => sql.includes('tiny_pedidos_ap_cosmetics'))!;
+            for (const cd of ['es', 'rj', 'sp']) expect(vendas).toContain(`api.tiny_pedidos_ap_cosmetics_${cd}_itens`);
+            expect(vendas).toContain('current_date - 180');
+            expect(vendas).not.toContain('atacado');
+        });
+
+        it('falha da consulta das vendas ⇒ 502, e nada fica guardado (sem a prova, o catálogo não sai)', async () => {
+            instalarFetch();
+            const normal = respostaMetabase;
+            respostaMetabase = (sql) => (sql.includes('tiny_pedidos_ap_cosmetics')
+                ? new Response(JSON.stringify({ status: 'failed', error: 'canceling statement due to statement timeout' }), { status: 202 })
+                : normal(sql));
+
+            const res = await pedir('brand=apice');
+
+            expect(res.status).toBe(502);
+            respostaMetabase = normal;
+            const deNovo = await pedir('brand=apice');
+            expect(deNovo.status).toBe(200);
+            expect(consultas).toHaveLength(6);
+        });
     });
 
     it('a marca vem em qualquer caixa; Yenzah e Denavita leem só o Data Mart', async () => {

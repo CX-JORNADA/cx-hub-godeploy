@@ -99,10 +99,16 @@ type ItemSemId = Omit<CatalogoItem, 'id'>;
 
 /**
  * Só Ápice: o Tiny por cima do Data Mart. Para o mesmo SKU vale o nome do Tiny; o SKU numérico que só existe no Tiny
- * entra (ativo, sem preço), menos o de nome começando com "kit"; e o SKU que aparece no Tiny inativo em todas as
- * empresas sai.
+ * entra (sem preço), menos o de nome começando com "kit".
+ *
+ * **Só fica o SKU com prova de que existe no Tiny do varejo** (2026-11-30): ativo na cópia do cadastro das empresas
+ * `AP COSMETICS…` **ou** vendido no varejo nos últimos dias (`vendidosNoVarejo`). O reenvio da Ápice é criado no Olist
+ * do varejo, e o robô que o cria devolvia a linha quando o mimo não existia lá: o 10533 (Necessaire Verde) está no
+ * `dim_produto_gobeauty`, mas no Tiny só nas empresas de atacado. Antes, só saía o SKU inativo na cópia, e o que faltava
+ * nela passava. A cópia sozinha não basta: ela parou em 16/09/2025, e o produto lançado depois (o Noor Elixir, 20922)
+ * só tem a prova da venda.
  */
-function comOTiny(itens: ItemSemId[], tiny: LinhaDoTiny[]): ItemSemId[] {
+function comOTiny(itens: ItemSemId[], tiny: LinhaDoTiny[], vendidosNoVarejo: ReadonlySet<string>): ItemSemId[] {
     const doTiny = new Map<string, LinhaDoTiny>();
     for (const linha of tiny) {
         const codigo = linha.codigo.trim();
@@ -119,7 +125,12 @@ function comOTiny(itens: ItemSemId[], tiny: LinhaDoTiny[]): ItemSemId[] {
         if (noDataMart.has(codigo) || /^kit/i.test(nome)) continue;
         resultado.push({ sku: codigo, name: nome, price: '0.00', is_kit: false, ativo: true });
     }
-    return resultado.filter((item) => doTiny.get(item.sku)?.ativo !== false);
+    return resultado.filter((item) => existeNoVarejo(item.sku, doTiny, vendidosNoVarejo));
+}
+
+/** A prova de que o SKU existe no Tiny do varejo da Ápice: ativo na cópia do cadastro, ou vendido há pouco. */
+function existeNoVarejo(sku: string, doTiny: ReadonlyMap<string, LinhaDoTiny>, vendidosNoVarejo: ReadonlySet<string>): boolean {
+    return vendidosNoVarejo.has(sku) || doTiny.get(sku)?.ativo === true;
 }
 
 /**
@@ -127,12 +138,19 @@ function comOTiny(itens: ItemSemId[], tiny: LinhaDoTiny[]): ItemSemId[] {
  * ordem:
  * 1. descarta a linha cujo nome cita outra marca (`CITA_OUTRA_MARCA`) e tira o EAN da frente do nome;
  * 2. só Ápice: o SKU precisa ser numérico — senão vale o `codigo_shopify` numérico, e sem ele a linha sai;
- * 3. só Ápice: o Tiny por cima (`comOTiny`);
+ * 3. só Ápice: o Tiny por cima, e só fica o SKU com prova no varejo (`comOTiny`);
  * 4. um item por SKU, preferindo o ativo (empate: o primeiro na ordem das linhas, que a consulta ordena pelo SKU);
  * 5. ativos primeiro, depois pelo nome (`localeCompare` pt-BR) e, no empate, pelo SKU;
  * 6. o id de cada SKU (`idsDosSkus`).
+ *
+ * `vendidosNoVarejo` só vale na Ápice: os códigos vendidos no Tiny do varejo nos últimos dias (ver `comOTiny`).
  */
-export function montarCatalogo(marca: MarcaDoCatalogo, linhas: LinhaDoDataMart[], tiny: LinhaDoTiny[] = []): CatalogoItem[] {
+export function montarCatalogo(
+    marca: MarcaDoCatalogo,
+    linhas: LinhaDoDataMart[],
+    tiny: LinhaDoTiny[] = [],
+    vendidosNoVarejo: Iterable<string> = [],
+): CatalogoItem[] {
     const itens: ItemSemId[] = [];
     for (const linha of linhas) {
         if (CITA_OUTRA_MARCA[marca].test(linha.nome)) continue;
@@ -145,8 +163,9 @@ export function montarCatalogo(marca: MarcaDoCatalogo, linhas: LinhaDoDataMart[]
         itens.push({ sku, name: limparNome(linha.nome), price: precoDoCatalogo(linha.preco), is_kit: false, ativo: linha.ativo });
     }
 
+    const vendidos = new Set([...vendidosNoVarejo].map((codigo) => codigo.trim()));
     const porSku = new Map<string, ItemSemId>();
-    for (const item of marca === 'apice' ? comOTiny(itens, tiny) : itens) {
+    for (const item of marca === 'apice' ? comOTiny(itens, tiny, vendidos) : itens) {
         const anterior = porSku.get(item.sku);
         if (!anterior || (!anterior.ativo && item.ativo)) porSku.set(item.sku, item);
     }

@@ -1947,7 +1947,7 @@ export const ENDPOINTS: Endpoint[] = [
     "path": "/api/datamart/products",
     "tag": "Shopify e Data Mart",
     "summary": "Catálogo de produtos avulsos de uma marca sem Cosmos",
-    "description": "Confere o token no Cosmos (lendo uma transportadora da org da Lescent) e devolve o catálogo da marca lido do Data Mart pelo Metabase (gold.dim_produto_gobeauty, sem kits; na Ápice, também o Tiny), no formato dos produtos do Cosmos. O catálogo fica em cache na memória do Worker por 6 h por marca; o token é conferido em toda chamada.",
+    "description": "Confere o token no Cosmos (lendo uma transportadora da org da Lescent) e devolve o catálogo da marca lido do Data Mart pelo Metabase (gold.dim_produto_gobeauty, sem kits; na Ápice, também o cadastro e as vendas do Tiny do varejo, e só fica o SKU que existe lá), no formato dos produtos do Cosmos. O catálogo fica em cache na memória do Worker por 6 h por marca; o token é conferido em toda chamada.",
     "routeHeader": "x-cosmos-token",
     "params": [
       {
@@ -2056,7 +2056,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 502,
-        "description": "A conferência do token falhou (status inesperado, rede, ou COSMOS_API_URL ausente). Falha do Metabase dá {\"error\": \"Não foi possível ler o catálogo de produtos no Data Mart. Tente de novo em instantes.\"}.",
+        "description": "A conferência do token falhou (status inesperado, rede, ou COSMOS_API_URL ausente). Falha do Metabase, em qualquer das consultas (na Ápice, também a do cadastro ou a das vendas do Tiny), dá {\"error\": \"Não foi possível ler o catálogo de produtos no Data Mart. Tente de novo em instantes.\"}.",
         "example": {
           "error": "Não foi possível conferir o token no Cosmos."
         }
@@ -2072,7 +2072,9 @@ export const ENDPOINTS: Endpoint[] = [
     "notes": [
       "Erros em {error}, não em {code, message}.",
       "Nada da marca vai ao Cosmos: ele só confere o token, na org da Lescent.",
-      "Na Ápice, só SKUs numéricos entram; o Tiny dá o nome, acrescenta códigos ativos que faltam (sem preço, menos os que começam com kit) e tira os inativos em todas as empresas.",
+      "Na Ápice, só SKUs numéricos entram; o Tiny do varejo (empresas AP COSMETICS) dá o nome e acrescenta os códigos que faltam (sem preço, menos os que começam com kit).",
+      "Na Ápice, só fica o SKU com prova de que existe no Tiny do varejo, onde o reenvio é criado: ativo na cópia do cadastro, ou vendido no varejo nos últimos 180 dias. O SKU que só existe no atacado ou em nenhum dos dois sai (desde 2026-11-30: o mimo 10533 fazia o robô do Olist devolver o reenvio). A cópia do cadastro parou em 16/09/2025, por isso a venda também vale como prova.",
+      "Na Ápice, a consulta das vendas tem teto de 15 s (as outras, 5 s) e roda junto das outras duas.",
       "O Metabase corta a consulta em 2.000 linhas sem erro: um catálogo maior viria incompleto.",
       "O cache é por isolate do Worker e falha do Metabase não fica guardada: a chamada seguinte tenta de novo."
     ],
