@@ -57,8 +57,8 @@ não é `gdk_`.
 | GET | `/api/datamart/order-context?brand=apice\|yenzah\|denavita&order=` | O que o servidor vai gravar para o pedido (ADR-018): `nf` e `nfStatus` (`achada`, com o `nfOrigem`: `datamart`, `shopify` ou `intelipost`; `ausente`; ou `desconhecida`, com o `nfMotivo`: `sem_resposta`, `nf_fora_do_data_mart` ou `pedido_cancelado_no_tiny`), `cd`, `statusSugerido`, `avisos`, a composição dos `kits` e o que ficou em `naoConferidos`. Data Mart fora dá 200 com `desconhecida`, não erro. Sem cache |
 | GET | `/api/resend/data?origin=reenvio\|reembolso\|logistica` | Os dropdowns do formulário (app `rota-dados-cxhub`) |
 | POST | `/api/sheets/append` | Registra um reenvio da tela: dedup de 24 h (com a conferência no Data Mart junto, nas três sem Cosmos com planilha), Cosmos (`POST /resend`), fila e planilha. `testMode: true` não grava. O `data.fotoAvaria` (booleano, opcional) vai à fila como `foto_avaria` |
-| POST | `/api/reenvio/bot` | O reenvio do Typebot: busca o pedido, aplica as guardas e registra; toda dúvida vira registro sem automação. `testMode: true` não grava |
-| POST | `/api/refund/submit` | Registra um reembolso: chave Pix gravada como veio (toda marca com planilha), dedup de 24 h com a conferência no Data Mart junto, fila e planilha. O `data.damagePhotoSent` (booleano, opcional) vai à fila como `foto_avaria` |
+| POST | `/api/reenvio/bot` | O reenvio do Typebot: busca o pedido, aplica as guardas e registra; toda dúvida vira registro sem automação. `testMode: true` não grava. `crossDedup: true` barra o pedido com reembolso (`REFUND_EXISTS`, veja abaixo) |
+| POST | `/api/refund/submit` | Registra um reembolso: chave Pix gravada como veio (toda marca com planilha), dedup de 24 h com a conferência no Data Mart junto, fila e planilha. O `data.damagePhotoSent` (booleano, opcional) vai à fila como `foto_avaria`. `crossDedup: true` barra o pedido com reenvio (`RESEND_EXISTS`, veja abaixo) |
 | POST | `/api/cancellation/submit` | Registra um cancelamento junto do reenvio ou do reembolso: fila e planilha |
 | POST | `/api/refund/cancel` | Cancela o reembolso mais recente do pedido (fila, depois planilha) |
 | POST | `/api/refund/update` | Edita valor e motivo do reembolso |
@@ -291,6 +291,22 @@ quer dizer "registrado, não repita", e o chamador depende disso.
 
   Código: `cxhub/shared/lib/fila/semExecucao.ts`, `processResend.ts`, `processRefund.ts`, `processCancellation.ts` e
   `cxhub/shared/lib/sheets/gravarLinha.ts`.
+- **Reenvio e reembolso do mesmo pedido não andam juntos, para quem pede (2026-11-30, `crossDedup`).**
+  - **O problema:** o dedup de 24 h só via o mesmo tipo. O extravios-gobeaute (o lote de extravio, roubo, avaria e
+    devolvido) confere a base de tratativas do Supabase, que só carrega às 07:00 e às 14:00. Com isso, um reembolso
+    registrado à tarde deixava passar, no mesmo dia, um reenvio do mesmo pedido.
+  - **O que faz:** com `"crossDedup": true` no corpo, o `POST /api/reenvio/bot` procura um **reembolso** do pedido, e o
+    `POST /api/refund/submit` procura um **reenvio**. A regra é a do dedup (`solicitacaoRecenteNoRegistro`): fila + raw,
+    24 h, a mesma marca e o mesmo pedido, sem o cancelado nem o recusado pela DAG.
+  - **A resposta:** com um, `200` com `REFUND_EXISTS` ou `RESEND_EXISTS` e a mensagem de quem pediu e quando, sem
+    gravar nada. Sem conseguir ler o registro, `503 UNKNOWN_ERROR`; no bot, com `reason: RECORD_UNAVAILABLE`. Repetir é
+    seguro.
+  - **Quando roda:** antes de qualquer ERP, gateway ou gravação, também no modo de teste. No bot, roda antes do
+    interruptor `executeResend: false`.
+  - **Por que é opcional (decisão do usuário):** a tela do CX Hub (`rpaiagogroup/cx-hub`) não conhece código novo. No
+    reenvio ela mostraria o resultado em branco, e no reembolso "erro de conexão". O Typebot e o Portal também não os
+    conhecem. Quem manda o campo é o extravios-gobeaute.
+  - **Código:** `api/checagemCruzada.ts`, chamado pelas duas rotas.
 - O `COSMOS_RESEND_SIMULADO` não vale aqui: este app é a produção. Para ensaiar, use o `testMode`.
 - Não existe `maxDuration`. O bot continua calculando o orçamento dele para 150 s, então quem chama precisa esperar
   pelo menos isso.

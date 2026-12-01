@@ -45,6 +45,8 @@ export type RefundWebhookResponseCode =
     | 'SUCCESS'
     | 'SHEETS_ERROR'
     | 'DUPLICATE_REFUND'
+    /** Só com `"crossDedup": true` no corpo (2026-11-30, `api/checagemCruzada.ts`): o pedido já tem reenvio */
+    | 'RESEND_EXISTS'
     | 'API_TIMEOUT'
     | 'UNKNOWN_ERROR';
 

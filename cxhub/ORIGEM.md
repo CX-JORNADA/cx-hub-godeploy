@@ -357,6 +357,21 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
   prova de que existe no Tiny do varejo" em `integration/api-datamart-products.test.ts`, e o primeiro caso de lá passou a
   esperar as 3 consultas.
 
+- Reenvio e reembolso do mesmo pedido não andam juntos, para quem pede com `"crossDedup": true` (2026-11-30, pedido do
+  usuário pelo extravios-gobeaute: "um reenvio não pode ser feito para um pedido com reembolso e vice-versa").
+  - **O que fazem as rotas:** o `app/api/reenvio/bot/route.ts` procura um reembolso do pedido e responde
+    `REFUND_EXISTS`. O `app/api/refund/submit/route.ts` procura um reenvio e responde `RESEND_EXISTS`.
+  - **A regra:** a do dedup (`solicitacaoRecenteNoRegistro`), com o outro tipo. As duas rotas checam antes de qualquer
+    ERP, gateway ou gravação. Registro fora dá 503, sem gravar.
+  - **Por que é opcional (decisão do usuário):** a tela do CX Hub, o Typebot e o Portal não conhecem os códigos novos. A
+    tela mostraria branco no reenvio e "erro de conexão" no reembolso.
+  - **Arquivo novo, fora da cópia:** `api/checagemCruzada.ts`.
+  - **Mudaram, só com a chamada a ele:** as duas rotas; os tipos `WebhookResponseCode` (`modules/reenvios/types/
+    sheets.ts`) e `RefundWebhookResponseCode` (`modules/reembolsos/types/submission.ts`), que ganharam os códigos.
+    `processResend` e `processRefund` não mudaram.
+  - **Testes:** `testes/checagemCruzada.test.ts` e `integration/api-checagem-cruzada.test.ts`. Na saúde, os dois
+    códigos são neutros, como o duplicado.
+
 ## Testes
 
 - Mudados para o contrato novo: `shared/gchatAlert.test.ts` e `shared/gravarLinhaAviso.test.ts` (Slack, e dois casos

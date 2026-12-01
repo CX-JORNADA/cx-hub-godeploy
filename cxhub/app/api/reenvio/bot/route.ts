@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from '../../../../../api/next-server';
+import { checarOutroTipo, pedeChecagemCruzada } from '../../../../../api/checagemCruzada';
 import type { MarcaCxHub, ResendSubmissionData, SheetsAppendResponse, SupportedBrand } from '../../../../modules/reenvios/types/index';
 import type { MarcaSemCosmos } from '../../../../shared/lib/constants';
 import { ehMarcaSemCosmos } from '../../../../shared/lib/constants';
@@ -636,6 +637,23 @@ export async function POST(request: NextRequest): Promise<NextResponse<SheetsApp
                 'Reenvio parcial sem itens: reshipment.items é obrigatório e não pode ser vazio quando isFullReshipment é false',
                 requestId
             );
+        }
+
+        // A checagem cruzada (2026-11-30, decisão deste app: `api/checagemCruzada.ts`): só quem pede com
+        // `"crossDedup": true`. Antes de qualquer ERP, gateway ou gravação, e também no modo de teste, como o dedup.
+        if (pedeChecagemCruzada(body) && data.numeroPedido) {
+            const cruzada = await checarOutroTipo('REENVIO', brand as MarcaCxHub, data.numeroPedido);
+            if (cruzada.tipo === 'existe') {
+                return NextResponse.json({ code: cruzada.code, message: cruzada.message, sentToAPI: false }, { status: 200 });
+            }
+            if (cruzada.tipo === 'falha') {
+                return NextResponse.json({
+                    code: 'UNKNOWN_ERROR',
+                    message: 'Não foi possível consultar as solicitações recentes — nada foi registrado nem reenviado. Tente novamente.',
+                    sentToAPI: false,
+                    reason: 'RECORD_UNAVAILABLE',
+                }, { status: 503 });
+            }
         }
 
         // Marca sem Cosmos (ADR-015): só registro, com o pedido da Shopify. Antes do interruptor G8, que existe para

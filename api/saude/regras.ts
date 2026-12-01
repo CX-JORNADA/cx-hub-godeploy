@@ -161,7 +161,9 @@ export function desfechoDoEnvio(rota: string, status: number, corpo: unknown, em
   const doReenvio = rota === "sheets/append" || bot;
   let d: Desfecho;
   if (code === "SUCCESS" || code === "SUCCESS_SHEETS_ONLY") d = { resultado: "ok" };
-  else if (code === "DUPLICATE_REFUND" || code === "DUPLICATE_RESEND" || code === "OUT_OF_STOCK" || code === "INVALID_ITEMS") {
+  else if (code === "DUPLICATE_REFUND" || code === "DUPLICATE_RESEND" || code === "OUT_OF_STOCK" || code === "INVALID_ITEMS"
+    // A checagem cruzada (2026-11-30): o outro tipo já existe, como o duplicado.
+    || code === "REFUND_EXISTS" || code === "RESEND_EXISTS") {
     d = { resultado: "neutro" };
   } else if (code === "SHEETS_ERROR") {
     // SHEET_WRITE_FAILED: a fila guardou e só a planilha falhou; ROW_UNCERTAIN com o caso: a fila também guardou.

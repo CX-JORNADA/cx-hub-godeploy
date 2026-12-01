@@ -3622,6 +3622,12 @@ export const ENDPOINTS: Endpoint[] = [
           "description": "Só false tem efeito: desliga a execução no Cosmos nesta requisição e a solicitação é só registrada (reason AUTOMATION_OFF)."
         },
         {
+          "name": "crossDedup",
+          "type": "boolean",
+          "required": false,
+          "description": "Só true tem efeito (2026-11-30): antes de tudo, confere se o pedido já tem reembolso não cancelado da mesma marca nas últimas 24 h (fila + raw, a regra do dedup) e, com um, responde REFUND_EXISTS sem gravar nada. Vale também no modo de teste e com executeResend false. Quem não manda segue como antes."
+        },
+        {
           "name": "handledBy",
           "type": "string",
           "required": false,
@@ -4187,6 +4193,38 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 200,
+        "description": "REFUND_EXISTS (só com crossDedup true, 2026-11-30): o pedido já tem reembolso não cancelado da mesma marca nas últimas 24 h, na fila ou na raw; nada foi registrado nem enviado ao Cosmos; não repita.",
+        "fields": [
+          {
+            "name": "code",
+            "type": "string",
+            "required": true,
+            "description": "Desfecho da solicitação.",
+            "enum": [
+              "REFUND_EXISTS"
+            ]
+          },
+          {
+            "name": "message",
+            "type": "string",
+            "required": true,
+            "description": "Diz o pedido, quem pediu o reembolso e quando (hora de São Paulo)."
+          },
+          {
+            "name": "sentToAPI",
+            "type": "boolean",
+            "required": true,
+            "description": "Sempre false."
+          }
+        ],
+        "example": {
+          "code": "REFUND_EXISTS",
+          "message": "Já existe um reembolso para o pedido SH1029384KS feito por Agente Exemplo em 10/11/2026 09:15:42",
+          "sentToAPI": false
+        }
+      },
+      {
+        "status": 200,
         "description": "OUT_OF_STOCK: o Cosmos recusou o reenvio por SKU sem saldo (HTTP 422); pelo código a rota não regrava a linha nesse caso, então nada foi registrado e não há reason nem aviso; não repita igual, encaminhe para tratativa manual.",
         "fields": [
           {
@@ -4651,7 +4689,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 503,
-        "description": "Registro indisponível: fila ou planilha sem configuração (fora do modo de teste) ou o dedup não conseguiu ler as solicitações recentes; nada foi registrado nem enviado e o time é avisado; pode repetir.",
+        "description": "Registro indisponível: fila ou planilha sem configuração (fora do modo de teste), ou o dedup (ou a checagem do crossDedup) não conseguiu ler as solicitações recentes; nada foi registrado nem enviado e o time é avisado (a falha da checagem do crossDedup vai só ao log); pode repetir.",
         "fields": [
           {
             "name": "code",
@@ -4694,7 +4732,8 @@ export const ENDPOINTS: Endpoint[] = [
     ],
     "notes": [
       "Decida pelo code e pelo reason do corpo, nunca pelo status HTTP nem pelo texto do message: DUPLICATE_RESEND, OUT_OF_STOCK e SHEETS_ERROR chegam como 200, e o message muda de redação.",
-      "Ordem das checagens: segredo configurado (503) → x-bot-secret (401) → JSON (400) → brand presente e aceita (400) → testMode booleano (400) → order.ecommerceOrderId fora do teste (400) → reenvio parcial com itens (422) → busca do pedido e guardas.",
+      "Ordem das checagens: segredo configurado (503) → x-bot-secret (401) → JSON (400) → brand presente e aceita (400) → testMode booleano (400) → order.ecommerceOrderId fora do teste (400) → reenvio parcial com itens (422) → com crossDedup true, o reembolso do pedido nas 24 h (REFUND_EXISTS, ou 503 se o registro não responder) → busca do pedido e guardas.",
+      "crossDedup (2026-11-30, decisão deste app): reenvio e reembolso do mesmo pedido não andam juntos. É opcional porque a tela do CX Hub, o Typebot e o Portal não conhecem o REFUND_EXISTS; quem manda é o extravios-gobeaute. O espelho no /api/refund/submit é o RESEND_EXISTS.",
       "As marcas aceitas vêm da rota dados (as mesmas do formulário de reenvio da tela); se ela não responder em 5 s, valem as 10 marcas do enum.",
       "Busca do pedido: nas marcas com Cosmos usa só os dígitos de order.ecommerceOrderId e aceita o external_id SH<dígitos><2 letras> ou #SHOPIFY<dígitos>; nas marcas sem Cosmos procura SH<dígitos><sufixo da marca> (AP, YE, DN, GB) e depois só os dígitos na Shopify (últimos 60 dias) e, sem o pedido, no Data Mart (a Gobeaute só na Shopify). O pedido da Gocreators (GC<dígitos><sigla>) é buscado pelo nome inteiro em todas as fontes: no Cosmos, o external_id dele é o GC; na Shopify, name:GC…; no Data Mart, o order_name. Os valores do reason não mudam.",
       "Toda reprovação de guarda grava a solicitação sem automação, então corrigir o dado (endereço, CEP, número) e chamar de novo para o mesmo pedido em 24 h volta DUPLICATE_RESEND; não confirmado se há um caminho previsto para reenviar com a correção.",
@@ -4749,7 +4788,9 @@ export const ENDPOINTS: Endpoint[] = [
       "cxhub/__tests__/integration/api-reenvio-bot-alertas.test.ts",
       "cxhub/__tests__/integration/api-reenvio-bot-parcial.test.ts",
       "cxhub/__tests__/integration/api-reenvio-bot-sem-cosmos.test.ts",
-      "cxhub/__tests__/reenvios/processResend.test.ts"
+      "cxhub/__tests__/integration/api-checagem-cruzada.test.ts",
+      "cxhub/__tests__/reenvios/processResend.test.ts",
+      "api/checagemCruzada.ts"
     ]
   },
   {
@@ -4757,7 +4798,7 @@ export const ENDPOINTS: Endpoint[] = [
     "path": "/api/refund/submit",
     "tag": "Reembolso",
     "summary": "Registra uma solicitação de reembolso",
-    "description": "Confere os campos obrigatórios, barra o reembolso do mesmo pedido feito nas últimas 24 h (fila + raw), entrega o caso REEMBOLSO à fila do Metabase (o lote o leva à DAG em até 10 min) e, só depois, grava a linha na planilha da marca. A Gobeaute não tem planilha: o registro dela termina na fila. A chave Pix (pixKey) é gravada na planilha de toda marca com planilha, como veio (nunca recusada por formato); só vai normalizada quando vem o pixKeyType e a chave bate com ele. Na apice, na yenzah e na denavita (ADR-018), junto do dedup, o pedido é conferido no Data Mart: pedido sem NF de venda é recusado com 422, e a NF e o CD do Data Mart entram no lugar dos que vieram (o que o /api/datamart/order-context mostra). Não existe modo de teste: toda chamada válida registra de verdade. Com a trava REGISTRAR_FALHA_DA_TELA=on (desligada por padrão; 2026-11-27), o reembolso da tela que não deu certo também é registrada, sem execução, e a nova tentativa manda o idSolicitacao dela (veja a resposta REGISTRADO_SEM_EXECUCAO).",
+    "description": "Confere os campos obrigatórios, barra o reembolso do mesmo pedido feito nas últimas 24 h (fila + raw), entrega o caso REEMBOLSO à fila do Metabase (o lote o leva à DAG em até 10 min) e, só depois, grava a linha na planilha da marca. A Gobeaute não tem planilha: o registro dela termina na fila. A chave Pix (pixKey) é gravada na planilha de toda marca com planilha, como veio (nunca recusada por formato); só vai normalizada quando vem o pixKeyType e a chave bate com ele. Na apice, na yenzah e na denavita (ADR-018), junto do dedup, o pedido é conferido no Data Mart: pedido sem NF de venda é recusado com 422, e a NF e o CD do Data Mart entram no lugar dos que vieram (o que o /api/datamart/order-context mostra). Não existe modo de teste: toda chamada válida registra de verdade. Com a trava REGISTRAR_FALHA_DA_TELA=on (desligada por padrão; 2026-11-27), o reembolso da tela que não deu certo também é registrada, sem execução, e a nova tentativa manda o idSolicitacao dela (veja a resposta REGISTRADO_SEM_EXECUCAO). Com crossDedup true (2026-11-30), o pedido que já tem reenvio nas 24 h não é registrado (RESEND_EXISTS).",
     "routeHeader": null,
     "params": [],
     "requestBody": {
@@ -4792,6 +4833,12 @@ export const ENDPOINTS: Endpoint[] = [
           "type": "string",
           "required": false,
           "description": "Só com a trava REGISTRAR_FALHA_DA_TELA=on: a nova tentativa de um reembolso registrado sem execução manda o idSolicitacao que a resposta dele trouxe (reason REGISTRADO_SEM_EXECUCAO). O mesmo caso e a mesma linha são reescritos, e o dedup não barra esse caso. Um id que não é de uma tentativa sem execução deste pedido é ignorado; com a trava desligada, nem é lido. Se vier, tem de ser texto (outro tipo dá 400)."
+        },
+        {
+          "name": "crossDedup",
+          "type": "boolean",
+          "required": false,
+          "description": "Só true tem efeito (2026-11-30): antes de qualquer gravação, confere se o pedido (data.ecommerceOrderId) já tem reenvio não cancelado da mesma marca nas últimas 24 h (fila + raw, a regra do dedup) e, com um, responde RESEND_EXISTS sem gravar nada. Quem não manda (a tela) segue como antes."
         },
         {
           "name": "data.brand",
@@ -5028,6 +5075,31 @@ export const ENDPOINTS: Endpoint[] = [
         "example": {
           "code": "DUPLICATE_REFUND",
           "message": "Já existe um reembolso para o pedido SH9000105LC feito por Bia Lima em 10/11/2026 14:32:05"
+        }
+      },
+      {
+        "status": 200,
+        "description": "RESEND_EXISTS (só com crossDedup true, 2026-11-30): o pedido já tem reenvio não cancelado da mesma marca nas últimas 24 h, na fila ou na raw; nada foi registrado e repetir dá o mesmo resultado.",
+        "fields": [
+          {
+            "name": "code",
+            "type": "string",
+            "required": true,
+            "description": "Resultado.",
+            "enum": [
+              "RESEND_EXISTS"
+            ]
+          },
+          {
+            "name": "message",
+            "type": "string",
+            "required": true,
+            "description": "Diz o pedido, quem pediu o reenvio e quando (dd/mm/aaaa hh:mm:ss, hora de São Paulo)."
+          }
+        ],
+        "example": {
+          "code": "RESEND_EXISTS",
+          "message": "Já existe um reenvio para o pedido SH9000105LC feito por Bia Lima em 10/11/2026 14:32:05"
         }
       },
       {
@@ -5362,7 +5434,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 503,
-        "description": "UNKNOWN_ERROR: não deu para consultar as solicitações recentes (fila ou raw fora); nada registrado, pode repetir.",
+        "description": "UNKNOWN_ERROR: não deu para consultar as solicitações recentes (fila ou raw fora), no dedup ou na checagem do crossDedup; nada registrado, pode repetir.",
         "fields": [
           {
             "name": "code",
@@ -5414,6 +5486,7 @@ export const ENDPOINTS: Endpoint[] = [
     "notes": [
       "Não há testMode nesta rota: um \"testMode\": true no corpo é ignorado e a chamada registra de verdade.",
       "Decida pelo code (e pelo reason), não só pelo HTTP: DUPLICATE_REFUND e os dois SHEETS_ERROR vêm com 200.",
+      "crossDedup (2026-11-30, decisão deste app): reenvio e reembolso do mesmo pedido não andam juntos. É opcional porque a tela do CX Hub não conhece o RESEND_EXISTS (mostraria \"erro de conexão\"); quem manda é o extravios-gobeaute. A checagem roda antes do dedup do reembolso; o espelho no /api/reenvio/bot é o REFUND_EXISTS.",
       "Só brand, data e idSolicitacao são lidos; outros campos no topo (ex.: assincrono) e campos extras em data são ignorados.",
       "O reembolso sem execução (trava REGISTRAR_FALHA_DA_TELA=on, desligada por padrão; 2026-11-27): os 422 (pedido sem NF, pedido da Gocreators sem NF, chave Pix exigida e ausente), o 503 do dedup fora do ar e a fila que recusa deixam de terminar sem registro. O caso vai à fila com status_execucao Cancelado e responsavel_execucao \"CX Hub\", fora dos indicadores e do dedup; a linha vai à planilha com a nota [CXHub] <status>: <o que fazer> nas observações e o status na coluna de onde o financeiro decide o que pagar (a de status das 6 do Cosmos, \"Status Reembolso\" na yenzah e na denavita; na apice, só nas observações). A nova tentativa com o idSolicitacao atualiza o mesmo caso (Pendente) e reescreve a mesma linha, com o status limpo. A chave Pix recusada não vai para a linha. O reembolso do Bot fica de fora. Antes de ligar: alinhar com o financeiro o texto do status, e os indicadores (Monitor da Black, backoffice) precisam ignorar o Cancelado do \"CX Hub\".",
       "Os campos obrigatórios só não podem faltar nem ser null: string vazia passa na validação.",
@@ -5446,6 +5519,8 @@ export const ENDPOINTS: Endpoint[] = [
       "cxhub/shared/lib/sheets/formulas.ts",
       "api/roteador.ts",
       "cxhub/__tests__/integration/api-refund-submit.test.ts",
+      "cxhub/__tests__/integration/api-checagem-cruzada.test.ts",
+      "api/checagemCruzada.ts",
       "cxhub/__tests__/reembolsos/processRefund.test.ts",
       "cxhub/__tests__/reembolsos/processSemCosmos.test.ts",
       "cxhub/__tests__/reembolsos/processGobeaute.test.ts"

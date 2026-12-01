@@ -1,0 +1,54 @@
+// A checagem cruzada entre reenvio e reembolso (2026-11-30, decisão deste app, pedida pelo extravios-gobeaute): um
+// pedido que já tem reembolso não ganha reenvio, e um que já tem reenvio não ganha reembolso.
+//
+// Só vale quando quem chama pede, com `"crossDedup": true` no corpo do `POST /api/reenvio/bot` ou do
+// `POST /api/refund/submit`. Decisão do usuário: o formulário, o Typebot e o Portal de Cancelamento seguem como antes,
+// porque a tela do CX Hub (rpaiagogroup/cx-hub) não conhece código novo (no reenvio mostraria o resultado em branco, e no
+// reembolso "erro de conexão").
+//
+// A regra é a do dedup de 24 h (`solicitacaoRecenteNoRegistro`: a fila e a raw, sem o cancelado e o recusado pela
+// DAG, a mesma marca e o mesmo pedido, o GC só com o GC), só que procurando o outro tipo. As rotas a chamam antes de
+// qualquer ERP, gateway ou gravação, e também no modo de teste, como o dedup.
+
+import { solicitacaoRecenteNoRegistro } from "../cxhub/shared/lib/fila/index";
+import { formatarCarimboSP } from "../cxhub/shared/lib/format";
+import type { MarcaCxHub } from "../cxhub/shared/lib/constants";
+
+/** O corpo pede a checagem cruzada: só o `true` de verdade (a string "true" não vale, como no `testMode`). */
+export const pedeChecagemCruzada = (corpo: unknown): boolean =>
+  (corpo as { crossDedup?: unknown } | null)?.crossDedup === true;
+
+/** A operação que está sendo pedida; a checagem procura a outra. */
+export type OperacaoCruzada = "REENVIO" | "REEMBOLSO";
+
+export type ResultadoDaChecagem =
+  | { tipo: "livre" }
+  /** O outro tipo existe: a rota responde 200 com este `code` e esta `message`, sem gravar nada */
+  | { tipo: "existe"; code: "REFUND_EXISTS" | "RESEND_EXISTS"; message: string }
+  /** Não deu para ler o registro: a rota responde 503, sem gravar nada (repetir é seguro) */
+  | { tipo: "falha" };
+
+const LOG = "[Checagem cruzada]";
+
+export async function checarOutroTipo(
+  operacao: OperacaoCruzada,
+  marca: MarcaCxHub,
+  pedido: string,
+  consultar: typeof solicitacaoRecenteNoRegistro = solicitacaoRecenteNoRegistro,
+): Promise<ResultadoDaChecagem> {
+  const outro = operacao === "REENVIO" ? "REEMBOLSO" : "REENVIO";
+  try {
+    const existente = await consultar(outro, marca, pedido);
+    if (!existente) return { tipo: "livre" };
+    const nome = outro === "REEMBOLSO" ? "reembolso" : "reenvio";
+    console.log(`${LOG} ${operacao.toLowerCase()} barrado: ${marca}, pedido ${existente.pedido} já tem ${nome}`);
+    return {
+      tipo: "existe",
+      code: outro === "REEMBOLSO" ? "REFUND_EXISTS" : "RESEND_EXISTS",
+      message: `Já existe um ${nome} para o pedido ${existente.pedido} feito por ${existente.responsavel} em ${formatarCarimboSP(new Date(existente.solicitadoEm))}`,
+    };
+  } catch (erro) {
+    console.error(`${LOG} falha ao consultar o registro (${marca}, ${outro.toLowerCase()}):`, erro);
+    return { tipo: "falha" };
+  }
+}

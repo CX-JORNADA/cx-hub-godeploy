@@ -106,6 +106,11 @@ O contrato é o da Vercel: os mesmos caminhos, métodos, corpos e respostas de s
   - os valores do `reason` são contrato com o Typebot, que decide a resposta à cliente por eles. Não renomeie;
   - organiza o trabalho para caber em 150 s;
   - `BOT_RESEND_EXECUTE=off` desliga a execução no Cosmos sem deploy, e a linha continua sendo registrada.
+- **Reenvio × reembolso do mesmo pedido (`crossDedup`, decisão de 2026-11-30):**
+  - com `"crossDedup": true` no corpo, o bot barra o pedido que tem reembolso (`REFUND_EXISTS`) e o `/api/refund/submit`
+    barra o que tem reenvio (`RESEND_EXISTS`), pela regra do dedup de 24 h e sem gravar nada (`api/checagemCruzada.ts`);
+  - é opcional de propósito: a tela, o Typebot e o Portal não conhecem os códigos. Não ligue para todos sem atualizar a
+    tela (`rpaiagogroup/cx-hub`) antes.
 - **O pedido já tem reenvio? (`GET /api/reenvio/existente`, decisão de 2026-11-24):** vale para as 10 marcas, e na
   Ápice, na Yenzah, na Denavita e na Gobeaute é a única consulta, porque elas não têm ERP. O `bloqueiaNovo` sai da
   mesma função do dedup do POST (`solicitacaoRecenteNoRegistro`): se mudar a regra do dedup, a rota acompanha sozinha.

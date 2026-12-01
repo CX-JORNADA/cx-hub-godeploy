@@ -116,6 +116,8 @@ export type WebhookResponseCode =
     | 'API_ERROR'
     | 'API_TIMEOUT'
     | 'DUPLICATE_RESEND'
+    /** Só na rota do bot com `"crossDedup": true` (2026-11-30, `api/checagemCruzada.ts`): o pedido já tem reembolso */
+    | 'REFUND_EXISTS'
     | 'OUT_OF_STOCK'
     /** Reenvio parcial recusado pela rota do bot: itens não conferem com o pedido (nada foi gravado) */
     | 'INVALID_ITEMS'

@@ -68,6 +68,9 @@ describe("desfecho dos envios (o code do corpo, como a tela e a Central leem)", 
     for (const code of ["DUPLICATE_REFUND", "DUPLICATE_RESEND", "OUT_OF_STOCK", "INVALID_ITEMS"]) {
       expect(desfechoDoEnvio("sheets/append", 200, { code }), code).toEqual({ resultado: "neutro" });
     }
+    // A checagem cruzada (2026-11-30): o outro tipo já existe, no bot e no reembolso.
+    expect(desfechoDoEnvio("reenvio/bot", 200, { code: "REFUND_EXISTS", sentToAPI: false })).toEqual({ resultado: "neutro" });
+    expect(desfechoDoEnvio("refund/submit", 200, { code: "RESEND_EXISTS" })).toEqual({ resultado: "neutro" });
     for (const status of [400, 401, 409, 422]) expect(desfechoDoEnvio("refund/submit", status, { code: "UNKNOWN_ERROR" }), String(status)).toEqual({ resultado: "neutro" });
   });
 
