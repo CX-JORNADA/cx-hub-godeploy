@@ -451,6 +451,11 @@ const GUIA_HTML = `
         150 s, então o cliente precisa esperar pelo menos isso.</td></tr>
       <tr><td>Avisos de erro</td><td>O que ia ao grupo do Google Chat vai a um canal do Slack, com o mesmo texto.</td></tr>
       <tr><td>Fila de registro</td><td>As rotas entregam casos à fila dentro do próprio app, sem chamada de rede.</td></tr>
+      <tr><td>Dedup de 24 h com o Data Mart fora (reenvio, reembolso, bot, cancelamento e <code>crossDedup</code>)</td><td>O
+        dedup lê a fila e a raw. Quando o Metabase não responde na raw, ele decide <strong>só pela fila</strong>, com a janela
+        30 min maior, em vez de recusar. Todo caso passa pela fila, que guarda o gravado por 7 dias. A nova tentativa de um
+        caso sem execução também é validada pela fila. Só a fila fora recusa (<span class="status s5xx">503</span>, nada
+        gravado). Antes (até a v30), a raw fora também recusava.</td></tr>
       <tr><td>Listas do formulário (rota dados)</td><td>O <code>/api/resend/data</code> e as marcas do bot leem de uma cache no
         <code>env.DB</code>, renovada a cada 5 min. Com a rota dados fora, servem a última resposta boa por até 24 h (na
         Vercel, a chamada falhava).</td></tr>

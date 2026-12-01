@@ -387,6 +387,25 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
   - **Testes:** `testes/cacheDoCatalogo.test.ts` e `testes/cacheDoCatalogoNoWorker.test.ts`. Os de
     `integration/api-datamart-products.test.ts` não mudaram.
 
+- O dedup de 24 h com o Data Mart fora decide só pela fila (2026-12-01).
+  - **O problema:** em 01/12, com a réplica do Data Mart saturada, a leitura da raw passava dos 5 s. O dedup recusava
+    reenvio e reembolso: 503 na checagem cruzada e "não realizado (erro de comunicação com o registro)" na tela.
+  - **Por que a fila basta:** conferido na raw em 01/12, pelo prefixo do `dag_run_id`. Desde 04/11, todo caso chegou
+    pelo `cxhub_lote` (a fila). Fora dele, só houve o disparo direto `cxhub` de 30/10 a 03/11 e 3 atualizações do
+    `backoffice_lote` (o app `backoffice-hub` separado, em 23/11). A fila guarda o gravado por 7 dias, mais que as 24 h.
+  - **O que mudou em `shared/lib/fila/estado.ts`:**
+    - `lerARaw`: com `MetabaseError` na raw, vale só a fila, com aviso no log (erro, quando o Metabase diz que a falha
+      não passa sozinha). Outro erro sobe;
+    - `solicitacaoRecenteNoRegistro` usa sempre, com a janela da fila 30 min maior quando a raw falhou: a raw conta do
+      `disparado_em` (a hora do lote), a fila do `criado_em`;
+    - `casoNoRegistro` ganhou `opcoes.rawOpcional`, desligado por padrão: a gestão do reembolso continua recusando.
+  - **O que mudou em `shared/lib/fila/semExecucao.ts`:** `tentativaSemExecucao` chama `casoNoRegistro` com
+    `rawOpcional`. O caso sem execução e a atualização que o marca estão na fila.
+  - **O que não muda:** a fila fora continua recusando. O `reembolsoMaisRecenteNoRegistro` e o `/api/reenvio/existente`
+    (a lista do registro) continuam exigindo a raw. Um cancelamento feito no `backoffice-hub` separado só é visto pela
+    raw, então com ela fora o pedido segue barrado.
+  - **Testes:** `testes/dedupSoComAFila.test.ts`. Os de `shared/filaEstado.test.ts` não mudaram.
+
 ## Testes
 
 - Mudados para o contrato novo: `shared/gchatAlert.test.ts` e `shared/gravarLinhaAviso.test.ts` (Slack, e dois casos

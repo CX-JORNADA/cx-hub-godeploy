@@ -113,6 +113,14 @@ O contrato é o da Vercel: os mesmos caminhos, métodos, corpos e respostas de s
     barra o que tem reenvio (`RESEND_EXISTS`), pela regra do dedup de 24 h e sem gravar nada (`api/checagemCruzada.ts`);
   - é opcional de propósito: a tela, o Typebot e o Portal não conhecem os códigos. Não ligue para todos sem atualizar a
     tela (`rpaiagogroup/cx-hub`) antes.
+- **Dedup com o Data Mart fora (decisão de 2026-12-01):**
+  - quando o Metabase falha na raw (`MetabaseError`), o dedup decide só pela fila, com a janela 30 min maior
+    (`lerARaw` em `cxhub/shared/lib/fila/estado.ts`). A nova tentativa de um caso sem execução também é validada assim;
+  - a regra só é segura porque **todo caso chega à raw pela fila**: só a DAG `gobeaute_reenvio_reembolso_etl` grava em
+    `raw.cxhub_reenvio_reembolso_eventos`, e desde 04/11 os casos vêm do lote deste app. O `backoffice-hub` separado
+    (0cfbc06e) também dispara a DAG, mas só com edições. Se outro app passar a criar caso direto na DAG, este fallback
+    deixa passar duplicado: confira os prefixos do `dag_run_id` na raw antes de aceitar;
+  - a gestão do reembolso e o `/api/reenvio/existente` continuam exigindo a raw.
 - **O pedido já tem reenvio? (`GET /api/reenvio/existente`, decisão de 2026-11-24):** vale para as 10 marcas, e na
   Ápice, na Yenzah, na Denavita e na Gobeaute é a única consulta, porque elas não têm ERP. O `bloqueiaNovo` sai da
   mesma função do dedup do POST (`solicitacaoRecenteNoRegistro`): se mudar a regra do dedup, a rota acompanha sozinha.

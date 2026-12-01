@@ -10,6 +10,7 @@ import { TAMANHO_DA_PAGINA, listarPaginaDaRaw } from '../airflow/listarCasos';
 import { SIGLA_DA_MARCA } from '../airflow/gold';
 import type { MarcaCxHub } from '../constants';
 import type { TipoCasoCxhub } from '../airflow/types';
+import { MetabaseError } from '../metabase/index';
 import type { FiltroSolicitacoes, PaginaDeSolicitacoes, SolicitacaoListada } from '../solicitacoes/types';
 import { atualizacoesNaFila, casoNaFila, casosAbertosNaFila, casosDoPedidoNaFila } from './client';
 import type { AtualizacaoNaFila, CasoAbertoNaFila } from './types';
@@ -25,13 +26,19 @@ const LOG = '[Fila]';
  *   fila, e ela as guarda por 7 dias depois de gravadas, então o que só a raw tem é mais antigo. Sem atualização na
  *   fila, vale o status da raw.
  *
- * As três funções têm a forma das de `raw.ts`, que elas substituem nos chamadores. Erro da raw ou da fila sobe: o
- * dedup recusa a solicitação, e a gestão responde que não deu para ler.
+ * As três funções têm a forma das de `raw.ts`, que elas substituem nos chamadores. Erro da fila sobe: o dedup recusa
+ * a solicitação, e a gestão responde que não deu para ler. Erro do Data Mart na raw também sobe na gestão; no dedup e
+ * na nova tentativa de um caso sem execução, vale só a fila (`lerARaw`).
  *
  * ⚠️ Server-only.
  */
 
 const JANELA_DEDUP_MS = 24 * 3600_000;
+/**
+ * Com a raw fora, a janela do dedup na fila cresce 30 min. A raw conta as 24 h do `disparado_em`, que é a hora do lote
+ * (até ~20 min depois da criação); a fila conta do `criado_em`. Sem a folga, a fila liberaria o pedido antes da raw.
+ */
+const FOLGA_SO_COM_A_FILA_MS = 30 * 60_000;
 /** O limite de ids de `GET /api/v1/atualizacoes` (`docs/fila-cxhub.md`). */
 const MAX_IDS = 20;
 
@@ -80,9 +87,40 @@ export function execucaoNaFila(atualizacoes: AtualizacaoNaFila[], idSolicitacao:
     };
 }
 
+interface LeituraDaRaw<T> {
+    valor: T | null;
+    /** O Data Mart falhou, e quem chamou decide só pela fila */
+    falhou: boolean;
+}
+
+/**
+ * A leitura da raw que pode faltar (decisão deste app em 2026-12-01). Com o Data Mart fora (`MetabaseError`: tempo
+ * esgotado, HTTP, consulta recusada), vale só a fila, com aviso no log.
+ *
+ * Por que a fila basta: desde 2026-11-04 todo caso chega à raw pelo lote da fila, que guarda o gravado por 7 dias e o
+ * pendente até gravar. Nas 24 h do dedup, a fila tem todo caso que a raw teria. O que só a raw sabe são as edições do
+ * app `backoffice-hub` separado, que vão à DAG sem passar pela fila: um cancelamento de lá que a fila não vê só deixa o
+ * pedido barrado até a raw voltar.
+ *
+ * Outro erro (de código ou de entrada) sobe. O erro que não passa na segunda tentativa (chave, permissão, SQL) também
+ * cai na fila, mas vai ao log como erro: a raw não volta sozinha.
+ */
+async function lerARaw<T>(leitura: () => Promise<T | null>, oQue: string): Promise<LeituraDaRaw<T>> {
+    try {
+        return { valor: await leitura(), falhou: false };
+    } catch (erro) {
+        if (!(erro instanceof MetabaseError)) throw erro;
+        const aviso = `${LOG} ${oQue}: a raw não respondeu (${erro.message.slice(0, 200)}); vale só a fila`;
+        if (erro.transitorio) console.warn(aviso);
+        else console.error(aviso);
+        return { valor: null, falhou: true };
+    }
+}
+
 /**
  * O dedup de 24 h: a solicitação do mesmo tipo, marca e pedido aberta nas últimas 24 h e não cancelada, na fila ou
- * na raw. Um cancelamento ainda na fila já libera o pedido.
+ * na raw. Um cancelamento ainda na fila já libera o pedido. Com o Data Mart fora, decide só a fila, com a janela 30 min
+ * maior (`lerARaw`).
  */
 export async function solicitacaoRecenteNoRegistro(
     tipo: TipoCasoCxhub,
@@ -90,11 +128,12 @@ export async function solicitacaoRecenteNoRegistro(
     pedido: string,
     deps: EstadoDeps = PADRAO,
 ): Promise<SolicitacaoRecente | null> {
-    const [naFila, naRaw] = await Promise.all([
+    const [naFila, raw] = await Promise.all([
         deps.casosDoPedidoNaFila(tipo, marca, pedido),
-        deps.solicitacaoRecenteNaRaw(tipo, marca, pedido),
+        lerARaw(() => deps.solicitacaoRecenteNaRaw(tipo, marca, pedido), `dedup de ${tipo} ${marca}`),
     ]);
-    const limite = deps.agora() - JANELA_DEDUP_MS;
+    const naRaw = raw.valor;
+    const limite = deps.agora() - JANELA_DEDUP_MS - (raw.falhou ? FOLGA_SO_COM_A_FILA_MS : 0);
     const candidatos = naFila.filter((c) => c.situacao !== 'recusado' && Date.parse(c.criadoEm) >= limite);
     const ids = [...new Set([...candidatos.map((c) => c.idSolicitacao), ...(naRaw ? [naRaw.idSolicitacao] : [])])];
     const atualizacoes = ids.length > 0 ? await deps.atualizacoesNaFila(ids.slice(0, MAX_IDS)) : [];
@@ -140,10 +179,23 @@ export async function reembolsoMaisRecenteNoRegistro(
     return execucao ? { ...alvo, status: execucao.status } : alvo;
 }
 
+export interface OpcoesDoCaso {
+    /**
+     * Com o Data Mart fora, vale só a fila (`lerARaw`). Só a nova tentativa de um caso sem execução usa
+     * (`semExecucao.ts`). A gestão do reembolso decide pelo status, e nela o erro de leitura continua subindo.
+     */
+    rawOpcional?: boolean;
+}
+
 /** Um caso pelo id, na raw ou na fila, com o status, a data e o responsável da execução atual. */
-export async function casoNoRegistro(idSolicitacao: string, deps: EstadoDeps = PADRAO): Promise<CasoNaRaw | null> {
+export async function casoNoRegistro(
+    idSolicitacao: string,
+    deps: EstadoDeps = PADRAO,
+    opcoes: OpcoesDoCaso = {},
+): Promise<CasoNaRaw | null> {
+    const daRaw = () => deps.casoPorIdNaRaw(idSolicitacao);
     const [naRaw, naFila, atualizacoes] = await Promise.all([
-        deps.casoPorIdNaRaw(idSolicitacao),
+        opcoes.rawOpcional ? lerARaw(daRaw, `caso ${idSolicitacao}`).then((r) => r.valor) : daRaw(),
         deps.casoNaFila(idSolicitacao),
         deps.atualizacoesNaFila([idSolicitacao]),
     ]);

@@ -68,8 +68,9 @@ const ID_VALIDO = /^[A-Za-z0-9-]{1,64}$/;
 /**
  * A tentativa anterior que pode ser refeita: o caso desse id, do mesmo tipo, marca e pedido, que o CX Hub registrou sem
  * execução. Qualquer outra coisa (id que não existe, de outro pedido, ou de um caso que já deu certo) é `null`, e a
- * solicitação segue como nova, com o dedup de sempre: o id vem da tela, e nunca pula o dedup de outro caso. Erro de
- * leitura sobe, como no dedup.
+ * solicitação segue como nova, com o dedup de sempre: o id vem da tela, e nunca pula o dedup de outro caso. Como no
+ * dedup, erro da fila sobe e, com o Data Mart fora, vale só a fila: o caso sem execução e a atualização que o marca
+ * estão nela por pelo menos 7 dias.
  */
 export async function tentativaSemExecucao(
     idSolicitacao: string | undefined,
@@ -79,7 +80,7 @@ export async function tentativaSemExecucao(
     deps?: EstadoDeps,
 ): Promise<TentativaAnterior | null> {
     if (!idSolicitacao || !ID_VALIDO.test(idSolicitacao)) return null;
-    const caso = await casoNoRegistro(idSolicitacao, deps);
+    const caso = await casoNoRegistro(idSolicitacao, deps, { rawOpcional: true });
     const valido = caso !== null
         && caso.tipo.toUpperCase() === tipo
         && caso.marca.toLowerCase() === marca

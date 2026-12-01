@@ -4,8 +4,8 @@
 // conferência no Data Mart), em 2026-11-16 (a NF da Ápice só é recusada com prova, e o nfMotivo) e em 2026-11-19 (a NF
 // fora do Data Mart: o metacampo da Shopify e a Intelipost ao vivo, e o nfOrigem), e em 2026-11-24 (a rota nova
 // GET /api/reenvio/existente, só deste app) e em 2026-11-27 (a solicitação da tela sem execução, atrás da trava
-// REGISTRAR_FALHA_DA_TELA); "sources" diz de onde veio cada uma,
-// para conferir quando a rota mudar.
+// REGISTRAR_FALHA_DA_TELA) e em 2026-12-01 (o dedup decide só pela fila com o Data Mart fora); "sources" diz de onde
+// veio cada uma, para conferir quando a rota mudar.
 // Os exemplos são fictícios: nenhum dado de cliente, token ou segredo. O testes/docs.test.ts cobra que toda rota do
 // roteador e da fila esteja aqui, e que nada aqui seja rota que não existe.
 
@@ -3488,7 +3488,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 503,
-        "description": "Fila ou planilha sem configuração no ambiente (fora do modo de teste), ou o dedup não conseguiu ler as solicitações recentes; nada foi registrado nem enviado; pode repetir.",
+        "description": "Fila ou planilha sem configuração no ambiente (fora do modo de teste), ou o dedup não conseguiu ler a fila (com o Data Mart fora, o dedup decide só pela fila e não recusa); nada foi registrado nem enviado; pode repetir.",
         "fields": [
           {
             "name": "code",
@@ -3532,7 +3532,7 @@ export const ENDPOINTS: Endpoint[] = [
     "notes": [
       "Decida pelo code (e pelo reason) do corpo, não pelo status HTTP: DUPLICATE_RESEND, OUT_OF_STOCK, API_ERROR e SHEETS_ERROR chegam como 200.",
       "A rota não confere credencial própria: o token do Cosmos vai no corpo (token), e o header x-cosmos-token não é lido aqui.",
-      "Ordem do processamento: configuração → dedup de 24 h (com a conferência no Data Mart junto, nas sem Cosmos com planilha, a busca da NF que não veio e a do reenvio que o pedido já tem, nas do Cosmos) → POST /resend no Cosmos, só sem reenvio anterior → fila do Metabase → planilha; recusa ou silêncio do Cosmos voltam sem registro nenhum (diferente do /api/reenvio/bot, que garante a linha), a não ser com a trava REGISTRAR_FALHA_DA_TELA.",
+      "Ordem do processamento: configuração → dedup de 24 h (só pela fila com o Data Mart fora, 2026-12-01; com a conferência no Data Mart junto, nas sem Cosmos com planilha, a busca da NF que não veio e a do reenvio que o pedido já tem, nas do Cosmos) → POST /resend no Cosmos, só sem reenvio anterior → fila do Metabase → planilha; recusa ou silêncio do Cosmos voltam sem registro nenhum (diferente do /api/reenvio/bot, que garante a linha), a não ser com a trava REGISTRAR_FALHA_DA_TELA.",
       "A solicitação sem execução (trava REGISTRAR_FALHA_DA_TELA=on, desligada por padrão; 2026-11-27, depois de o Cosmos lento barrar reenvios na Black sem deixar rastro): o caso vai à fila sem automação e com status_execucao Cancelado e responsavel_execucao \"CX Hub\" (a DAG só aceita Realizado, Cancelado e Pendente), o que tira o caso dos indicadores e libera o dedup. O \"a conferir\" (o Cosmos não respondeu depois do POST) vai Pendente: se o reenvio foi criado, a gold casa o -R-n do Cosmos e o mostra Realizado. A linha vai à planilha sem os campos da automação, com o status na coluna de status (\"Status do Reenvio\") e a nota [CXHub] <status>: <o que fazer> nos comentários. A nova tentativa com o idSolicitacao atualiza o mesmo caso (Pendente, com \"Automação\" de responsável quando o Cosmos fez o reenvio) e reescreve a mesma linha; ela passa de novo pela consulta do reenvio que o pedido já tem, então o \"a conferir\" que o Cosmos criou é só registrado. A fila que recusa não tira a linha da planilha (ROW_UNCERTAIN). Sem a trava, nada disso muda.",
       "O reenvio que o pedido já tem: com automação, a rota lista os reenvios do pedido no Cosmos (GET /organizations/{org}/orders?external_id=<dígitos, ou o GC inteiro>, de qualquer origem desde 27/11/2026, com o token do agente, até 5 s por tentativa e duas tentativas quando o Cosmos não responde ou dá 5xx) e conta o criado nas últimas 24 h e não cancelado. Sem resposta do Cosmos, procura a remessa do reenvio na Intelipost do Data Mart, que só a recebe cerca de 1 h depois; sem ela lá, a resposta é API_ERROR, porque o reenvio pode ser de minutos atrás. O motivo: em 19/11/2026 o Cosmos criou reenvios de 10 a 50 s depois de a rota desistir do POST, e a repetição do agente criava outro.",
       "A conferência no Data Mart (apice, yenzah, denavita) tem teto de 12 s e nunca impede o registro: o que não deu para conferir fica com o valor que veio, e a nota com o motivo vai na frente dos comentários. Sem a NF no Data Mart, ela é procurada no metacampo da Shopify (yenzah) e na Intelipost ao vivo, no mesmo teto. Só o pedido que o Data Mart prova não faturado, e que essas fontes confirmam sem NF, é recusado (422). O pedido da Gocreators (GC104306YE) sem NF não é recusado: é registrado com a nota [NF NÃO CONFERIDA: PEDIDO DA GOCREATORS SEM NF]. As 6 marcas do Cosmos e a gobeaute não passam por ela.",
@@ -4689,7 +4689,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 503,
-        "description": "Registro indisponível: fila ou planilha sem configuração (fora do modo de teste), ou o dedup (ou a checagem do crossDedup) não conseguiu ler as solicitações recentes; nada foi registrado nem enviado e o time é avisado (a falha da checagem do crossDedup vai só ao log); pode repetir.",
+        "description": "Registro indisponível: fila ou planilha sem configuração (fora do modo de teste), ou o dedup (ou a checagem do crossDedup) não conseguiu ler a fila (com o Data Mart fora, vale só a fila); nada foi registrado nem enviado e o time é avisado (a falha da checagem do crossDedup vai só ao log); pode repetir.",
         "fields": [
           {
             "name": "code",
@@ -4798,7 +4798,7 @@ export const ENDPOINTS: Endpoint[] = [
     "path": "/api/refund/submit",
     "tag": "Reembolso",
     "summary": "Registra uma solicitação de reembolso",
-    "description": "Confere os campos obrigatórios, barra o reembolso do mesmo pedido feito nas últimas 24 h (fila + raw), entrega o caso REEMBOLSO à fila do Metabase (o lote o leva à DAG em até 10 min) e, só depois, grava a linha na planilha da marca. A Gobeaute não tem planilha: o registro dela termina na fila. A chave Pix (pixKey) é gravada na planilha de toda marca com planilha, como veio (nunca recusada por formato); só vai normalizada quando vem o pixKeyType e a chave bate com ele. Na apice, na yenzah e na denavita (ADR-018), junto do dedup, o pedido é conferido no Data Mart: pedido sem NF de venda é recusado com 422, e a NF e o CD do Data Mart entram no lugar dos que vieram (o que o /api/datamart/order-context mostra). Não existe modo de teste: toda chamada válida registra de verdade. Com a trava REGISTRAR_FALHA_DA_TELA=on (desligada por padrão; 2026-11-27), o reembolso da tela que não deu certo também é registrada, sem execução, e a nova tentativa manda o idSolicitacao dela (veja a resposta REGISTRADO_SEM_EXECUCAO). Com crossDedup true (2026-11-30), o pedido que já tem reenvio nas 24 h não é registrado (RESEND_EXISTS).",
+    "description": "Confere os campos obrigatórios, barra o reembolso do mesmo pedido feito nas últimas 24 h (fila + raw; com o Data Mart fora, só a fila, com a janela 30 min maior), entrega o caso REEMBOLSO à fila do Metabase (o lote o leva à DAG em até 10 min) e, só depois, grava a linha na planilha da marca. A Gobeaute não tem planilha: o registro dela termina na fila. A chave Pix (pixKey) é gravada na planilha de toda marca com planilha, como veio (nunca recusada por formato); só vai normalizada quando vem o pixKeyType e a chave bate com ele. Na apice, na yenzah e na denavita (ADR-018), junto do dedup, o pedido é conferido no Data Mart: pedido sem NF de venda é recusado com 422, e a NF e o CD do Data Mart entram no lugar dos que vieram (o que o /api/datamart/order-context mostra). Não existe modo de teste: toda chamada válida registra de verdade. Com a trava REGISTRAR_FALHA_DA_TELA=on (desligada por padrão; 2026-11-27), o reembolso da tela que não deu certo também é registrada, sem execução, e a nova tentativa manda o idSolicitacao dela (veja a resposta REGISTRADO_SEM_EXECUCAO). Com crossDedup true (2026-11-30), o pedido que já tem reenvio nas 24 h não é registrado (RESEND_EXISTS).",
     "routeHeader": null,
     "params": [],
     "requestBody": {
@@ -5434,7 +5434,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 503,
-        "description": "UNKNOWN_ERROR: não deu para consultar as solicitações recentes (fila ou raw fora), no dedup ou na checagem do crossDedup; nada registrado, pode repetir.",
+        "description": "UNKNOWN_ERROR: não deu para consultar as solicitações recentes (a fila fora; com o Data Mart fora, vale só a fila), no dedup ou na checagem do crossDedup; nada registrado, pode repetir.",
         "fields": [
           {
             "name": "code",
@@ -5490,7 +5490,7 @@ export const ENDPOINTS: Endpoint[] = [
       "Só brand, data e idSolicitacao são lidos; outros campos no topo (ex.: assincrono) e campos extras em data são ignorados.",
       "O reembolso sem execução (trava REGISTRAR_FALHA_DA_TELA=on, desligada por padrão; 2026-11-27): os 422 (pedido sem NF, pedido da Gocreators sem NF, chave Pix exigida e ausente), o 503 do dedup fora do ar e a fila que recusa deixam de terminar sem registro. O caso vai à fila com status_execucao Cancelado e responsavel_execucao \"CX Hub\", fora dos indicadores e do dedup; a linha vai à planilha com a nota [CXHub] <status>: <o que fazer> nas observações e o status na coluna de onde o financeiro decide o que pagar (a de status das 6 do Cosmos, \"Status Reembolso\" na yenzah e na denavita; na apice, só nas observações). A nova tentativa com o idSolicitacao atualiza o mesmo caso (Pendente) e reescreve a mesma linha, com o status limpo. A chave Pix recusada não vai para a linha. O reembolso do Bot fica de fora. Antes de ligar: alinhar com o financeiro o texto do status, e os indicadores (Monitor da Black, backoffice) precisam ignorar o Cancelado do \"CX Hub\".",
       "Os campos obrigatórios só não podem faltar nem ser null: string vazia passa na validação.",
-      "Dedup: mesmo tipo (REEMBOLSO), mesma marca e mesmos dígitos do pedido, criado nas últimas 24 h, na fila ou na raw; um reembolso já cancelado não conta. O lado também conta: o pedido da Gocreators (GC104306BB) só barra o GC, e o #104306 só barra o SH/#n.",
+      "Dedup: mesmo tipo (REEMBOLSO), mesma marca e mesmos dígitos do pedido, criado nas últimas 24 h, na fila ou na raw; um reembolso já cancelado não conta. O lado também conta: o pedido da Gocreators (GC104306BB) só barra o GC, e o #104306 só barra o SH/#n. Com o Data Mart fora (2026-12-01), vale só a fila, com a janela 30 min maior: todo caso passa por ela, que guarda o gravado por 7 dias.",
       "Pedido da Gocreators (decisão de 2026-11-27): o ecommerceOrderId vai inteiro (GC104306BB) e é gravado como veio; a NF é procurada pelo GC (a Intelipost pelo sales_order_number, o metacampo pelo nome), nunca pelos dígitos, que achariam a NF do #n antigo. Sem NF, 422.",
       "Guarde o idSolicitacao: é o id que /api/refund/complete e /api/refund/sync pedem.",
       "handledBy = \"Bot\": entrega também um caso CANCELAMENTO (tratativa Reembolso) à fila e, nas 6 marcas do Cosmos, grava a linha na planilha de cancelamento.",
@@ -7455,7 +7455,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 503,
-        "description": "Só com a trava REGISTRAR_FALHA_DA_TELA=on: o dedup não pôde ser consultado (fila ou Metabase fora); nada foi registrado, e repetir é seguro.",
+        "description": "Só com a trava REGISTRAR_FALHA_DA_TELA=on: o dedup não pôde ser consultado (a fila fora; com o Data Mart fora, vale só a fila); nada foi registrado, e repetir é seguro.",
         "fields": [
           {
             "name": "code",

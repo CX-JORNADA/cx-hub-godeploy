@@ -299,14 +299,31 @@ quer dizer "registrado, não repita", e o chamador depende disso.
     `POST /api/refund/submit` procura um **reenvio**. A regra é a do dedup (`solicitacaoRecenteNoRegistro`): fila + raw,
     24 h, a mesma marca e o mesmo pedido, sem o cancelado nem o recusado pela DAG.
   - **A resposta:** com um, `200` com `REFUND_EXISTS` ou `RESEND_EXISTS` e a mensagem de quem pediu e quando, sem
-    gravar nada. Sem conseguir ler o registro, `503 UNKNOWN_ERROR`; no bot, com `reason: RECORD_UNAVAILABLE`. Repetir é
-    seguro.
+    gravar nada. Sem conseguir ler a fila, `503 UNKNOWN_ERROR`; no bot, com `reason: RECORD_UNAVAILABLE`. Repetir é
+    seguro. Com o Data Mart fora, vale só a fila, como no dedup (abaixo).
   - **Quando roda:** antes de qualquer ERP, gateway ou gravação, também no modo de teste. No bot, roda antes do
     interruptor `executeResend: false`.
   - **Por que é opcional (decisão do usuário):** a tela do CX Hub (`rpaiagogroup/cx-hub`) não conhece código novo. No
     reenvio ela mostraria o resultado em branco, e no reembolso "erro de conexão". O Typebot e o Portal também não os
     conhecem. Quem manda o campo é o extravios-gobeaute.
   - **Código:** `api/checagemCruzada.ts`, chamado pelas duas rotas.
+- **O dedup de 24 h com o Data Mart fora decide só pela fila (2026-12-01).**
+  - **O problema:** o dedup lê a fila (o `env.DB`) e a raw (o Data Mart, pelo Metabase). Com a réplica do Data Mart
+    saturada, a raw não respondia em 5 s, e o reenvio e o reembolso eram recusados: `503` na checagem cruzada, linha
+    "não realizado (erro de comunicação com o registro)" na tela. Em 01/12, foi isso a tarde toda.
+  - **O que faz:** quando o Metabase falha na raw (`MetabaseError`), o dedup decide só pela fila, com a janela 30 min
+    maior. A raw conta as 24 h da hora do lote, que é até ~20 min depois da criação, e a fila conta da criação. O log
+    registra `[Fila] dedup de <TIPO> <marca>: a raw não respondeu (…); vale só a fila`. A falha que não passa sozinha
+    (chave, permissão, SQL) vai ao log como erro. Erro da fila continua recusando.
+  - **Por que a fila basta:** desde 04/11 todo caso chega à raw pelo lote da fila, que guarda o gravado por 7 dias e o
+    pendente até gravar (conferido na raw em 01/12: fora a fila, só houve o disparo direto de 30/10 a 03/11 e 3 edições
+    do `backoffice-hub` separado). O que só a raw sabe são as edições desse app, que não passam pela fila. Um
+    cancelamento feito lá só deixa o pedido barrado até a raw voltar.
+  - **Onde vale:** o dedup do `POST /api/sheets/append`, do `POST /api/refund/submit`, do bot e do cancelamento, e a
+    checagem do `crossDedup`. A nova tentativa de um caso sem execução (`idSolicitacao` da que falhou) também é
+    validada só pela fila. Continuam exigindo o Data Mart: a gestão do reembolso (concluir, cancelar, atualizar,
+    sincronizar) e o `GET /api/reenvio/existente`, que lê a lista do registro na raw.
+  - **Código:** `cxhub/shared/lib/fila/estado.ts` (`lerARaw`) e `semExecucao.ts`.
 - O `COSMOS_RESEND_SIMULADO` não vale aqui: este app é a produção. Para ensaiar, use o `testMode`.
 - Não existe `maxDuration`. O bot continua calculando o orçamento dele para 150 s, então quem chama precisa esperar
   pelo menos isso.
