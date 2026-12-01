@@ -537,11 +537,14 @@ const GUIA_HTML = `
     <tbody>
       <tr><td><code>POST /api/v1/interno/lote</code></td><td>A cada 10 min</td><td>Manda à DAG os casos e as atualizações da
         fila (as do CX Hub e as edições do backoffice) e confere na raw as edições gravadas</td></tr>
-      <tr><td><code>POST /api/interno/rota-dados</code></td><td>A cada 5 min</td><td>Renova a cache das listas da rota dados</td></tr>
+      <tr><td><code>POST /api/interno/rota-dados</code></td><td>A cada 5 min</td><td>Renova a cache das listas da rota dados
+        e, em segundo plano, a cópia do catálogo das marcas sem Cosmos que tenha mais de 1 h</td></tr>
     </tbody>
   </table></div>
   <p class="aviso">A cache da rota dados vale por 15 min: nesse tempo, o formulário, o bot e o backoffice nem chamam a rota
-  dados. Mais velha, a leitura busca ao vivo e guarda; com a rota dados fora, serve a última resposta boa por até 24 h. Cada
+  dados. Mais velha, a leitura busca ao vivo e guarda; com a rota dados fora, serve a última resposta boa por até 24 h. O
+  catálogo de <code>/api/datamart/products</code> sai da cópia do <code>env.DB</code>: só vai ao Data Mart quando ela passa
+  de 6 h, e, com o Data Mart fora, serve a cópia velha por até 7 dias. Cada
   rota de cron aceita no máximo uma chamada sem assinatura a cada 30 s, com uma trava por rota. O backoffice não tem cron
   próprio: as edições dele sobem no lote da fila.</p>
 </section>

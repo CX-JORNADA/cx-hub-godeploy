@@ -1947,7 +1947,7 @@ export const ENDPOINTS: Endpoint[] = [
     "path": "/api/datamart/products",
     "tag": "Shopify e Data Mart",
     "summary": "Catálogo de produtos avulsos de uma marca sem Cosmos",
-    "description": "Confere o token no Cosmos (lendo uma transportadora da org da Lescent) e devolve o catálogo da marca lido do Data Mart pelo Metabase (gold.dim_produto_gobeauty, sem kits; na Ápice, também o cadastro e as vendas do Tiny do varejo, e só fica o SKU que existe lá), no formato dos produtos do Cosmos. O catálogo fica em cache na memória do Worker por 6 h por marca; o token é conferido em toda chamada.",
+    "description": "Confere o token no Cosmos (lendo uma transportadora da org da Lescent) e devolve o catálogo da marca lido do Data Mart pelo Metabase (gold.dim_produto_gobeauty, sem kits; na Ápice, também o cadastro e as vendas do Tiny do varejo, e só fica o SKU que existe lá), no formato dos produtos do Cosmos. O catálogo sai de uma cópia por marca no `env.DB`, que a rodada do cron da rota dados renova de hora em hora, em segundo plano (desde 2026-12-01): a tela só lê o Data Mart ao vivo quando a cópia passa de 6 h, e, se essa leitura falhar, recebe a cópia velha (até 7 dias) em vez do 502. O token é conferido em toda chamada.",
     "routeHeader": "x-cosmos-token",
     "params": [
       {
@@ -2056,7 +2056,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 502,
-        "description": "A conferência do token falhou (status inesperado, rede, ou COSMOS_API_URL ausente). Falha do Metabase, em qualquer das consultas (na Ápice, também a do cadastro ou a das vendas do Tiny), dá {\"error\": \"Não foi possível ler o catálogo de produtos no Data Mart. Tente de novo em instantes.\"}.",
+        "description": "A conferência do token falhou (status inesperado, rede, ou COSMOS_API_URL ausente). Sem cópia guardada com menos de 7 dias, a falha do Metabase em qualquer das consultas (na Ápice, também a do cadastro ou a das vendas do Tiny) dá {\"error\": \"Não foi possível ler o catálogo de produtos no Data Mart. Tente de novo em instantes.\"}.",
         "example": {
           "error": "Não foi possível conferir o token no Cosmos."
         }
@@ -11303,7 +11303,7 @@ export const ENDPOINTS: Endpoint[] = [
     "path": "/api/interno/rota-dados",
     "tag": "Cache da rota dados",
     "summary": "Renova a cache das listas da rota dados (o cron, a cada 5 min)",
-    "description": "Busca ao vivo no app `rota-dados-cxhub` as listas das três origens (`reenvio`, `reembolso`, `logistica`) e guarda cada resposta boa na cache do `env.DB`. Quem lê pela cache: o `GET /api/resend/data`, as marcas que o bot aceita e os motivos do backoffice.",
+    "description": "Busca ao vivo no app `rota-dados-cxhub` as listas das três origens (`reenvio`, `reembolso`, `logistica`) e guarda cada resposta boa na cache do `env.DB`. Quem lê pela cache: o `GET /api/resend/data`, as marcas que o bot aceita e os motivos do backoffice. Depois da resposta (200 ou 502), a mesma rodada renova em segundo plano a cópia do catálogo de cada marca sem Cosmos (`apice`, `yenzah`, `denavita`) que tenha mais de 1 h, lida no Data Mart com teto de 25 s; a marca que falhou espera 15 min para tentar de novo. O resultado vai ao log (`cache do catálogo: …`), não à resposta.",
     "routeHeader": "x-cxhub-fila-token",
     "params": [],
     "requestBody": null,

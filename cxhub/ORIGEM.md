@@ -372,6 +372,21 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
   - **Testes:** `testes/checagemCruzada.test.ts` e `integration/api-checagem-cruzada.test.ts`. Na saúde, os dois
     códigos são neutros, como o duplicado.
 
+- O catálogo das marcas sem Cosmos sai de uma cópia no `env.DB`, que o cron renova (2026-12-01).
+  - **O problema:** com a réplica do Data Mart sem folga de disco, as vendas no varejo da Ápice levaram ~27 s (25 s só
+    lendo disco; ~2,3 s em 30/11, com o banco aquecido). A tela recebia 502 em quase toda chamada, porque espera 15 s.
+    A cópia de 6 h em memória não segurava: cada isolate do Worker tem a sua, e ela começa vazia.
+  - **O que mudou em `shared/lib/datamart/catalogoServer.ts`:**
+    - a leitura ao vivo saiu para `lerCatalogoNoDataMart(marca, tetos)`, com tetos opcionais para o cron esperar mais;
+    - o `catalogoDaMarca` lê, nesta ordem: a memória (5 min), a guarda instalada por `usarGuardaDoCatalogo`, o Data Mart
+      quando a cópia passa de 6 h e, se ele falhar, a cópia velha até 7 dias, com aviso no log;
+    - sem guarda (os testes daqui e o CX Hub), vale só a memória, com os mesmos 6 h de antes;
+    - a cópia velha foi montada com a prova do varejo do dia em que foi lida, então a regra do Olist continua.
+  - **A guarda e a renovação são do app** (`api/cacheDoCatalogo.ts`): a tabela `cache_catalogo` e a rodada que o
+    `worker.ts` põe no `waitUntil` do cron da rota dados.
+  - **Testes:** `testes/cacheDoCatalogo.test.ts` e `testes/cacheDoCatalogoNoWorker.test.ts`. Os de
+    `integration/api-datamart-products.test.ts` não mudaram.
+
 ## Testes
 
 - Mudados para o contrato novo: `shared/gchatAlert.test.ts` e `shared/gravarLinhaAviso.test.ts` (Slack, e dois casos

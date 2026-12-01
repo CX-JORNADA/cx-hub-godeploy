@@ -53,7 +53,7 @@ não é `gdk_`.
 | PATCH | `/api/cosmos/resends/{id}?brand=` | Edita endereço, transportadora ou cliente de um reenvio; endereço novo vai à gold pela fila, depois da resposta |
 | POST | `/api/cosmos/resends/{id}/cancel?brand=` | Cancela um reenvio no Cosmos (sem volta); o cancelamento vai à gold pela fila |
 | GET | `/api/shopify/orders?brand=&orderId=` | O pedido na Shopify, pelo gateway da Shopify com o nome da marca (as 10), e o Data Mart de reserva. Sem token de loja |
-| GET | `/api/datamart/products?brand=apice\|yenzah\|denavita` | O catálogo de produtos avulsos da marca no Data Mart, no formato dos produtos do Cosmos: o mimo e a troca do reenvio das marcas sem Cosmos. Na Ápice, só o SKU com prova de que existe no Tiny do varejo (ativo na cópia do cadastro ou vendido no varejo em 180 dias; desde 2026-11-30). Guardado por 6 h em memória |
+| GET | `/api/datamart/products?brand=apice\|yenzah\|denavita` | O catálogo de produtos avulsos da marca no Data Mart, no formato dos produtos do Cosmos: o mimo e a troca do reenvio das marcas sem Cosmos. Na Ápice, só o SKU com prova de que existe no Tiny do varejo (ativo na cópia do cadastro ou vendido no varejo em 180 dias; desde 2026-11-30). Sai da cópia do `env.DB`, que o cron renova de hora em hora (ver "Cópia do catálogo") |
 | GET | `/api/datamart/order-context?brand=apice\|yenzah\|denavita&order=` | O que o servidor vai gravar para o pedido (ADR-018): `nf` e `nfStatus` (`achada`, com o `nfOrigem`: `datamart`, `shopify` ou `intelipost`; `ausente`; ou `desconhecida`, com o `nfMotivo`: `sem_resposta`, `nf_fora_do_data_mart` ou `pedido_cancelado_no_tiny`), `cd`, `statusSugerido`, `avisos`, a composição dos `kits` e o que ficou em `naoConferidos`. Data Mart fora dá 200 com `desconhecida`, não erro. Sem cache |
 | GET | `/api/resend/data?origin=reenvio\|reembolso\|logistica` | Os dropdowns do formulário (app `rota-dados-cxhub`) |
 | POST | `/api/sheets/append` | Registra um reenvio da tela: dedup de 24 h (com a conferência no Data Mart junto, nas três sem Cosmos com planilha), Cosmos (`POST /resend`), fila e planilha. `testMode: true` não grava. O `data.fotoAvaria` (booleano, opcional) vai à fila como `foto_avaria` |
@@ -375,6 +375,29 @@ As listas do app `rota-dados-cxhub` ficam guardadas no `env.DB` (tabela `cache_r
 | Rota dados fora | Serve a última resposta boa até 24 h, com aviso no log |
 | Rota `POST /api/interno/rota-dados` | Renova as três origens. Chamada pelo cron ou à mão, com o `x-cxhub-fila-token`. Responde 200, ou 502 quando nenhuma origem renovou |
 
+## Cópia do catálogo (`GET /api/datamart/products`)
+
+Decisão de 2026-12-01. Naquela manhã, a réplica do Data Mart ficou sem folga de disco. A consulta das vendas no varejo da
+Ápice (180 dias das 3 tabelas do Tiny do varejo) passou de ~2,3 s para ~27 s, e a tela recebia 502 em quase toda chamada,
+porque espera só 15 s. A cópia em memória não segurava: cada isolate do Worker tem a sua, e ela começa vazia.
+
+Agora o catálogo de cada marca sem Cosmos fica no `env.DB` (tabela `cache_catalogo`: `marca`, `produtos` em JSON,
+`lido_em` e `tentou_em`), com a regra em `cxhub/shared/lib/datamart/catalogoServer.ts` e a guarda e a renovação em
+`api/cacheDoCatalogo.ts`.
+
+| Situação | O que acontece |
+|---|---|
+| Cópia na memória do isolate há menos de 5 min | Serve a memória |
+| Cópia do `env.DB` com menos de 6 h | Serve a cópia, sem chamar o Metabase |
+| Cópia mais velha, ou nenhuma | Lê o Data Mart ao vivo (5 s; nas vendas da Ápice, 15 s) e guarda |
+| Data Mart fora | Serve a cópia velha até 7 dias, com aviso no log. Sem ela, 502, como antes |
+| `env.DB` fora | Lê o Data Mart ao vivo, como antes |
+| Rodada do cron da rota dados (200 ou 502) | Em segundo plano (`ctx.waitUntil`), renova a marca com cópia de mais de 1 h, com teto de 25 s nas vendas e 20 s nas outras consultas. A marca que falhou espera 15 min. Catálogo vazio não substitui a cópia. O resultado vai ao log (`cache do catálogo: {...}`) |
+
+A cópia velha continua valendo a regra do Olist: foi montada com a prova do varejo do dia em que foi lida. Por que em
+segundo plano: a rodada da fila trabalha com prazo de 25 s, e o cron não deve esperar o Data Mart. O `waitUntil` dá
+cerca de 30 s depois da resposta, e os tetos cabem nisso.
+
 ## Saúde (`GET /api/saude`)
 
 Pedido do Monitor da Black (17/11/2026): saber se cada função está de pé, e não só se o app responde. O contrato é o
@@ -421,7 +444,7 @@ Como cada desfecho é medido (código em `api/saude/`):
 | Rota | Agenda | Situação |
 |---|---|---|
 | `POST /api/v1/interno/lote` (a fila e as edições do backoffice) | `*/10 * * * *` | Existe em `*/20`; passa a `*/10` com a versão da fila única |
-| `POST /api/interno/rota-dados` | `*/5 * * * *` | Existe (v9) |
+| `POST /api/interno/rota-dados` (a cache da rota dados e, em segundo plano, a cópia do catálogo) | `*/5 * * * *` | Existe (v9) |
 
 Sem assinatura conferida, cada rota aceita no máximo uma chamada a cada 30 s. A trava é uma por rota, então os crons
 podem disparar no mesmo minuto.

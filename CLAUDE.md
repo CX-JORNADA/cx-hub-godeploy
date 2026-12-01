@@ -7,7 +7,7 @@ Este repositório é o código do app GoDeploy `cx-hub` (id `66edd698`, https://
 |---|---|---|
 | `/api/v1/*` | A fila de registro. Guarda casos e atualizações do CX Hub no `env.DB` e manda tudo em lote ao Airflow. | `servidor/` (código deste app) |
 | `/api/backoffice/*` | O backoffice de reenvio e reembolso: a lista da gold + raw (+ os casos ainda na fila) e as edições, que sobem no lote da fila | `backoffice/` (cópia do app `backoffice-hub`) |
-| `/api/interno/rota-dados` | A rodada do cron que renova a cache da rota dados no `env.DB` | `api/cacheDaRotaDados.ts` |
+| `/api/interno/rota-dados` | A rodada do cron que renova a cache da rota dados no `env.DB` e, em segundo plano, a cópia do catálogo das marcas sem Cosmos | `api/cacheDaRotaDados.ts` + `api/cacheDoCatalogo.ts` |
 | `/api/saude` | A saúde de cada função, para o Monitor da Black | `api/saude/` |
 | `/api/*` (o resto) | As 23 rotas que o CX Hub tinha na Vercel, nos mesmos caminhos, métodos e corpos | `cxhub/` (cópia do CX Hub) + `api/` (cola com o Worker) |
 | `/docs` | A página da API para quem integra | `api/docs.ts` + `api/docsRotas.ts` |
@@ -30,6 +30,8 @@ publicado no GoDeploy.
   dele; o Airflow, o cron e o Slack são os da fila (fila única). `backoffice/servidor/fila.ts` é o que fala com a fila, e
   `conferencia.ts` é a etapa dele na rodada do cron da fila.
 - `api/cacheDaRotaDados.ts`: a cache das listas da rota dados no `env.DB` e a rota do cron que a renova.
+- `api/cacheDoCatalogo.ts`: a cópia do catálogo das marcas sem Cosmos no `env.DB` (a guarda que o `catalogoServer` usa)
+  e a rodada que a renova, no `waitUntil` do cron da rota dados.
 - `api/saude/`: a `/api/saude`. `regras.ts` (puro: o catálogo, os desfechos e os níveis), `registro.ts` (anotar e
   gravar), `medidor.ts` (o envoltório do `fetch`), `pontos.ts` (os pontos de registro das rotas) e `rota.ts`.
 - `api/`: a cola com o Worker. `roteador.ts` (as 23 rotas), `next-server.ts` (o pouco do Next que as rotas usam),
@@ -179,6 +181,23 @@ a outro app do GoDeploy paga o gateway de novo, cerca de 0,8 s medidos em 2026-1
 | Rota dados fora | Vale a última resposta boa até 24 h |
 | Cron | Renova a cache a cada 5 min, para quem lê quase sempre acertar |
 
+### A cópia do catálogo (`/api/datamart/products`, decisão de 2026-12-01)
+
+O catálogo da Ápice, da Yenzah e da Denavita (o mimo e a troca do reenvio) fica numa cópia por marca no `env.DB`
+(`cache_catalogo`). O motivo: em 01/12/2026 a réplica do Data Mart ficou sem folga de disco, e as vendas no varejo da
+Ápice levaram ~27 s. A tela recebia 502, e a cópia em memória não segurava, porque cada isolate tem a sua.
+
+| Situação | O que acontece |
+|---|---|
+| Cópia com menos de 6 h | Vale a cópia (a memória do isolate confia nela por 5 min) |
+| Cópia mais velha, ou nenhuma | Lê o Data Mart ao vivo e guarda |
+| Data Mart fora | Vale a cópia velha até 7 dias; sem ela, 502 |
+| Cron da rota dados | Em segundo plano (`waitUntil`), renova a marca com cópia de mais de 1 h, com teto de 25 s; a que falhou espera 15 min |
+
+A regra da leitura mora no `cxhub/shared/lib/datamart/catalogoServer.ts` (adaptação registrada no `ORIGEM.md`); a guarda
+e a renovação, no `api/cacheDoCatalogo.ts`. O cron não espera o Data Mart: a rodada roda depois da resposta. Não crie um
+cron só para o catálogo sem o usuário pedir.
+
 ### A saúde (`/api/saude`)
 
 Pedido do Monitor da Black (17/11/2026), no mesmo contrato da `/api/saude` da Central de Tickets. São 16 componentes,
@@ -203,7 +222,7 @@ rota responde 503 só com um crítico em `erro`. O leitor de fora chama com a `g
 | Rota | Agenda |
 |---|---|
 | `POST /api/v1/interno/lote` (a fila e as edições do backoffice) | `*/10 * * * *` |
-| `POST /api/interno/rota-dados` (a cache) | `*/5 * * * *` |
+| `POST /api/interno/rota-dados` (a cache e, em segundo plano, a cópia do catálogo) | `*/5 * * * *` |
 
 O backoffice não tem cron próprio (fila única). A cada 10 min, o Airflow recebe no máximo 6 runs por hora, e só quando há
 o que mandar: o lote vazio não dispara, e nunca há dois ao mesmo tempo.
