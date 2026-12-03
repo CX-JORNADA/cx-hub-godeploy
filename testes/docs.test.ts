@@ -23,7 +23,7 @@ const ROTAS_DA_FILA = [
 const ROTAS_NOVAS = [
   "GET /api/backoffice/eu", "GET /api/backoffice/solicitacoes", "GET /api/backoffice/solicitacoes/{chave}",
   "POST /api/backoffice/solicitacoes/{chave}/edicoes", "DELETE /api/backoffice/edicoes/{id}", "GET /api/backoffice/estado",
-  "POST /api/interno/rota-dados",
+  "POST /api/backoffice/interno/clientes", "POST /api/interno/rota-dados",
 ];
 // A saúde (worker.ts, api/saude/rota.ts): o GET documentado; o HEAD responde o mesmo, sem corpo, e está na descrição.
 const ROTAS_DA_SAUDE = ["GET /api/saude"];

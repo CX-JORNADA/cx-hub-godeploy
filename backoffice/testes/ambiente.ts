@@ -28,6 +28,8 @@ export const EMAIL = "ana.silva@gocase.com";
 export const OUTRO_EMAIL = "bruno.costa@gocase.com";
 export const TOKEN_FILA = "token-de-teste-da-fila";
 export const CHAVE_CRON = "cron_chave_de_teste";
+// O x-backoffice-hub-token que a tela do backoffice-hub manda ao encaminhar (BACKOFFICE_HUB_TOKEN, 32 ou mais).
+export const TOKEN_DA_TELA = "token-de-teste-da-tela-do-backoffice-hub";
 export const HOST_METABASE = "metabase.exemplo";
 export const CHAVE_METABASE = "mb_chave_de_teste";
 export const HOST_AIRFLOW = "airflow.exemplo:8080";
@@ -442,7 +444,8 @@ export class AirflowFalso {
 // ─── O ambiente ─────────────────────────────────────────────────────────────
 
 type Resposta = { status: number; cabecalhos: Headers; json: Json };
-type Opcoes = { cabecalhos?: Record<string, string>; corpo?: unknown; usuario?: string | null; semProtecao?: boolean };
+// semTela: a chamada sem o x-backoffice-hub-token (a Central, ou alguém com a gdk_ deste app), em que ninguém é admin.
+type Opcoes = { cabecalhos?: Record<string, string>; corpo?: unknown; usuario?: string | null; semProtecao?: boolean; semTela?: boolean };
 
 export async function criarAmbiente(op: { segredos?: Segredos & SegredosDaFila } = {}) {
   limparCacheAirflow();
@@ -461,6 +464,7 @@ export async function criarAmbiente(op: { segredos?: Segredos & SegredosDaFila }
     AIRFLOW_USER: "cxhub",
     AIRFLOW_PASSWORD: "senha-de-teste",
     SLACK_ALERT_WEBHOOK_URL: URL_SLACK,
+    BACKOFFICE_HUB_TOKEN: TOKEN_DA_TELA,
     ...op.segredos,
   };
   limparCacheDaRotaDados();
@@ -488,11 +492,13 @@ export async function criarAmbiente(op: { segredos?: Segredos & SegredosDaFila }
   };
 
   // Como o navegador chama: logado (o gateway põe o e-mail), e nas escritas com o cabeçalho e a origem do app.
+  // Adaptação do app cx-hub: com o x-backoffice-hub-token, como a tela do backoffice-hub chega aqui (menos com semTela).
   async function chamar(metodo: string, caminho: string, o: Opcoes = {}): Promise<Resposta> {
     const corpo = o.corpo === undefined ? undefined : typeof o.corpo === "string" ? o.corpo : JSON.stringify(o.corpo);
     const cabecalhos: Record<string, string> = {};
     const usuario = o.usuario === undefined ? EMAIL : o.usuario;
     if (usuario) cabecalhos["x-godeploy-user-email"] = usuario;
+    if (!o.semTela) cabecalhos["x-backoffice-hub-token"] = TOKEN_DA_TELA;
     if (metodo !== "GET" && !o.semProtecao) Object.assign(cabecalhos, { "x-backoffice": "1", origin: URL_APP });
     if (corpo !== undefined) cabecalhos["content-type"] = "application/json";
     // Adaptação do app cx-hub: os testes continuam escrevendo o caminho do app de origem (/api/...), e o helper o leva

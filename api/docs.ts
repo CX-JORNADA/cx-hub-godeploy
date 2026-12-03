@@ -91,6 +91,8 @@ const DESCRICAO_DO_HEADER: Record<string, string> = {
   "x-usuario-email":
     "O e-mail de quem está na tela de quem chama (a agente na Central de Tickets): o autor das edições. Obrigatório na " +
     "chamada de servidor; sem ele, vale só o e-mail que o gateway põe no login do navegador. Fora do formato de e-mail: 400.",
+  "x-backoffice-hub-token":
+    "O token da tela do app backoffice-hub (`BACKOFFICE_HUB_TOKEN`, o mesmo valor nos dois apps). Ausente: 403. Errado: 401.",
 };
 
 // As rotas de rodada, que o cron do GoDeploy chama com o X-Godeploy-Cron no lugar do header da rota.
@@ -468,9 +470,11 @@ const GUIA_HTML = `
 <section class="bloco" id="backoffice">
   <p class="sobrelinha">Rotas novas</p>
   <h2>Backoffice de reenvio e reembolso</h2>
-  <p class="intro">O backend do antigo app <code>backoffice-hub</code> mora aqui, em <code>/api/backoffice</code>, com as mesmas
-  regras de negócio. Quem monta a tela (a Central de Tickets) chama pelo servidor, com a <code>gdk_</code> deste app e o
-  <code>x-usuario-email</code> da agente. Os detalhes de cada rota estão no grupo Backoffice, mais abaixo.</p>
+  <p class="intro">O backend do app <code>backoffice-hub</code> mora aqui, em <code>/api/backoffice</code>, com as mesmas
+  regras de negócio (as da v11 de lá). A tela do <code>backoffice-hub</code> encaminha a <code>/api</code> dela para cá, e
+  as edições entram na fila deste app, ao lado das atualizações do CX Hub (fila única, 2026-12-03). Quem monta outra tela
+  (a Central de Tickets) chama pelo servidor, com a <code>gdk_</code> deste app e o <code>x-usuario-email</code> da
+  agente. Os detalhes de cada rota estão no grupo Backoffice, mais abaixo.</p>
   <ol class="passos">
     <li><strong>Liste</strong>
       <span><code>GET /api/backoffice/solicitacoes?tipo=REEMBOLSO&amp;contar=1</code> traz a primeira página (50 linhas) e o
@@ -494,24 +498,36 @@ const GUIA_HTML = `
 
   <h3>Quem chama</h3>
   <div class="tabela-rolavel"><table class="marca">
-    <thead><tr><th>Chamada</th><th>Autor das edições</th><th>Proteção de escrita</th></tr></thead>
+    <thead><tr><th>Chamada</th><th>Autor das edições</th><th>Admin</th><th>Proteção de escrita</th></tr></thead>
     <tbody>
+      <tr><td>A tela do <code>backoffice-hub</code>, com a <code>gdk_</code>, o <code>x-usuario-email</code> e o
+        <code>x-backoffice-hub-token</code></td><td>O <code>x-usuario-email</code> (o login de lá)</td>
+        <td>Quem está no <code>EMAILS_ADMIN</code></td><td>Conferida lá, antes de encaminhar</td></tr>
       <tr><td>Servidor (a Central), com a <code>gdk_</code> e o <code>x-usuario-email</code></td><td>O
-        <code>x-usuario-email</code></td><td>Não se aplica: a chamada não tem <code>Origin</code></td></tr>
-      <tr><td>Navegador, com o login do GoDeploy</td><td>O e-mail do login</td>
+        <code>x-usuario-email</code></td><td>Ninguém</td><td>Não se aplica: a chamada não tem <code>Origin</code></td></tr>
+      <tr><td>Navegador, com o login do GoDeploy</td><td>O e-mail do login</td><td>Ninguém</td>
         <td><code>x-backoffice: 1</code> e a origem do app (senão 403)</td></tr>
-      <tr><td><code>x-usuario-email</code> fora do formato de e-mail</td><td>—</td><td>400, sem cair no dono da chave</td></tr>
+      <tr><td><code>x-usuario-email</code> fora do formato de e-mail</td><td>—</td><td>—</td><td>400, sem cair no dono da chave</td></tr>
+      <tr><td><code>x-backoffice-hub-token</code> que não confere</td><td>—</td><td>—</td><td>401</td></tr>
     </tbody>
   </table></div>
+  <p class="aviso">O admin só vale com o token da tela do <code>backoffice-hub</code>: o <code>x-usuario-email</code> é de
+  quem chama, e o login deste app deixa entrar qualquer pessoa do grupo. Lá, quem entra é a lista do app restrito.</p>
 
   <h3>O que trava a edição</h3>
-  <p class="intro">Uma linha só se edita quando todas valem; senão, <code>422 NOT_EDITABLE</code> com o motivo em
-  <code>bloqueio</code>. As regras olham a linha já com as edições guardadas por cima: marcar Cancelado trava na hora.</p>
+  <p class="intro">Cada linha diz em <code>campos</code> o que quem chama edita nela; campo fora dessa lista leva
+  <code>422 NOT_EDITABLE</code>, com a trava e os campos recusados. As regras olham a linha já com as edições guardadas por
+  cima: marcar Cancelado trava na hora.</p>
   <ul class="lista">
-    <li>É caso do CX Hub (<code>chave_unica</code> = <code>cxhub|&lt;id&gt;</code>): o histórico das planilhas não se edita.</li>
-    <li>É reenvio ou reembolso, e foi solicitado há até 30 dias.</li>
-    <li>Não está Cancelado e, se é reembolso, não está Realizado.</li>
-    <li>Se é reenvio, o Cosmos ainda não o registrou (<code>reenvio_no_cosmos</code>).</li>
+    <li>O histórico das planilhas (<code>chave_unica</code> fora de <code>cxhub|&lt;id&gt;</code>) e o que não é reenvio nem
+      reembolso: nada se edita.</li>
+    <li>As travas: o reenvio que o Cosmos registrou (<code>reenvio_no_cosmos</code>), o status Cancelado, o reembolso
+      Realizado e a solicitação com mais de 30 dias. Com trava, o editor edita só o <code>cod_nfd</code> (a NFD chega
+      quando a devolução volta ao CD).</li>
+    <li>Cancelar (<code>status_execucao</code> Cancelado, <code>cancelavel</code>) vale até o status ficar final, mesmo
+      depois dos 30 dias, e nunca no Cosmos.</li>
+    <li>No reenvio Realizado, os outros campos se editam e só o admin muda o status.</li>
+    <li>O admin passa as travas; no reenvio do Cosmos, edita tudo menos o status e a data de execução, que são de lá.</li>
   </ul>
 
   <h3>O que se edita</h3>

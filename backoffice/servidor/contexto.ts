@@ -21,5 +21,6 @@ export type Contexto = Dependencias & {
   req: Request;
   url: URL;
   agora: number; // hora da chamada, pelo relógio injetável
-  usuario: string | null; // x-godeploy-user-email, em minúsculas
+  usuario: string | null; // x-usuario-email, ou o x-godeploy-user-email do gateway, em minúsculas
+  pelaTela: boolean; // a chamada veio da tela do backoffice-hub (o x-backoffice-hub-token conferiu): servidor/acesso.ts
 };

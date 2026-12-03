@@ -8,20 +8,20 @@
 // Adaptação do app cx-hub (fila única, backoffice/ORIGEM.md): no app de origem, a edição ia para uma fila e um lote
 // próprios do backoffice.
 //
-// Só se edita caso do CX Hub (chave cxhub|<id_solicitacao>) com a solicitação feita há até 30 dias. A linha do
-// histórico (planilhas e Supabase) não tem evento de criação na raw, e a DAG recusaria a atualização ("caso
-// inexistente").
+// Só se edita caso do CX Hub (chave cxhub|<id_solicitacao>): a linha do histórico (planilhas e Supabase) não tem
+// evento de criação na raw, e a DAG recusaria a atualização ("caso inexistente"). Quais campos se editam em cada caso,
+// e por quem, é o `editabilidade` (a lista das regras está no CLAUDE.md).
 
 import {
-  CAMPOS_CLIENTE, CAMPO_POR_NOME, JANELA_EDICAO_DIAS, TIPOS, camposDoTipo, mesmoCliente, mesmoValor,
+  CAMPOS_CLIENTE, CAMPO_POR_NOME, JANELA_EDICAO_DIAS, TIPOS, camposDeItens, camposDoTipo, mesmoCliente, mesmoValor,
   normalizarCampo, normalizarCliente, type DadosCliente, type Tipo,
 } from "../shared/campos";
 import {
   calcularReembolso, chaveDaSelecao, selecaoDoTexto, temQuantidade, textoDaSelecao,
   type CampoDeItens, type Mimo, type ProdutoDoCatalogo, type SelecaoDeItens,
 } from "../shared/itens";
-import type { CasoGold, ClienteGuardado, DetalheDoCaso, EdicaoVisivel, SituacaoEdicao, Solicitacao } from "../shared/tipos";
-import { problemaNaEscrita } from "./acesso";
+import type { CasoGold, ClienteGuardado, DetalheDoCaso, EdicaoVisivel, Papel, SituacaoEdicao, Solicitacao } from "../shared/tipos";
+import { papelDe, problemaNaEscrita } from "./acesso";
 import type { Banco, Linha } from "./banco";
 import type { ConfigMetabase } from "./config";
 import type { Contexto } from "./contexto";
@@ -97,32 +97,76 @@ export async function edicoesDasChaves(db: Banco, chaves: string[]): Promise<Map
   return mapa;
 }
 
-export function editabilidade(caso: CasoGold, agora: number): { editavel: boolean; bloqueio: string | null } {
+export type Editabilidade = Pick<Solicitacao, "editavel" | "bloqueio" | "campos" | "cancelavel" | "comoAdmin">;
+
+// O que se edita mesmo no caso finalizado, no antigo e no do Cosmos (decisão de 23/11/2026): a NFD chega quando a
+// devolução volta ao CD, muitas vezes depois do fim da execução e dos 30 dias.
+const SEMPRE: readonly string[] = ["cod_nfd"];
+// No reenvio que o Cosmos registrou, o status e a data de execução são do Cosmos: nem o admin os muda aqui.
+const DO_COSMOS: ReadonlySet<string> = new Set(["status_execucao", "data_execucao"]);
+
+const rotulos = (campos: readonly string[]) => campos.map(c => CAMPO_POR_NOME.get(c)?.rotulo ?? c).join(", ");
+
+// Quais campos quem está logado edita nesta linha, e se ela se cancela. A regra olha o caso como a tela o mostra (com
+// as edições guardadas por cima: o caso marcado aqui como Cancelado já trava). Uma trava por caso, a primeira que vale:
+//   - o reenvio que o Cosmos já registrou (decisão de 11/11/2026);
+//   - o caso cancelado e o reembolso já efetuado (decisão de 11/11/2026);
+//   - a solicitação com mais de 30 dias (decisão de 10/11/2026).
+// Com a trava, o editor edita só o COD NFD; o admin passa por ela, menos no Cosmos (o status e a data são de lá).
+// Sem trava, tudo se edita; no reenvio Realizado, só o admin muda o status (decisão de 23/11/2026). Cancelar
+// ("Cancelar solicitação") vale até o status ficar final, mesmo depois dos 30 dias, e nunca no Cosmos.
+export function editabilidade(caso: CasoGold, agora: number, papel: Papel = "editor"): Editabilidade {
+  const nada = (bloqueio: string): Editabilidade => ({ editavel: false, bloqueio, campos: [], cancelavel: false, comoAdmin: null });
   const chave = typeof caso.chave_unica === "string" ? caso.chave_unica : "";
   if (caso.sistema_origem !== "CX Hub" || !chave.startsWith(PREFIXO_CXHUB))
-    return { editavel: false, bloqueio: "Linha do histórico (planilhas e Supabase, até 29/10/2026): a DAG só atualiza casos criados pelo CX Hub." };
-  if (!TIPOS.includes(caso.tipo as Tipo)) return { editavel: false, bloqueio: "Só reenvio e reembolso se editam aqui." };
+    return nada("Linha do histórico (planilhas e Supabase, até 29/10/2026): a DAG só atualiza casos criados pelo CX Hub.");
+  if (!TIPOS.includes(caso.tipo as Tipo)) return nada("Só reenvio e reembolso se editam aqui.");
+  const tipo = caso.tipo as Tipo;
+  const todos = camposDoTipo(tipo).map(d => d.campo);
+  const status = String(caso.status_execucao ?? "").trim().toLowerCase();
+  const cosmos = tipo === "REENVIO" && caso.reenvio_no_cosmos === true;
+  const cancelavel = status !== "cancelado" && status !== "realizado" && !cosmos;
   // A data_solicitacao é hora de São Paulo sem fuso: compara como texto com o limite no mesmo formato.
   const limite = horaSP(agora - JANELA_EDICAO_DIAS * DIA);
-  if (typeof caso.data_solicitacao !== "string" || caso.data_solicitacao < limite)
-    return { editavel: false, bloqueio: `Solicitação com mais de ${JANELA_EDICAO_DIAS} dias: só leitura.` };
-  // Decisões de 11/11/2026: o caso cancelado, o reembolso já efetuado e o reenvio que o Cosmos já registrou não se editam.
-  const status = String(caso.status_execucao ?? "").trim().toLowerCase();
-  if (status === "cancelado") return { editavel: false, bloqueio: "Solicitação cancelada (status Cancelado): não se edita mais." };
-  if (caso.tipo === "REEMBOLSO" && status === "realizado")
-    return { editavel: false, bloqueio: "Reembolso já efetuado (status Realizado): não se edita mais." };
-  if (caso.tipo === "REENVIO" && caso.reenvio_no_cosmos === true)
-    return { editavel: false, bloqueio: "O Cosmos já registrou este reenvio (o CX Hub o criou pela automação): não se edita mais." };
-  return { editavel: true, bloqueio: null };
+  const trava = cosmos ? "O Cosmos já registrou este reenvio (o CX Hub o criou pela automação)"
+    : status === "cancelado" ? "Solicitação cancelada (status Cancelado)"
+    : tipo === "REEMBOLSO" && status === "realizado" ? "Reembolso já efetuado (status Realizado)"
+    : typeof caso.data_solicitacao !== "string" || caso.data_solicitacao < limite ? `Solicitação com mais de ${JANELA_EDICAO_DIAS} dias`
+    : null;
+  const statusFinal = tipo === "REENVIO" && status === "realizado";
+
+  if (papel === "admin") {
+    const comoAdmin = cosmos ? `${trava}: como admin, você edita tudo menos o status e a data de execução, que são do Cosmos.`
+      : trava ? `${trava}: só um admin edita esta solicitação.`
+      : statusFinal ? "Reenvio já realizado (status Realizado): só um admin muda o status."
+      : null;
+    return { editavel: true, bloqueio: null, campos: cosmos ? todos.filter(c => !DO_COSMOS.has(c)) : todos, cancelavel, comoAdmin };
+  }
+  if (trava)
+    return {
+      editavel: false,
+      bloqueio: `${trava}: só o ${rotulos(SEMPRE)} ainda se edita${cancelavel ? ", e ela ainda se cancela" : ""}.`,
+      campos: [...SEMPRE],
+      cancelavel,
+      comoAdmin: null,
+    };
+  return { editavel: true, bloqueio: null, campos: statusFinal ? todos.filter(c => c !== "status_execucao") : todos, cancelavel, comoAdmin: null };
+}
+
+// Por que estes campos não se editam aqui (a resposta 422).
+function porQueNao(atual: Solicitacao, travados: string[]): string {
+  const motivo = atual.bloqueio
+    ?? (atual.reenvio_no_cosmos ? "O status e a data de execução deste reenvio são do Cosmos." : "O status Realizado é final: só um admin o muda.");
+  return `${motivo} Não se edita aqui: ${rotulos(travados)}.`;
 }
 
 const ETAPA: Record<Exclude<SituacaoEdicao, "recusado">, number> = { pendente: 0, enviado: 1, gravado: 2 };
 
 // A linha do Metabase com as edições que ele ainda não mostra aplicadas por cima, na ordem em que foram feitas (a mais
-// nova vence, como na DAG). A recusada não se aplica: só aparece como aviso. Se a linha se edita é decidido sobre esse
-// estado: o caso marcado aqui mesmo como Cancelado (ou, no reembolso, Realizado) já trava (a edição pendente ainda se
-// desfaz).
-export function comEdicoes(caso: CasoGold, edicoes: EdicaoGuardada[], agora: number): Solicitacao {
+// nova vence, como na DAG). A recusada não se aplica: só aparece como aviso. O que se edita é decidido sobre esse
+// estado, para quem está logado: o caso marcado aqui mesmo como Cancelado (ou, no reembolso, Realizado) já trava (a
+// edição pendente ainda se desfaz).
+export function comEdicoes(caso: CasoGold, edicoes: EdicaoGuardada[], agora: number, papel: Papel = "editor"): Solicitacao {
   const efetivo: CasoGold = { ...caso };
   const validas = edicoes.filter(e => e.situacao !== "recusado");
   for (const e of validas)
@@ -138,7 +182,7 @@ export function comEdicoes(caso: CasoGold, edicoes: EdicaoGuardada[], agora: num
   for (const e of validas) if (e.situacao !== "recusado" && ETAPA[e.situacao] < ETAPA[etapa]) etapa = e.situacao;
   return {
     ...efetivo,
-    ...editabilidade(efetivo, agora),
+    ...editabilidade(efetivo, agora, papel),
     aguardando: ultima
       ? { situacao: etapa, autor: ultima.autor, atualizadoEm: ultima.atualizadoEm, campos: [...new Set(validas.flatMap(e => Object.keys(e.campos)))] }
       : null,
@@ -216,8 +260,9 @@ async function catalogoDoCaso(c: Contexto, m: ConfigMetabase, caso: CasoGold): P
   }
 }
 
-// O detalhe do drawer. A lista de motivos e o pedido (de onde saem os checkboxes) só vêm para o caso que se edita, e o
-// catálogo do mimo, só para o reenvio que se edita; o que já foi lido no salvar é reaproveitado.
+// O detalhe do drawer. A lista de motivos só vem quando o motivo se edita; o pedido (de onde saem os checkboxes), quando
+// um campo dos itens (ou o valor) se edita; o catálogo do mimo, quando o SKU do reenvio se edita. O que já foi lido no
+// salvar é reaproveitado.
 export async function detalheDoCaso(
   c: Contexto, m: ConfigMetabase, caso: CasoGold,
   lidos: { motivos?: MotivosLidos | null; pedido?: PedidoNoDataMart | null; catalogo?: CatalogoLido | null } = {},
@@ -225,13 +270,14 @@ export async function detalheDoCaso(
   const chave = String(caso.chave_unica);
   const tipo = caso.tipo as Tipo;
   const edicoes = (await edicoesDasChaves(c.db, [chave])).get(chave) ?? [];
-  const atual = comEdicoes(caso, edicoes, c.agora);
-  const editavel = atual.editavel;
+  const atual = comEdicoes(caso, edicoes, c.agora, papelDe(c));
+  const libera = new Set(atual.campos);
+  const comItens = libera.has("valor") || (TIPOS.includes(tipo) && camposDeItens(tipo).some(d => libera.has(d.campo)));
   const [cliente, motivos, pedido, catalogo] = await Promise.all([
     tipo === "REENVIO" ? lerCliente(c.db, chave) : Promise.resolve(null),
-    editavel ? (lidos.motivos ? Promise.resolve(lidos.motivos) : motivosDoTipo(c, tipo)) : Promise.resolve({ motivos: null, erro: null }),
-    editavel ? (lidos.pedido ? Promise.resolve(lidos.pedido) : pedidoNoDataMart(c, m, caso)) : Promise.resolve({ pedido: null, erro: null }),
-    editavel && tipo === "REENVIO"
+    libera.has("motivo") ? (lidos.motivos ? Promise.resolve(lidos.motivos) : motivosDoTipo(c, tipo)) : Promise.resolve({ motivos: null, erro: null }),
+    comItens ? (lidos.pedido ? Promise.resolve(lidos.pedido) : pedidoNoDataMart(c, m, caso)) : Promise.resolve({ pedido: null, erro: null }),
+    libera.has("produtos_reenvio")
       ? (lidos.catalogo ? Promise.resolve(lidos.catalogo) : catalogoDoCaso(c, m, caso))
       : Promise.resolve({ catalogo: null, erro: null }),
   ]);
@@ -299,10 +345,11 @@ export async function registrarEdicao(c: Contexto, m: ConfigMetabase, chave: str
 
   const caso = await casoNoMetabase(c, m, chave);
   if (!caso) return erro(404, "NOT_FOUND", "Solicitação não encontrada no Metabase.");
-  // Como a tela mostra: com as edições guardadas por cima (o caso marcado aqui como Cancelado ou Realizado já trava).
+  // Como a tela mostra: com as edições guardadas por cima (o caso marcado aqui como Cancelado ou Realizado já trava), e
+  // para quem está logado (o admin passa as travas do caso finalizado e do antigo).
   const guardadas = (await edicoesDasChaves(c.db, [chave])).get(chave) ?? [];
-  const atual = comEdicoes(caso, guardadas, c.agora);
-  if (!atual.editavel) return erro(422, "NOT_EDITABLE", atual.bloqueio || "Esta solicitação não se edita.");
+  const atual = comEdicoes(caso, guardadas, c.agora, papelDe(c));
+  if (!atual.campos.length && !atual.cancelavel) return erro(422, "NOT_EDITABLE", atual.bloqueio || "Esta solicitação não se edita.");
   const tipo = caso.tipo as Tipo;
 
   const defs = new Map(camposDoTipo(tipo).map(d => [d.campo, d]));
@@ -310,6 +357,12 @@ export async function registrarEdicao(c: Contexto, m: ConfigMetabase, chave: str
   if (desconhecidos.length) return erro(400, "INVALID_REQUEST", `Campo que não se edita em ${tipo.toLowerCase()}: ${desconhecidos.join(", ")}.`);
   const foraDoTipo = [...selecoes.keys()].filter(k => !defs.has(k));
   if (foraDoTipo.length) return erro(400, "INVALID_REQUEST", `Campo que não se edita em ${tipo.toLowerCase()}: ${foraDoTipo.join(", ")}.`);
+  // Só os campos que quem está logado edita nesta linha. Cancelar passa mesmo quando o status não está entre eles (o
+  // caso pendente de mais de 30 dias, para o editor): é o botão "Cancelar solicitação".
+  const liberados = new Set(atual.campos);
+  const cancela = atual.cancelavel && typeof brutos.status_execucao === "string" && brutos.status_execucao.trim().toLowerCase() === "cancelado";
+  const travados = [...Object.keys(brutos), ...selecoes.keys()].filter(k => !liberados.has(k) && !(k === "status_execucao" && cancela));
+  if (travados.length) return erro(422, "NOT_EDITABLE", porQueNao(atual, travados));
   const excecao = caso.excecao_politica === true;
   if ("valor" in brutos && !excecao)
     return erro(400, "INVALID_REQUEST", "O valor do reembolso sai dos itens marcados; só se digita com exceção à política.");
@@ -367,6 +420,8 @@ export async function registrarEdicao(c: Contexto, m: ConfigMetabase, chave: str
   let cliente: DadosCliente | null = null;
   if (corpo.cliente !== undefined && corpo.cliente !== null) {
     if (tipo !== "REENVIO") return erro(400, "INVALID_REQUEST", "Dados do cliente só se guardam no reenvio.");
+    // Os dados do cliente seguem a UF de destino: se ela não se edita aqui, eles também não.
+    if (!liberados.has("uf")) return erro(422, "NOT_EDITABLE", porQueNao(atual, ["Dados do cliente"]));
     const nc = normalizarCliente(corpo.cliente);
     if (!nc.ok) return erro(400, "INVALID_REQUEST", nc.erro);
     if (!mesmoCliente(await lerCliente(c.db, chave), nc.dados)) cliente = nc.dados;

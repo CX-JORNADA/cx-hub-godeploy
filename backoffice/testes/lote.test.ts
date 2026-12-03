@@ -164,9 +164,13 @@ describe("as atualizações do CX Hub na mesma fila", () => {
     expect(d.edicoes).toEqual([expect.objectContaining({
       id, autor: "CX Hub", doBackoffice: false, situacao: "pendente", campos: { status_execucao: "Cancelado" }, atualizadoEm: "2026-11-10T14:50:00.000Z",
     })]);
-    // O caso que o CX Hub está cancelando já trava aqui.
-    expect(d.caso).toMatchObject({ status_execucao: "Cancelado", editavel: false, aguardando: { situacao: "pendente", autor: "CX Hub" } });
-    expect((await a.editar(chave, { campos: { cod_nfd: "1" } })).status).toBe(422);
+    // O caso que o CX Hub está cancelando já trava aqui: só o COD NFD ainda se edita (decisão de 23/11/2026, no
+    // backoffice-hub v11).
+    expect(d.caso).toMatchObject({
+      status_execucao: "Cancelado", editavel: false, campos: ["cod_nfd"], cancelavel: false, aguardando: { situacao: "pendente", autor: "CX Hub" },
+    });
+    expect((await a.editar(chave, { campos: { responsavel_execucao: "Outra" } })).status).toBe(422);
+    expect((await a.editar(chave, { campos: { cod_nfd: "1" } })).status).toBe(200);
     const apagar = await a.chamar("DELETE", `/api/edicoes/${id}`);
     expect(apagar.status).toBe(403);
     expect(apagar.json.message).toContain("CX Hub");

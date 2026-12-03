@@ -44,10 +44,22 @@ export interface EdicaoVisivel {
   doBackoffice: boolean;
 }
 
+// editor: quem entra no app (a lista do app restrito, no GoDeploy). admin: além disso, está no segredo EMAILS_ADMIN e
+// edita o caso finalizado (Realizado ou Cancelado) e o de mais de 30 dias (decisão de 23/11/2026).
+export type Papel = "editor" | "admin";
+
 export interface Solicitacao extends CasoGold {
+  // A linha se edita como um caso aberto (nenhuma trava vale para quem está logado).
   editavel: boolean;
-  // Por que a linha não se edita (null quando se edita).
+  // Por que a linha não se edita inteira (null quando se edita): o caso finalizado, o antigo, o do Cosmos, o histórico.
   bloqueio: string | null;
+  // Os campos (nomes do contrato da DAG) que quem está logado edita nesta linha: todos os do tipo no caso aberto; só o
+  // COD NFD no finalizado; nenhum no histórico. Os dados do cliente seguem a UF de destino.
+  campos: string[];
+  // O botão "Cancelar solicitação": o caso ainda não tem status final (Realizado ou Cancelado) e não está no Cosmos.
+  cancelavel: boolean;
+  // A trava que só o admin passa, quando quem está logado é admin e ela vale (null fora disso): a tela avisa.
+  comoAdmin: string | null;
   // As edições ainda não vistas no Metabase, já aplicadas nas colunas acima.
   aguardando: { situacao: Exclude<SituacaoEdicao, "recusado">; autor: string; atualizadoEm: string; campos: string[] } | null;
   // A última edição recusada pela DAG, quando não há outra mais nova por cima.
@@ -86,6 +98,7 @@ export interface DetalheDoCaso {
 export interface Eu {
   email: string;
   nome: string;
+  papel: Papel;
   janelaDias: number;
   tamanhoPagina: number;
 }

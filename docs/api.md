@@ -357,8 +357,9 @@ Três leituras em paralelo (`cxhub/modules/reenvios/actions/reenviosDoPedido.ts`
 
 ## Backoffice (`/api/backoffice/*`)
 
-O backend do app `backoffice-hub`, que vai virar uma página da Central de Tickets, está portado em `backoffice/`. A
-origem e as adaptações estão em `backoffice/ORIGEM.md`; as regras de negócio, no `CLAUDE.md` deste repositório.
+O backend do app `backoffice-hub` está portado em `backoffice/` (as regras da v11 de lá). A origem e as adaptações estão
+em `backoffice/ORIGEM.md`; as regras de negócio, no `CLAUDE.md` deste repositório. Desde 2026-12-03, a tela do
+`backoffice-hub` encaminha a `/api` dela para cá (fila única): as edições de lá entram na fila deste app.
 
 | Método | Caminho | O que faz |
 |---|---|---|
@@ -368,10 +369,18 @@ origem e as adaptações estão em `backoffice/ORIGEM.md`; as regras de negócio
 | POST | `/api/backoffice/solicitacoes/{chave}/edicoes` | `{ campos?, cliente?, itens? }`: põe a edição na fila (vai à DAG no próximo lote) e/ou guarda os dados do cliente |
 | DELETE | `/api/backoffice/edicoes/{id}` | Desfaz uma edição pendente ou dispensa uma recusada (a enviada não volta: 409; a do CX Hub: 403) |
 | GET | `/api/backoffice/estado` | Diagnóstico: as edições por situação, a fila, o lote em andamento, os últimos lotes e a última rodada |
+| POST | `/api/backoffice/interno/clientes` | `{ clientes: [...] }`, de 1 a 100: os dados do cliente que o `backoffice-hub` guardou no `env.DB` dele. Só com o `x-backoffice-hub-token`; a linha só troca a daqui quando é mais nova |
 
 - **Quem chama:** o autor de cada edição vem do `x-usuario-email`, a pessoa na tela de quem chama, como na Central.
   Sem ele, vale o e-mail que o gateway põe no login do navegador. Sem nenhum dos dois, a chamada leva 401; com um
   `x-usuario-email` fora do formato, 400.
+- **A tela do `backoffice-hub`** manda também o `x-backoffice-hub-token` (`BACKOFFICE_HUB_TOKEN`, o mesmo valor nos dois
+  apps). Só com ele o `EMAILS_ADMIN` vale: o `x-usuario-email` é de quem chama, e o login deste app deixa entrar qualquer
+  pessoa do grupo, então sem o token bastaria mandar o e-mail de um admin. O token que veio e não confere leva 401.
+- **O que se edita** (`editabilidade`, regras da v11 do `backoffice-hub`): cada linha diz em `campos` o que quem chama
+  edita nela, em `cancelavel` se ainda se cancela e em `comoAdmin` a trava que o admin está passando. Com trava (Cosmos,
+  Cancelado, reembolso Realizado, mais de 30 dias), o editor edita só o COD NFD; o admin passa as travas (no Cosmos, menos
+  o status e a data). Campo fora de `campos`: 422.
 - **Escrita pelo navegador** (chamada com `Origin`): exige `x-backoffice: 1` e a origem do app. A chamada de servidor,
   sem `Origin`, não exige.
 - **Fila única:** a edição é uma atualização da fila do app (a tabela `atualizacoes`, a mesma das do CX Hub), e quem

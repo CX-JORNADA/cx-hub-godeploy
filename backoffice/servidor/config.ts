@@ -4,6 +4,7 @@
 //
 // Adaptação do app cx-hub (fila única, backoffice/ORIGEM.md): o Airflow, o Slack, o LOTE_MAX e a chave do cron são os
 // da fila do app (servidor/config.ts da raiz), que leva as edições à DAG. O backoffice só lê o Metabase e a rota dados.
+// O BACKOFFICE_HUB_TOKEN é deste app: a tela do backoffice-hub chama este backend por ele.
 
 export type ConfigMetabase = { url: string; chave: string; banco: number };
 
@@ -15,12 +16,20 @@ export type Config = {
   metabase: ConfigMetabase | null;
   rotaDados: ConfigRotaDados | null;
   origemApp: string | null; // APP_ORIGIN: a origem pública, se a URL que o worker vê não for a do navegador
+  admins: ReadonlySet<string>; // EMAILS_ADMIN, em minúsculas: quem edita o caso finalizado e o antigo
+  // BACKOFFICE_HUB_TOKEN: o que a tela do app backoffice-hub manda em x-backoffice-hub-token. Só com ele o EMAILS_ADMIN
+  // vale e a importação dos dados do cliente responde (servidor/acesso.ts).
+  tokenDaTela: string | null;
   problemas: string[];
 };
 
 export type Segredos = Partial<Record<
   | "METABASE_URL" | "METABASE_API_KEY" | "METABASE_DATABASE_ID"
-  | "FORM_DATA_API_URL" | "FORM_DATA_API_TOKEN" | "FORM_DATA_GODEPLOY_KEY" | "APP_ORIGIN", string>>;
+  | "FORM_DATA_API_URL" | "FORM_DATA_API_TOKEN" | "FORM_DATA_GODEPLOY_KEY" | "APP_ORIGIN" | "EMAILS_ADMIN"
+  | "BACKOFFICE_HUB_TOKEN", string>>;
+
+// Um token mais curto que isso se adivinha: o app o ignora (e avisa), e ninguém vira admin.
+const TOKEN_MINIMO = 32;
 
 const protocolo = (u: string) => {
   try {
@@ -51,5 +60,23 @@ export function lerConfig(env: Segredos): Config {
 
   const origemApp = (env.APP_ORIGIN || "").trim().replace(/\/+$/, "") || null;
 
-  return { metabase, rotaDados, origemApp, problemas };
+  // Separados por vírgula, ponto e vírgula, espaço ou quebra de linha. O que não for e-mail é ignorado (e avisado).
+  const admins = new Set<string>();
+  let foraDoFormato = 0;
+  for (const parte of (env.EMAILS_ADMIN || "").split(/[\s,;]+/)) {
+    const email = parte.trim().toLowerCase();
+    if (!email) continue;
+    if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) admins.add(email);
+    else foraDoFormato++;
+  }
+  if (foraDoFormato) problemas.push(`EMAILS_ADMIN tem ${foraDoFormato} item(ns) que não são e-mail: ignorado(s)`);
+
+  let tokenDaTela: string | null = (env.BACKOFFICE_HUB_TOKEN || "").trim() || null;
+  if (tokenDaTela && tokenDaTela.length < TOKEN_MINIMO) {
+    problemas.push(`BACKOFFICE_HUB_TOKEN tem menos de ${TOKEN_MINIMO} caracteres: ignorado (ninguém é admin, e a importação dos clientes fica desligada)`);
+    tokenDaTela = null;
+  }
+  if (!tokenDaTela && admins.size) problemas.push("EMAILS_ADMIN sem BACKOFFICE_HUB_TOKEN: ninguém é admin (o papel só vale pela tela do backoffice-hub)");
+
+  return { metabase, rotaDados, origemApp, admins, tokenDaTela, problemas };
 }

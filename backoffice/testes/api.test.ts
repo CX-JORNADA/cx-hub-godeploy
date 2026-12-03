@@ -14,7 +14,7 @@ describe("acesso", () => {
     expect(sem.json.code).toBe("UNAUTHORIZED");
     const eu = await a.chamar("GET", "/api/eu", { usuario: EMAIL.toUpperCase() });
     expect(eu.status).toBe(200);
-    expect(eu.json).toEqual({ email: EMAIL, nome: "Ana Silva", janelaDias: 30, tamanhoPagina: 50 });
+    expect(eu.json).toEqual({ email: EMAIL, nome: "Ana Silva", papel: "editor", janelaDias: 30, tamanhoPagina: 50 });
     const outro = await a.chamar("GET", "/api/eu", { usuario: OUTRO_EMAIL });
     expect(outro.json).toMatchObject({ email: OUTRO_EMAIL, nome: "Bruno Costa" });
   });
@@ -73,7 +73,7 @@ describe("lista", () => {
     expect((await lista(a, `tipo=REENVIO&busca=${"x".repeat(101)}`)).status).toBe(400);
   });
 
-  it("só se edita caso do CX Hub de até 30 dias; o histórico e o antigo são só leitura", async () => {
+  it("o caso do CX Hub de até 30 dias se edita; o antigo, só no COD NFD (e ainda se cancela); o histórico, nada", async () => {
     const a = await criarAmbiente();
     await a.datamart.inserir(
       linhaGold({ chave_unica: "cxhub|recente", data_solicitacao: "2026-10-12 08:00:00" }),
@@ -81,9 +81,11 @@ describe("lista", () => {
       linhaGold({ chave_unica: "Fonte_Lescent_Reembolso|1", sistema_origem: "Supabase", fonte: "Fonte_Lescent_Reembolso", data_solicitacao: "2026-10-20 08:00:00" }),
     );
     const itens = new Map((await lista(a, "tipo=REEMBOLSO")).json.itens.map((x: { chave_unica: string }) => [x.chave_unica, x]));
-    expect(itens.get("cxhub|recente")).toMatchObject({ editavel: true, bloqueio: null });
-    expect(itens.get("cxhub|antigo")).toMatchObject({ editavel: false, bloqueio: expect.stringContaining("30 dias") });
-    expect(itens.get("Fonte_Lescent_Reembolso|1")).toMatchObject({ editavel: false, bloqueio: expect.stringContaining("histórico") });
+    expect(itens.get("cxhub|recente")).toMatchObject({ editavel: true, bloqueio: null, cancelavel: true, comoAdmin: null });
+    expect((itens.get("cxhub|recente") as { campos: string[] }).campos).toEqual(expect.arrayContaining(["status_execucao", "motivo", "escopo_reembolso", "cod_nfd"]));
+    expect(itens.get("cxhub|antigo")).toMatchObject({ editavel: false, bloqueio: expect.stringContaining("30 dias"), campos: ["cod_nfd"], cancelavel: true });
+    expect(itens.get("Fonte_Lescent_Reembolso|1"))
+      .toMatchObject({ editavel: false, bloqueio: expect.stringContaining("histórico"), campos: [], cancelavel: false });
   });
 
   it("erro de SQL do Metabase vira 502 com a mensagem; fora do ar, 503", async () => {
@@ -144,12 +146,12 @@ describe("edição", () => {
     expect(await a.edicoes()).toHaveLength(0);
   });
 
-  it("linha que não se edita ⇒ 422; linha que não existe ⇒ 404", async () => {
+  it("campo que não se edita na linha ⇒ 422; linha que não existe ⇒ 404", async () => {
     const a = await criarAmbiente();
     await a.datamart.inserir(linhaGold({ chave_unica: "cxhub|velho", data_solicitacao: "2026-09-01 10:00:00" }));
-    const r = await a.editar("cxhub|velho", { campos: { cod_nfd: "1" } });
+    const r = await a.editar("cxhub|velho", { campos: { responsavel_execucao: "Ana" } });
     expect(r.status).toBe(422);
-    expect(r.json.code).toBe("NOT_EDITABLE");
+    expect(r.json).toMatchObject({ code: "NOT_EDITABLE", message: expect.stringContaining("Responsável pela execução") });
     expect((await a.editar("cxhub|nao-existe", { campos: { cod_nfd: "1" } })).status).toBe(404);
   });
 
@@ -512,19 +514,30 @@ describe("SKUs do reenvio (os itens do pedido da Shopify no Data Mart)", () => {
   });
 });
 
-describe("o que não se edita mais (decisão de 11/11/2026)", () => {
-  it("reembolso já efetuado (Realizado no Metabase): só leitura, e a edição é recusada (422)", async () => {
+describe("o que não se edita mais (decisões de 11/11 e 23/11/2026)", () => {
+  it("reembolso já efetuado (Realizado no Metabase): só o COD NFD se edita; o resto é recusado (422)", async () => {
     const a = await criarAmbiente();
     const linha = linhaGold({ status_execucao: "Realizado", data_execucao: "2026-11-09" });
     await a.datamart.inserir(linha);
     const chave = String(linha.chave_unica);
     const [item] = (await lista(a, "tipo=REEMBOLSO")).json.itens;
-    expect(item).toMatchObject({ editavel: false, bloqueio: expect.stringContaining("Reembolso já efetuado") });
+    expect(item).toMatchObject({ editavel: false, bloqueio: expect.stringContaining("Reembolso já efetuado"), campos: ["cod_nfd"], cancelavel: false });
+    // Sem campo da solicitação que se edite, o drawer não lê motivos nem o pedido.
     expect((await caso(a, chave)).json).toMatchObject({ caso: { editavel: false }, motivos: null, pedido: null });
-    const r = await a.editar(chave, { campos: { cod_nfd: "123" } });
-    expect(r.status).toBe(422);
-    expect(r.json).toMatchObject({ code: "NOT_EDITABLE", message: expect.stringContaining("Reembolso já efetuado") });
+    for (const corpo of [
+      { campos: { motivo: "Arrependimento" } },
+      { campos: { status_execucao: "Cancelado" } },
+      { campos: { responsavel_execucao: "Ana" } },
+      { campos: { cod_nfd: "123", responsavel_execucao: "Ana" } },
+      { itens: { escopo_reembolso: { itens: [{ id: "1", quantidade: 1 }] } } },
+    ]) {
+      const r = await a.editar(chave, corpo);
+      expect(r.status, JSON.stringify(corpo)).toBe(422);
+      expect(r.json).toMatchObject({ code: "NOT_EDITABLE", message: expect.stringContaining("Reembolso já efetuado") });
+    }
     expect(await a.edicoes()).toHaveLength(0);
+    expect((await a.editar(chave, { campos: { cod_nfd: "123" } })).status).toBe(200);
+    expect(JSON.parse(String((await a.edicoes())[0].campos))).toEqual({ cod_nfd: "123" });
   });
 
   it("marcar o reembolso como Realizado aqui já trava; desfazer a edição pendente destrava", async () => {
@@ -532,24 +545,25 @@ describe("o que não se edita mais (decisão de 11/11/2026)", () => {
     const linha = linhaGold({ status_execucao: null });
     await a.datamart.inserir(linha);
     const chave = String(linha.chave_unica);
-    expect((await a.editar(chave, { campos: { status_execucao: "Realizado" } })).json.caso).toMatchObject({ editavel: false });
-    expect((await a.editar(chave, { campos: { cod_nfd: "123" } })).status).toBe(422);
+    expect((await a.editar(chave, { campos: { status_execucao: "Realizado" } })).json.caso).toMatchObject({ editavel: false, campos: ["cod_nfd"] });
+    expect((await a.editar(chave, { campos: { responsavel_execucao: "Ana" } })).status).toBe(422);
     const [e] = await a.edicoes();
     expect((await a.chamar("DELETE", `/api/edicoes/${e.id_atualizacao}`)).status).toBe(200);
     expect((await caso(a, chave)).json.caso).toMatchObject({ editavel: true, bloqueio: null });
   });
 
-  it("caso cancelado (no Metabase), reenvio ou reembolso: só leitura, e a edição é recusada (422)", async () => {
+  it("caso cancelado (no Metabase), reenvio ou reembolso: só o COD NFD se edita; reabrir é recusado (422)", async () => {
     const a = await criarAmbiente();
     const reembolso = linhaGold({ status_execucao: "Cancelado" });
     const reenvio = linhaGold({ tipo: "REENVIO", status_execucao: "Cancelado" });
     await a.datamart.inserir(reembolso, reenvio);
     for (const linha of [reembolso, reenvio]) {
       const chave = String(linha.chave_unica);
-      expect((await caso(a, chave)).json.caso).toMatchObject({ editavel: false, bloqueio: expect.stringContaining("cancelada") });
+      expect((await caso(a, chave)).json.caso).toMatchObject({ editavel: false, bloqueio: expect.stringContaining("cancelada"), cancelavel: false });
       expect((await a.editar(chave, { campos: { status_execucao: "Pendente" } })).status).toBe(422);
+      expect((await a.editar(chave, { campos: { cod_nfd: "NFD-1" } })).status).toBe(200);
     }
-    expect(await a.edicoes()).toHaveLength(0);
+    expect(await a.edicoes()).toHaveLength(2);
   });
 
   it("marcar o reenvio como Cancelado aqui já trava; desfazer a edição pendente destrava", async () => {
@@ -558,22 +572,27 @@ describe("o que não se edita mais (decisão de 11/11/2026)", () => {
     await a.datamart.inserir(linha);
     const chave = String(linha.chave_unica);
     expect((await a.editar(chave, { campos: { status_execucao: "Cancelado" } })).json.caso).toMatchObject({ editavel: false });
-    expect((await a.editar(chave, { campos: { cod_nfd: "1" } })).status).toBe(422);
+    expect((await a.editar(chave, { campos: { status_execucao: "Pendente" } })).status).toBe(422);
+    expect((await a.editar(chave, { cliente: { nome: "Maria" } })).status).toBe(422);
     const [e] = await a.edicoes();
     expect((await a.chamar("DELETE", `/api/edicoes/${e.id_atualizacao}`)).status).toBe(200);
     expect((await caso(a, chave)).json.caso).toMatchObject({ editavel: true });
   });
 
-  it("reenvio que o Cosmos já registrou (criado pela automação do CX Hub): só leitura; o outro reenvio se edita", async () => {
+  it("reenvio que o Cosmos já registrou (criado pela automação do CX Hub): só o COD NFD; não se cancela; o outro reenvio se edita", async () => {
     const a = await criarAmbiente();
     const noCosmos = linhaGold({ tipo: "REENVIO", responsavel_execucao: "Automação" });
     const manual = linhaGold({ tipo: "REENVIO" });
     await a.datamart.inserir(noCosmos, manual);
     const itens = (await lista(a, "tipo=REENVIO")).json.itens as Array<Record<string, unknown>>;
-    expect(itens.find(i => i.chave_unica === noCosmos.chave_unica))
-      .toMatchObject({ reenvio_no_cosmos: true, editavel: false, bloqueio: expect.stringContaining("Cosmos já registrou") });
-    expect(itens.find(i => i.chave_unica === manual.chave_unica)).toMatchObject({ reenvio_no_cosmos: false, editavel: true });
-    expect((await a.editar(String(noCosmos.chave_unica), { campos: { cod_nfd: "1" } })).status).toBe(422);
+    expect(itens.find(i => i.chave_unica === noCosmos.chave_unica)).toMatchObject({
+      reenvio_no_cosmos: true, editavel: false, bloqueio: expect.stringContaining("Cosmos já registrou"), campos: ["cod_nfd"], cancelavel: false,
+    });
+    expect(itens.find(i => i.chave_unica === manual.chave_unica)).toMatchObject({ reenvio_no_cosmos: false, editavel: true, cancelavel: true });
+    const chave = String(noCosmos.chave_unica);
+    expect((await a.editar(chave, { campos: { status_execucao: "Cancelado" } })).status).toBe(422);
+    expect((await a.editar(chave, { campos: { responsavel_execucao: "Ana" } })).status).toBe(422);
+    expect((await a.editar(chave, { campos: { cod_nfd: "1" } })).status).toBe(200);
     expect((await a.editar(String(manual.chave_unica), { campos: { cod_nfd: "1" } })).status).toBe(200);
   });
 
@@ -587,5 +606,121 @@ describe("o que não se edita mais (decisão de 11/11/2026)", () => {
       payload: { id_atualizacao: "u1", status_execucao: "Cancelado", responsavel_execucao: "Ana Souza" },
     });
     expect((await caso(a, chave)).json.caso).toMatchObject({ responsavel_execucao: "Ana Souza", reenvio_no_cosmos: true, editavel: false });
+  });
+});
+
+describe("COD NFD e cancelar (decisão de 23/11/2026)", () => {
+  it("depois dos 30 dias, o COD NFD ainda se edita e o caso pendente ainda se cancela; o resto, não", async () => {
+    const a = await criarAmbiente();
+    const linha = linhaGold({ chave_unica: "cxhub|antigo", data_solicitacao: "2026-09-01 10:00:00", status_execucao: "Pendente" });
+    await a.datamart.inserir(linha);
+    expect((await caso(a, "cxhub|antigo")).json.caso).toMatchObject({
+      editavel: false, campos: ["cod_nfd"], cancelavel: true, bloqueio: expect.stringMatching(/30 dias.*ainda se cancela/),
+    });
+    for (const campos of [{ motivo: "Arrependimento" }, { status_execucao: "Realizado" }, { status_execucao: "Pendente" }, { status_execucao: "Cancelado", cod_nfd: "1", motivo: "Arrependimento" }])
+      expect((await a.editar("cxhub|antigo", { campos })).status, JSON.stringify(campos)).toBe(422);
+    expect((await a.editar("cxhub|antigo", { campos: { cod_nfd: "NFD-9" } })).status).toBe(200);
+    const r = await a.editar("cxhub|antigo", { campos: { status_execucao: "Cancelado" } });
+    expect(r.status).toBe(200);
+    expect(r.json.caso).toMatchObject({ status_execucao: "Cancelado", cancelavel: false, campos: ["cod_nfd"], bloqueio: expect.stringContaining("cancelada") });
+    expect((await a.edicoes()).map(e => JSON.parse(String(e.campos)))).toEqual([{ cod_nfd: "NFD-9" }, { status_execucao: "Cancelado" }]);
+  });
+
+  it("cancelar o caso aberto: vai à DAG como status Cancelado, sem data; depois disso, só o COD NFD se edita", async () => {
+    const a = await criarAmbiente();
+    const linha = linhaGold({ status_execucao: "Pendente", data_execucao: "2026-11-09" });
+    await a.datamart.inserir(linha);
+    const chave = String(linha.chave_unica);
+    expect((await caso(a, chave)).json.caso).toMatchObject({ editavel: true, cancelavel: true });
+    const r = await a.editar(chave, { campos: { status_execucao: "cancelado" } });
+    expect(r.status).toBe(200);
+    expect(r.json.caso).toMatchObject({ status_execucao: "Cancelado", data_execucao: null, editavel: false, cancelavel: false, campos: ["cod_nfd"] });
+    const { run } = await a.rodadaComDag();
+    expect(run?.conf.atualizacoes).toEqual([expect.objectContaining({ id_solicitacao: chave.slice("cxhub|".length), status_execucao: "Cancelado" })]);
+  });
+
+  it("reenvio Realizado: os outros campos se editam, mas só o admin muda o status (nem cancela)", async () => {
+    const a = await criarAmbiente();
+    const linha = linhaGold({ tipo: "REENVIO", status_execucao: "Realizado", data_execucao: "2026-11-09" });
+    await a.datamart.inserir(linha);
+    const chave = String(linha.chave_unica);
+    const atual = (await caso(a, chave)).json.caso;
+    expect(atual).toMatchObject({ editavel: true, bloqueio: null, cancelavel: false, comoAdmin: null });
+    expect(atual.campos).not.toContain("status_execucao");
+    expect(atual.campos).toEqual(expect.arrayContaining(["data_execucao", "responsavel_execucao", "cod_nfd", "uf"]));
+    for (const status of ["Cancelado", "Pendente"]) {
+      const r = await a.editar(chave, { campos: { status_execucao: status } });
+      expect(r.status).toBe(422);
+      expect(r.json.message).toContain("só um admin");
+    }
+    expect((await a.editar(chave, { campos: { responsavel_execucao: "Ana Silva" } })).status).toBe(200);
+  });
+});
+
+describe("admin (EMAILS_ADMIN, decisão de 23/11/2026)", () => {
+  const ADMIN = "chefe.backoffice@gocase.com";
+  const comAdmin = () => criarAmbiente({ segredos: { EMAILS_ADMIN: ` ${ADMIN.toUpperCase()} ;outra.pessoa@gobeaute.com.br,\nnao-e-email` } });
+  const editarComo = (a: Ambiente, usuario: string, chave: string, corpo: unknown) =>
+    a.chamar("POST", `/api/solicitacoes/${encodeURIComponent(chave)}/edicoes`, { usuario, corpo });
+  const casoComo = (a: Ambiente, usuario: string, chave: string) => a.chamar("GET", `/api/solicitacoes/${encodeURIComponent(chave)}`, { usuario });
+
+  it("a lista sai do segredo (maiúscula e separador não importam; o que não é e-mail é avisado) e o /api/eu diz o papel", async () => {
+    const a = await comAdmin();
+    expect([...a.cfg.admins]).toEqual([ADMIN, "outra.pessoa@gobeaute.com.br"]);
+    expect(a.cfg.problemas.some(p => p.startsWith("EMAILS_ADMIN"))).toBe(true);
+    expect((await a.chamar("GET", "/api/eu", { usuario: ADMIN })).json).toMatchObject({ email: ADMIN, papel: "admin" });
+    expect((await a.chamar("GET", "/api/eu")).json.papel).toBe("editor");
+    // Sem o segredo, ninguém é admin.
+    expect((await criarAmbiente()).cfg.admins.size).toBe(0);
+  });
+
+  it("o admin edita o reembolso efetuado e reabre o cancelado; o editor, não", async () => {
+    const a = await comAdmin();
+    const efetuado = linhaGold({ status_execucao: "Realizado", data_execucao: "2026-11-09" });
+    const cancelado = linhaGold({ status_execucao: "Cancelado" });
+    await a.datamart.inserir(efetuado, cancelado);
+    const [chaveEfetuado, chaveCancelado] = [String(efetuado.chave_unica), String(cancelado.chave_unica)];
+    const visto = (await casoComo(a, ADMIN, chaveEfetuado)).json;
+    expect(visto.caso).toMatchObject({ editavel: true, bloqueio: null, cancelavel: false, comoAdmin: expect.stringContaining("Reembolso já efetuado") });
+    expect(visto.caso.campos).toEqual(expect.arrayContaining(["status_execucao", "motivo", "escopo_reembolso"]));
+    expect(visto.motivos).toEqual(MOTIVOS.reembolso);
+
+    expect((await a.editar(chaveEfetuado, { campos: { responsavel_execucao: "Outra" } })).status).toBe(422);
+    expect((await editarComo(a, ADMIN, chaveEfetuado, { campos: { responsavel_execucao: "Outra", motivo: "Arrependimento" } })).status).toBe(200);
+    expect((await a.editar(chaveCancelado, { campos: { status_execucao: "Pendente" } })).status).toBe(422);
+    const reaberto = await editarComo(a, ADMIN, chaveCancelado, { campos: { status_execucao: "Pendente" } });
+    expect(reaberto.status).toBe(200);
+    // Reaberto, o caso volta a ser um caso aberto para todo mundo (e volta a se cancelar).
+    expect((await caso(a, chaveCancelado)).json.caso).toMatchObject({ status_execucao: "Pendente", editavel: true, cancelavel: true });
+    expect((await a.edicoes()).map(e => e.autor)).toEqual([ADMIN, ADMIN]);
+  });
+
+  it("o admin edita fora dos 30 dias", async () => {
+    const a = await comAdmin();
+    await a.datamart.inserir(linhaGold({ chave_unica: "cxhub|antigo", data_solicitacao: "2026-09-01 10:00:00" }));
+    expect((await casoComo(a, ADMIN, "cxhub|antigo")).json.caso).toMatchObject({ editavel: true, comoAdmin: expect.stringContaining("30 dias") });
+    expect((await editarComo(a, ADMIN, "cxhub|antigo", { campos: { motivo: "Arrependimento" } })).status).toBe(200);
+  });
+
+  it("no reenvio do Cosmos, nem o admin muda o status e a data; o resto, sim. O histórico continua só leitura", async () => {
+    const a = await comAdmin();
+    const noCosmos = linhaGold({ tipo: "REENVIO", responsavel_execucao: "Automação" });
+    const historico = linhaGold({ chave_unica: "Fonte_Lescent_Reembolso|9", sistema_origem: "Supabase", fonte: "Fonte_Lescent_Reembolso" });
+    await a.datamart.inserir(noCosmos, historico);
+    const chave = String(noCosmos.chave_unica);
+    const visto = (await casoComo(a, ADMIN, chave)).json.caso;
+    expect(visto).toMatchObject({ editavel: true, cancelavel: false, comoAdmin: expect.stringContaining("Cosmos") });
+    expect(visto.campos).not.toContain("status_execucao");
+    expect(visto.campos).not.toContain("data_execucao");
+    expect(visto.campos).toEqual(expect.arrayContaining(["responsavel_execucao", "cod_nfd", "motivo", "produtos_reenvio"]));
+    for (const campos of [{ status_execucao: "Cancelado" }, { data_execucao: "2026-11-10" }]) {
+      const r = await editarComo(a, ADMIN, chave, { campos });
+      expect(r.status, JSON.stringify(campos)).toBe(422);
+      expect(r.json.message).toContain("Cosmos");
+    }
+    expect((await editarComo(a, ADMIN, chave, { campos: { responsavel_execucao: "Ana Souza" } })).status).toBe(200);
+    const r = await editarComo(a, ADMIN, "Fonte_Lescent_Reembolso|9", { campos: { cod_nfd: "1" } });
+    expect(r.status).toBe(422);
+    expect(r.json.message).toContain("histórico");
   });
 });

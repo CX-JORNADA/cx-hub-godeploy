@@ -1,9 +1,15 @@
 # Origem desta pasta
 
 Cópia do backend do app GoDeploy `backoffice-hub` (id `0cfbc06e`, `https://backoffice-reenvio-reembolso.devgogroup.com`),
-repositório local `C:\Users\Notebook\Documents\backoffice-hub`, commit `40041c1` ("caso cancelado, reembolso efetuado e
-reenvio no Cosmos não se editam", publicado lá como versão 7 em 2026-11-11). Ele deixa de existir e vira uma página da
-Central de Tickets, que chama este backend.
+repositório local `C:\Users\Notebook\Documents\backoffice-hub`, commit `a689676` ("papéis editor e admin, o COD NFD
+sempre editável e o cancelamento do caso aberto", publicado lá como versão 11 em 2026-11-23). A cópia veio do `40041c1`
+(versão 7, 2026-11-11), e a v8 a v11 entraram em 2026-12-03 por mescla em 3 vias (`acesso.ts`, `config.ts`,
+`edicoes.ts`, `rotas.ts`, `shared/tipos.ts` e `testes/api.test.ts`).
+
+Desde 2026-12-03 (fila única), a tela do `backoffice-hub` encaminha a `/api` dela para este backend: o worker de lá
+confere o login e a proteção de escrita e manda a chamada para `/api/backoffice`, com a `gdk_` deste app, o
+`x-usuario-email` de quem está logado e o `x-backoffice-hub-token` (`servidor/cxhub.ts` de lá). As edições de lá entram
+na fila deste app. A tela pode ainda virar uma página da Central de Tickets, que chamaria este backend do mesmo jeito.
 
 O que veio (por `git archive 40041c1 servidor shared testes`):
 
@@ -53,6 +59,16 @@ As regras de negócio estão no `CLAUDE.md` e no `README.md` de lá, e continuam
   - a proteção de escrita do navegador (`x-backoffice: 1` e a origem do app) vale só quando há `Origin`. O navegador
     sempre manda `Origin` em POST e DELETE; a chamada de servidor não manda e não carrega a sessão que a proteção
     defende.
+- **O admin só pela tela do backoffice-hub** (`servidor/acesso.ts`, `config.ts`, `contexto.ts`, 2026-12-03). Lá, o
+  e-mail vem do gateway e quem entra é a lista do app restrito. Aqui o autor é o `x-usuario-email`, que quem chama
+  escolhe, e o login deste app deixa entrar qualquer pessoa do grupo: com o `EMAILS_ADMIN` valendo para todos, bastaria
+  mandar o e-mail de um admin. Por isso o `papelDe` só dá admin na chamada com o `x-backoffice-hub-token` que confere
+  (`BACKOFFICE_HUB_TOKEN`, 32 ou mais caracteres, comparado em tempo constante); o cabeçalho que veio e não confere
+  leva 401, para o erro de configuração aparecer. O `Contexto` ganhou `pelaTela`.
+- **A importação dos dados do cliente** (`servidor/importacao.ts`, `POST /api/backoffice/interno/clientes`,
+  2026-12-03). Os dados do cliente que a tela de lá guardou no `env.DB` de lá (a tabela `clientes`, com o mesmo esquema
+  da `bo_clientes`) vêm para cá pelo cron de lá, em páginas de 100, uma vez. Só com o token. A linha só substitui a
+  daqui quando é mais nova (`atualizado_em`), e a inválida é recusada sozinha.
 - **Motivos pela cache da rota dados** (`servidor/rotaDados.ts`): `usarFonteDaRotaDados`. No app, o corpo do
   `GET /api/v1/form-data` vem da cache do `env.DB` (`api/cacheDaRotaDados.ts`, renovada pelo cron a cada 5 min), a
   mesma que o formulário e o bot do CX Hub usam. Sem fonte, a busca é a de lá. A validação da lista e os 5 min em
@@ -72,32 +88,36 @@ As regras de negócio estão no `CLAUDE.md` e no `README.md` de lá, e continuam
   - a fila do app roda no mesmo banco: o `cron()` é a rodada dela (`POST /api/v1/interno/lote`, com o token e a etapa do
     backoffice ligada como no `worker.ts`), o `fila()` chama a fila como o CX Hub, e o `edicoes()` lê as edições pela
     fila com a autoria;
-  - a DAG falsa grava também os casos do conf na raw.
+  - a DAG falsa grava também os casos do conf na raw;
+  - o `chamar` manda o `x-backoffice-hub-token` (o `TOKEN_DA_TELA`, também nos segredos), como a tela de lá chega aqui;
+    `semTela` tira o token (a Central, em que ninguém é admin).
 - `testes/api.test.ts`:
   - "o que não é /api é a tela" virou "o que não é rota do backoffice é 404";
   - o teste da proteção de escrita manda `Origin`, e ganhou o caso da chamada de servidor, que passa.
 - `testes/lote.test.ts`: reescrito sobre a rodada da fila (o `dag_run_id`, o conf com `casos` e `atualizacoes`, a
   conferência em `backoffice`), com os casos novos: o caso que ainda está na fila aparece, se edita e sobe no mesmo
   lote, depois do caso; o caso recusado pela DAG sai da lista e recusa a edição; a atualização do CX Hub aparece por
-  cima e não se desfaz aqui (403); as duas sobem na ordem do `atualizado_em`.
-- Novo: `testes/cxhub.test.ts`. Cobre o prefixo, o autor pelo `x-usuario-email` (precedência, minúsculas e 400) e os
-  motivos pela fonte de fora.
+  cima e não se desfaz aqui (403); as duas sobem na ordem do `atualizado_em`. Com a v11, o caso que o CX Hub cancelou
+  ainda edita o COD NFD (e só ele).
+- Novo: `testes/cxhub.test.ts`. Cobre o prefixo, o autor pelo `x-usuario-email` (precedência, minúsculas e 400), os
+  motivos pela fonte de fora, o admin só com o token (sem ele, o mesmo e-mail é editor; token errado ou app sem o
+  segredo, 401; token curto ignorado) e a importação dos clientes (403 sem o token, a mais nova vence, repetir é
+  seguro, a linha inválida recusada sozinha e sem o valor, e o cliente importado aparece no detalhe).
 - Novo, na raiz: `testes/backoffice.test.ts`. Cobre o backoffice pelo `worker.fetch`, a etapa dele na rodada da fila,
   as tabelas `bo_*` convivendo com as da fila e a subida do banco da v9 para o esquema 2.
 
 ## O que o app de origem fazia e este backend ainda não faz
 
-- **A tela.** Ela vai ser uma página da Central de Tickets.
-- **O cron do lote** não é mais preciso: o da fila (`POST /api/v1/interno/lote`, que passa a `*/10 * * * *`) leva as
-  edições e roda a conferência. O app de origem tem o dele (`2tr8d04x0j3z`, `*/10` em `POST /api/interno/lote`), que
-  segue até ele sair do ar.
+- **A tela.** Continua no `backoffice-hub` (os assets de lá), que encaminha a `/api` para cá. Pode virar uma página da
+  Central de Tickets.
+- **O cron do lote** não é mais preciso aqui: o da fila (`POST /api/v1/interno/lote`, `*/10 * * * *`) leva as edições e
+  roda a conferência. O de lá (`2tr8d04x0j3z`, `*/10` em `POST /api/interno/lote`) continua enquanto o app existir:
+  leva à DAG o que sobrou na fila própria de lá (vazia a partir da fila única) e manda para cá os dados do cliente.
+  Sem os segredos do cx-hub, a tela de lá volta a usar a fila própria (a v11), e é esse cron que a leva à DAG.
 - **Os dados que estão no `env.DB` de lá:**
-  - os **dados do cliente** dos reenvios (`clientes`), que o Metabase não guarda e só existem lá;
-  - as **edições** ainda pendentes ou recusadas.
-
-  O GoDeploy não lê o `env.DB` de outro app, e o de origem não tem rota de exportação. Antes de desligá-lo, é preciso
-  publicar nele uma rota que exporte essas linhas e importá-las aqui. As edições pendentes, se o app de origem rodar o
-  cron até zerá-las, não precisam vir.
+  - os **dados do cliente** dos reenvios (`clientes`): vêm para cá pela importação, uma vez;
+  - as **edições recusadas** de lá (ficam 7 dias para quem editou ver o motivo): não vêm. Com a tela encaminhada, elas
+    deixam de aparecer.
 
 ## Atualizar a partir do backoffice-hub
 

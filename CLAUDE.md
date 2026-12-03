@@ -6,7 +6,7 @@ Este repositório é o código do app GoDeploy `cx-hub` (id `66edd698`, https://
 | Caminho | O que é | Código |
 |---|---|---|
 | `/api/v1/*` | A fila de registro. Guarda casos e atualizações do CX Hub no `env.DB` e manda tudo em lote ao Airflow. | `servidor/` (código deste app) |
-| `/api/backoffice/*` | O backoffice de reenvio e reembolso: a lista da gold + raw (+ os casos ainda na fila) e as edições, que sobem no lote da fila | `backoffice/` (cópia do app `backoffice-hub`) |
+| `/api/backoffice/*` | O backoffice de reenvio e reembolso: a lista da gold + raw (+ os casos ainda na fila) e as edições, que sobem no lote da fila. A tela do app `backoffice-hub` encaminha a `/api` dela para cá | `backoffice/` (cópia do app `backoffice-hub`, v11) |
 | `/api/interno/rota-dados` | A rodada do cron que renova a cache da rota dados no `env.DB` e, em segundo plano, a cópia do catálogo das marcas sem Cosmos | `api/cacheDaRotaDados.ts` + `api/cacheDoCatalogo.ts` |
 | `/api/saude` | A saúde de cada função, para o Monitor da Black | `api/saude/` |
 | `/api/*` (o resto) | As 23 rotas que o CX Hub tinha na Vercel, nos mesmos caminhos, métodos e corpos | `cxhub/` (cópia do CX Hub) + `api/` (cola com o Worker) |
@@ -27,8 +27,9 @@ publicado no GoDeploy.
   quê, e o roteiro para atualizar).
 - `backoffice/`: a cópia do backend do app `backoffice-hub` (`servidor/`, `shared/`, `testes/`). A origem, as
   adaptações e o que ainda falta estão em `backoffice/ORIGEM.md`. Usa o mesmo `env.DB` da fila, com as tabelas `bo_*`
-  dele; o Airflow, o cron e o Slack são os da fila (fila única). `backoffice/servidor/fila.ts` é o que fala com a fila, e
-  `conferencia.ts` é a etapa dele na rodada do cron da fila.
+  dele; o Airflow, o cron e o Slack são os da fila (fila única). `backoffice/servidor/fila.ts` é o que fala com a fila,
+  `conferencia.ts` é a etapa dele na rodada do cron da fila, e `importacao.ts` recebe os dados do cliente que o
+  `backoffice-hub` guardou no `env.DB` de lá.
 - `api/cacheDaRotaDados.ts`: a cache das listas da rota dados no `env.DB` e a rota do cron que a renova.
 - `api/cacheDoCatalogo.ts`: a cópia do catálogo das marcas sem Cosmos no `env.DB` (a guarda que o `catalogoServer` usa)
   e a rodada que a renova, no `waitUntil` do cron da rota dados.
@@ -132,8 +133,14 @@ O contrato é o da Vercel: os mesmos caminhos, métodos, corpos e respostas de s
 
 ### O backoffice (`/api/backoffice`)
 
-As regras vieram do app `backoffice-hub` sem mudança (`backoffice/ORIGEM.md` lista as adaptações, que são de
+As regras vieram do app `backoffice-hub` (v11) sem mudança (`backoffice/ORIGEM.md` lista as adaptações, que são de
 infraestrutura e de acesso, não de negócio).
+
+**A tela do `backoffice-hub` usa esta fila (decisão de 2026-12-03).** O worker de lá confere o login e a proteção de
+escrita e encaminha a `/api` dele para `/api/backoffice` daqui, com a `gdk_` deste app, o `x-usuario-email` e o
+`x-backoffice-hub-token`. Sem os segredos do cx-hub lá (`CX_HUB_URL`, `CX_HUB_GATEWAY_KEY`, `BACKOFFICE_HUB_TOKEN`),
+a tela de lá volta à fila própria (a v11); com só parte deles, responde 503. O cron de lá continua: leva à DAG o que
+sobrou na fila de lá e manda para cá, uma vez, os dados do cliente (`POST /api/backoffice/interno/clientes`).
 
 **O que se lê**
 - **A lista** é a `gold.fct_reenvio_reembolso_gobeaute` com os casos do CX Hub que a raw já mudou e a gold ainda não
@@ -147,16 +154,20 @@ infraestrutura e de acesso, não de negócio).
 - **Por cima da linha** vem o que a fila ainda guarda: as atualizações do CX Hub pendentes ou no lote (autor `CX Hub`) e
   as edições do backoffice até a raw mostrá-las.
 
-**O que se edita** (`editabilidade`, em `backoffice/servidor/edicoes.ts`). Uma linha só se edita quando **todas** as
-regras abaixo valem; senão, `422 NOT_EDITABLE`:
-1. É caso do CX Hub (`chave_unica` = `cxhub|<id>`).
-2. É reenvio ou reembolso.
-3. Foi solicitado há até 30 dias.
-4. Não está cancelado.
-5. Se é reembolso, não está `Realizado`.
-6. Se é reenvio, o Cosmos ainda não o registrou (`automacao = true` na criação).
+**O que se edita** (`editabilidade`, em `backoffice/servidor/edicoes.ts`, decisões de 11/11 e 23/11/2026). Cada linha
+diz em `campos` o que quem chama edita nela; campo fora dessa lista leva `422 NOT_EDITABLE`:
+1. Só caso do CX Hub (`chave_unica` = `cxhub|<id>`), reenvio ou reembolso. O resto não se edita.
+2. As travas, a primeira que vale: o reenvio que o Cosmos já registrou (`automacao = true` na criação), o caso
+   Cancelado, o reembolso `Realizado` e a solicitação com mais de 30 dias.
+3. Com trava, o **editor** edita só o `cod_nfd` (a NFD chega quando a devolução volta ao CD).
+4. Cancelar (`cancelavel`) vale até o status ficar final, mesmo depois dos 30 dias, e nunca no Cosmos.
+5. No reenvio `Realizado`, os outros campos se editam, e só o admin muda o status.
+6. O **admin** (`EMAILS_ADMIN`) passa as travas; no reenvio do Cosmos, edita tudo menos o status e a data de execução.
+   Só vale na chamada da tela do `backoffice-hub` (`x-backoffice-hub-token`): sem o token, o mesmo e-mail é editor,
+   porque o `x-usuario-email` é de quem chama e o login deste app deixa entrar qualquer pessoa do grupo.
 
-As regras 4 e 5 olham o caso **com as edições guardadas por cima**: marcar Cancelado aqui já trava a linha.
+As travas olham o caso **com as edições guardadas por cima**: marcar Cancelado aqui já trava a linha. Os dados do
+cliente seguem a `uf`.
 
 **Como cada campo se edita**
 - **Campos:** a lista é fechada no contrato da DAG (`backoffice/shared/campos.ts`); campo fora dele faz a DAG recusar.
@@ -175,7 +186,8 @@ As regras 4 e 5 olham o caso **com as edições guardadas por cima**: marcar Can
   o motivo;
 - desfazer só vale para a edição do backoffice, pendente ou recusada: a atualização do CX Hub responde 403.
 
-**Quem chama:** o autor é o `x-usuario-email` (a pessoa na tela de quem chama). Sem ele, vale o e-mail do gateway.
+**Quem chama:** o autor é o `x-usuario-email` (a pessoa na tela de quem chama). Sem ele, vale o e-mail do gateway. O
+`x-backoffice-hub-token` que veio e não confere leva 401.
 
 ### A cache da rota dados
 
@@ -232,7 +244,8 @@ rota responde 503 só com um crítico em `erro`. O leitor de fora chama com a `g
 | `POST /api/v1/interno/lote` (a fila e as edições do backoffice) | `*/10 * * * *` |
 | `POST /api/interno/rota-dados` (a cache e, em segundo plano, a cópia do catálogo) | `*/5 * * * *` |
 
-O backoffice não tem cron próprio (fila única). A cada 10 min, o Airflow recebe no máximo 6 runs por hora, e só quando há
+O backoffice daqui não tem cron próprio (fila única); o do app `backoffice-hub` continua lá (veja "A tela do
+`backoffice-hub` usa esta fila"). A cada 10 min, o Airflow recebe no máximo 6 runs por hora, e só quando há
 o que mandar: o lote vazio não dispara, e nunca há dois ao mesmo tempo.
 
 O app ainda não confere a assinatura do cron (veja "Quem pode chamar o lote"), então vale a trava de 30 s. Ela é **uma
@@ -252,6 +265,8 @@ Como o `Authorization` passou a ser do gateway, a credencial de cada rota foi pa
 | Fila | `x-cxhub-fila-token` |
 | Saúde | nenhum: basta a `gdk_` |
 | `/api/reenvio/existente` | nenhum: basta a `gdk_` (só lê, e não devolve dado de cliente) |
+| `/api/backoffice/*` | `x-usuario-email`; da tela do `backoffice-hub`, também o `x-backoffice-hub-token` (só com ele vale o admin) |
+| `/api/backoffice/interno/clientes` | `x-backoffice-hub-token` (o cron do `backoffice-hub`) |
 
 A `gdk_` é tirada antes da rota e nunca chega ao Cosmos.
 

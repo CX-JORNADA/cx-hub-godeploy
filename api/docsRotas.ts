@@ -4,8 +4,9 @@
 // conferência no Data Mart), em 2026-11-16 (a NF da Ápice só é recusada com prova, e o nfMotivo) e em 2026-11-19 (a NF
 // fora do Data Mart: o metacampo da Shopify e a Intelipost ao vivo, e o nfOrigem), e em 2026-11-24 (a rota nova
 // GET /api/reenvio/existente, só deste app) e em 2026-11-27 (a solicitação da tela sem execução, atrás da trava
-// REGISTRAR_FALHA_DA_TELA) e em 2026-12-01 (o dedup decide só pela fila com o Data Mart fora); "sources" diz de onde
-// veio cada uma, para conferir quando a rota mudar.
+// REGISTRAR_FALHA_DA_TELA) e em 2026-12-01 (o dedup decide só pela fila com o Data Mart fora) e em 2026-12-03 (o
+// backoffice com as regras da v11 do backoffice-hub, o admin pela tela de lá e a importação dos clientes); "sources" diz
+// de onde veio cada uma, para conferir quando a rota mudar.
 // Os exemplos são fictícios: nenhum dado de cliente, token ou segredo. O testes/docs.test.ts cobra que toda rota do
 // roteador e da fila esteja aqui, e que nada aqui seja rota que não existe.
 
@@ -27,7 +28,7 @@ export type Resposta = {
   example?: unknown;
 };
 
-export type HeaderDaRota = "x-cosmos-token" | "x-bot-secret" | "x-cxhub-fila-token" | "x-usuario-email";
+export type HeaderDaRota = "x-cosmos-token" | "x-bot-secret" | "x-cxhub-fila-token" | "x-usuario-email" | "x-backoffice-hub-token";
 
 export type Endpoint = {
   method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
@@ -10365,10 +10366,20 @@ export const ENDPOINTS: Endpoint[] = [
             "description": "O nome tirado do e-mail (`ana.silva@...` vira `Ana Silva`)."
           },
           {
+            "name": "papel",
+            "type": "string",
+            "required": true,
+            "description": "`admin` quando o e-mail está no segredo `EMAILS_ADMIN` e a chamada vem da tela do backoffice-hub (`x-backoffice-hub-token`); `editor` em todo o resto.",
+            "enum": [
+              "editor",
+              "admin"
+            ]
+          },
+          {
             "name": "janelaDias",
             "type": "number",
             "required": true,
-            "description": "Só se edita solicitação feita há até esse número de dias (30)."
+            "description": "Depois desse número de dias (30), o editor só edita o COD NFD da solicitação."
           },
           {
             "name": "tamanhoPagina",
@@ -10380,6 +10391,7 @@ export const ENDPOINTS: Endpoint[] = [
         "example": {
           "email": "ana.silva@exemplo.com",
           "nome": "Ana Silva",
+          "papel": "editor",
           "janelaDias": 30,
           "tamanhoPagina": 50
         }
@@ -10394,7 +10406,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 401,
-        "description": "Nem `x-usuario-email` nem o login do navegador. Vale para todas as rotas do backoffice.",
+        "description": "Nem `x-usuario-email` nem o login do navegador; ou o `x-backoffice-hub-token` veio e não confere (`x-backoffice-hub-token não confere (confira o BACKOFFICE_HUB_TOKEN dos dois apps).`). Vale para todas as rotas do backoffice.",
         "example": {
           "code": "UNAUTHORIZED",
           "message": "Sem o usuário: mande x-usuario-email (chamada de servidor) ou entre pelo login do GoDeploy."
@@ -10512,13 +10524,31 @@ export const ENDPOINTS: Endpoint[] = [
             "name": "itens[].editavel",
             "type": "boolean",
             "required": true,
-            "description": "Se a linha se edita agora, já com as edições guardadas por cima."
+            "description": "Se a linha se edita como um caso aberto (nenhuma trava vale para quem chama), já com as edições guardadas por cima. O admin passa as travas."
           },
           {
             "name": "itens[].bloqueio",
             "type": "string | null",
             "required": true,
-            "description": "Por que a linha não se edita (null quando se edita)."
+            "description": "Por que a linha não se edita inteira (null quando se edita): o histórico, o caso finalizado, o antigo ou o reenvio no Cosmos. Diz também o que ainda se edita (o COD NFD) e se a linha ainda se cancela."
+          },
+          {
+            "name": "itens[].campos",
+            "type": "string[]",
+            "required": true,
+            "description": "Os campos (nomes do contrato da DAG) que quem chama edita nesta linha: todos os do tipo no caso aberto; só `cod_nfd` no caso com trava; nenhum no histórico. Campo fora daqui leva 422. Os dados do cliente seguem a `uf`."
+          },
+          {
+            "name": "itens[].cancelavel",
+            "type": "boolean",
+            "required": true,
+            "description": "O botão \"Cancelar solicitação\" (`status_execucao` Cancelado): o caso ainda não tem status final (Realizado ou Cancelado) e não está no Cosmos. Vale mesmo depois dos 30 dias."
+          },
+          {
+            "name": "itens[].comoAdmin",
+            "type": "string | null",
+            "required": true,
+            "description": "A trava que só o admin passa, quando quem chama é admin e ela vale (null fora disso): a tela avisa antes de editar."
           },
           {
             "name": "itens[].aguardando",
@@ -10536,7 +10566,7 @@ export const ENDPOINTS: Endpoint[] = [
             "name": "itens[].reenvio_no_cosmos",
             "type": "boolean",
             "required": true,
-            "description": "O Cosmos já registrou o reenvio (o CX Hub o criou pela automação): a linha não se edita."
+            "description": "O Cosmos já registrou o reenvio (o CX Hub o criou pela automação): o editor edita só o COD NFD, e o status e a data de execução são do Cosmos (nem o admin os muda)."
           },
           {
             "name": "proximo",
@@ -10572,6 +10602,17 @@ export const ENDPOINTS: Endpoint[] = [
               "reenvio_no_cosmos": false,
               "editavel": true,
               "bloqueio": null,
+              "campos": [
+                "status_execucao",
+                "data_execucao",
+                "responsavel_execucao",
+                "cod_nfd",
+                "motivo",
+                "escopo_reembolso",
+                "valor"
+              ],
+              "cancelavel": true,
+              "comoAdmin": null,
               "aguardando": {
                 "situacao": "pendente",
                 "autor": "ana.silva@exemplo.com",
@@ -10736,6 +10777,17 @@ export const ENDPOINTS: Endpoint[] = [
             "excecao_politica": false,
             "editavel": true,
             "bloqueio": null,
+            "campos": [
+              "status_execucao",
+              "data_execucao",
+              "responsavel_execucao",
+              "cod_nfd",
+              "motivo",
+              "escopo_reembolso",
+              "valor"
+            ],
+            "cancelavel": true,
+            "comoAdmin": null,
             "aguardando": {
               "situacao": "pendente",
               "autor": "CX Hub",
@@ -10992,7 +11044,12 @@ export const ENDPOINTS: Endpoint[] = [
             "valor_nf_tratado": 74.9,
             "escopo_reembolso": "LC01001 - 1;Frete",
             "editavel": false,
-            "bloqueio": "Reembolso já efetuado (status Realizado): não se edita mais.",
+            "bloqueio": "Reembolso já efetuado (status Realizado): só o COD NFD ainda se edita.",
+            "campos": [
+              "cod_nfd"
+            ],
+            "cancelavel": false,
+            "comoAdmin": null,
             "aguardando": {
               "situacao": "pendente",
               "autor": "ana.silva@exemplo.com",
@@ -11062,10 +11119,10 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 422,
-        "description": "A linha não se edita: a mensagem é o `bloqueio` (histórico, mais de 30 dias, cancelado, reembolso realizado, reenvio no Cosmos). Também quando os itens ou o valor dependem do pedido e ele não está no Data Mart.",
+        "description": "Algum campo enviado não está nos `campos` da linha para quem chama: a mensagem diz a trava (histórico, mais de 30 dias, cancelado, reembolso realizado, reenvio no Cosmos, ou o status Realizado do reenvio, que só o admin muda) e os campos recusados. Os dados do cliente seguem a `uf`. Também quando os itens ou o valor dependem do pedido e ele não está no Data Mart.",
         "example": {
           "code": "NOT_EDITABLE",
-          "message": "Solicitação com mais de 30 dias: só leitura."
+          "message": "Solicitação com mais de 30 dias: só o COD NFD ainda se edita, e ela ainda se cancela. Não se edita aqui: Motivo."
         }
       },
       {
@@ -11079,7 +11136,9 @@ export const ENDPOINTS: Endpoint[] = [
     ],
     "notes": [
       "Mande só o que mudou: o que é igual ao que a linha já mostra é ignorado. A mesma seleção de itens que o texto registrado já representa também não muda nada.",
-      "O que trava a edição: caso do histórico; não reenvio nem reembolso; mais de 30 dias; status Cancelado; no reembolso, status Realizado; no reenvio, o Cosmos já registrou. Marcar Cancelado (ou Realizado no reembolso) trava a linha na hora; a edição ainda pendente se desfaz com `DELETE /api/backoffice/edicoes/{id}`.",
+      "O que se edita é o `campos` da linha (decisões de 11/11 e 23/11/2026). O histórico e o que não é reenvio nem reembolso não se editam. As travas: o reenvio que o Cosmos registrou, o status Cancelado, o reembolso Realizado e a solicitação com mais de 30 dias. Com trava, o editor edita só o `cod_nfd` (a NFD chega quando a devolução volta ao CD), e o caso sem status final, fora do Cosmos, ainda se cancela (`status_execucao` Cancelado). No reenvio Realizado, os outros campos se editam e só o admin muda o status.",
+      "Admin: quem está no segredo `EMAILS_ADMIN`, e só na chamada da tela do backoffice-hub (`x-backoffice-hub-token`). Passa as travas; no reenvio do Cosmos, edita tudo menos o status e a data de execução. Na chamada sem o token, o mesmo e-mail é editor.",
+      "Marcar Cancelado (ou Realizado no reembolso) trava a linha na hora; a edição ainda pendente se desfaz com `DELETE /api/backoffice/edicoes/{id}`.",
       "Reembolso: os itens marcados no escopo dão o valor (preço × quantidade menos a parte no desconto do pedido, mais o frete), nunca acima do total do pedido. Com exceção à política, o valor é digitado e os itens mudam só o escopo.",
       "Reenvio das marcas com Cosmos: quando há o pedido `-R-n` no Cosmos, o dbt tira dele o status e a data de execução, e isso prevalece sobre a edição.",
       "A edição e as atualizações do CX Hub sobem na ordem do `atualizado_em` (a da edição é a hora em que foi salva): para o mesmo campo, a mais nova vence, na DAG e na tela."
@@ -11296,6 +11355,152 @@ export const ENDPOINTS: Endpoint[] = [
       "backoffice/servidor/rotas.ts",
       "backoffice/servidor/conferencia.ts",
       "servidor/lote.ts"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/api/backoffice/interno/clientes",
+    "tag": "Backoffice",
+    "summary": "Importa os dados do cliente guardados no app backoffice-hub",
+    "description": "Grava no `env.DB` deste app os dados do cliente do reenvio que o app backoffice-hub guardou no dele até a tela de lá passar a chamar este backend (fila única, 2026-12-03). O GoDeploy não deixa um app ler o banco de outro, então é o cron de lá que manda as linhas, em páginas de até 100, uma vez. Só a chamada da tela do backoffice-hub: os dados são pessoais.",
+    "routeHeader": "x-backoffice-hub-token",
+    "params": [],
+    "requestBody": {
+      "contentType": "application/json",
+      "fields": [
+        {
+          "name": "clientes",
+          "type": "array",
+          "required": true,
+          "description": "De 1 a 100 linhas da tabela `clientes` do backoffice-hub."
+        },
+        {
+          "name": "clientes[].chave_unica",
+          "type": "string",
+          "required": true,
+          "description": "A linha da gold: `cxhub|<id_solicitacao>`."
+        },
+        {
+          "name": "clientes[].nome",
+          "type": "string",
+          "required": true,
+          "description": "Os dados do cliente: `nome`, `telefone`, `cep` (8 dígitos, guardado como 00000-000), `logradouro`, `numero`, `complemento`, `bairro` e `cidade`, com os limites de tamanho do `POST /api/backoffice/solicitacoes/{chave}/edicoes`. Campo fora dessa lista recusa a linha."
+        },
+        {
+          "name": "clientes[].atualizado_em",
+          "type": "string",
+          "required": true,
+          "description": "Quando a linha foi gravada lá, ISO em UTC com milissegundos. A linha só substitui a daqui quando é mais nova."
+        },
+        {
+          "name": "clientes[].autor",
+          "type": "string",
+          "required": true,
+          "description": "O e-mail de quem gravou lá (guardado em minúsculas)."
+        }
+      ],
+      "example": {
+        "clientes": [
+          {
+            "chave_unica": "cxhub|3f9a2c1e-7b4d-4e8a-9c21-5d6e7f8a9b0c",
+            "nome": "Cliente Exemplo",
+            "telefone": "(11) 90000-0000",
+            "cep": "01310-100",
+            "logradouro": "Av. Exemplo",
+            "numero": "100",
+            "complemento": "",
+            "bairro": "Centro",
+            "cidade": "São Paulo",
+            "atualizado_em": "2026-11-20T12:00:00.000Z",
+            "autor": "ana.silva@exemplo.com"
+          }
+        ]
+      }
+    },
+    "responses": [
+      {
+        "status": 200,
+        "description": "A página foi lida. A linha inválida é recusada sozinha, com o motivo (só o nome do campo, nunca o valor), e as outras seguem.",
+        "fields": [
+          {
+            "name": "recebidos",
+            "type": "number",
+            "required": true,
+            "description": "Quantas linhas vieram."
+          },
+          {
+            "name": "gravados",
+            "type": "number",
+            "required": true,
+            "description": "Linhas novas aqui, ou mais novas que a daqui."
+          },
+          {
+            "name": "mantidos",
+            "type": "number",
+            "required": true,
+            "description": "A daqui já era igual ou mais nova: nada mudou. Repetir a página dá só mantidos."
+          },
+          {
+            "name": "recusados",
+            "type": "array",
+            "required": true,
+            "description": "`posicao` na lista, `chave` (null quando nem a chave veio) e `erro`."
+          }
+        ],
+        "example": {
+          "code": "OK",
+          "recebidos": 2,
+          "gravados": 1,
+          "mantidos": 0,
+          "recusados": [
+            {
+              "posicao": 1,
+              "chave": "cxhub|7c1d2e3f-0a9b-4c8d-8e7f-6a5b4c3d2e1f",
+              "erro": "CEP: precisa ter 8 dígitos."
+            }
+          ]
+        }
+      },
+      {
+        "status": 400,
+        "description": "O corpo não é um objeto JSON, passou de 256 KB, ou `clientes` não é uma lista de 1 a 100 linhas.",
+        "example": {
+          "code": "INVALID_REQUEST",
+          "message": "clientes: uma lista de 1 a 100 linhas."
+        }
+      },
+      {
+        "status": 401,
+        "description": "O `x-backoffice-hub-token` veio e não confere, ou o app está sem o `BACKOFFICE_HUB_TOKEN`.",
+        "example": {
+          "code": "UNAUTHORIZED",
+          "message": "x-backoffice-hub-token não confere (confira o BACKOFFICE_HUB_TOKEN dos dois apps)."
+        }
+      },
+      {
+        "status": 403,
+        "description": "Sem o `x-backoffice-hub-token`.",
+        "example": {
+          "code": "FORBIDDEN",
+          "message": "Só a tela do backoffice-hub importa dados do cliente (x-backoffice-hub-token)."
+        }
+      },
+      {
+        "status": 503,
+        "description": "O `env.DB` falhou. O que já foi gravado fica; repetir a página é seguro.",
+        "example": {
+          "code": "UNAVAILABLE",
+          "message": "O app não conseguiu ler ou gravar agora. Repetir é seguro."
+        }
+      }
+    ],
+    "notes": [
+      "Não tem autor: vale o token, não a pessoa. O cron do backoffice-hub chama com a `gdk_` deste app e o token, sem `x-usuario-email`."
+    ],
+    "sources": [
+      "backoffice/servidor/importacao.ts",
+      "backoffice/servidor/acesso.ts",
+      "backoffice/shared/campos.ts"
     ]
   },
   {

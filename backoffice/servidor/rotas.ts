@@ -3,6 +3,7 @@
 import { JANELA_EDICAO_DIAS, TAMANHO_PAGINA, TIPOS, nomeDoEmail, type Tipo } from "../shared/campos";
 import { SIGLAS } from "../shared/marcas";
 import { FILTROS_STATUS, type Eu, type FiltroStatus, type Pagina } from "../shared/tipos";
+import { papelDe } from "./acesso";
 import type { ConfigMetabase } from "./config";
 import type { Contexto } from "./contexto";
 import { casoNoMetabase, comEdicoes, detalheDoCaso, edicoesDasChaves } from "./edicoes";
@@ -14,7 +15,9 @@ import { consultar } from "./metabase";
 const MAX_BUSCA = 100;
 
 export const eu = (c: Contexto) =>
-  json({ email: c.usuario!, nome: nomeDoEmail(c.usuario!), janelaDias: JANELA_EDICAO_DIAS, tamanhoPagina: TAMANHO_PAGINA } satisfies Eu);
+  json({
+    email: c.usuario!, nome: nomeDoEmail(c.usuario!), papel: papelDe(c), janelaDias: JANELA_EDICAO_DIAS, tamanhoPagina: TAMANHO_PAGINA,
+  } satisfies Eu);
 
 // GET /api/solicitacoes?tipo=REENVIO|REEMBOLSO[&marca=<sigla>][&status=...][&busca=...][&cursor=...][&contar=1]
 export async function listar(c: Contexto, m: ConfigMetabase): Promise<Response> {
@@ -46,7 +49,7 @@ export async function listar(c: Contexto, m: ConfigMetabase): Promise<Response> 
   const seguinte = casos.length > TAMANHO_PAGINA && ultima ? cursorDoCaso(ultima) : null;
   const edicoes = await edicoesDasChaves(c.db, pagina.map(x => String(x.chave_unica)));
   return json({
-    itens: pagina.map(x => comEdicoes(x, edicoes.get(String(x.chave_unica)) ?? [], c.agora)),
+    itens: pagina.map(x => comEdicoes(x, edicoes.get(String(x.chave_unica)) ?? [], c.agora, papelDe(c))),
     proximo: seguinte ? codificarCursor(seguinte) : null,
     total: contagem ? Number(contagem[0]?.[0] ?? 0) : null,
   } satisfies Pagina);

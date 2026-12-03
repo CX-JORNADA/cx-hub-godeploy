@@ -13,12 +13,17 @@
 //   POST   /api/backoffice/solicitacoes/:chave/edicoes  salva uma edição (vai à DAG no próximo lote) e/ou o cliente
 //   DELETE /api/backoffice/edicoes/:id                  desfaz uma edição pendente ou dispensa uma recusada
 //   GET    /api/backoffice/estado                       diagnóstico das edições, da fila e dos lotes
+//   POST   /api/backoffice/interno/clientes             os dados do cliente guardados no backoffice-hub (importacao.ts)
+//
+// A tela do backoffice-hub encaminha a /api dela para cá com x-backoffice-hub-token (servidor/acesso.ts): é só com ele
+// que o EMAILS_ADMIN vale e que a importação responde. O cabeçalho que veio e não confere leva 401.
 
-import { conferirAcesso, usuarioDaChamada } from "./acesso";
+import { chamadaDaTela, conferirAcesso, usuarioDaChamada } from "./acesso";
 import { garantirEsquema } from "./banco";
 import type { Contexto, Dependencias } from "./contexto";
 import { descartarEdicao, registrarEdicao } from "./edicoes";
 import { decodificar, erro } from "./http";
+import { importarClientes } from "./importacao";
 import { MetabaseErro } from "./metabase";
 import { estado, eu, listar, verCaso } from "./rotas";
 
@@ -39,9 +44,12 @@ export async function tratar(req: Request, deps: Dependencias): Promise<Response
   const caminho = `/api${publico.slice(PREFIXO_DO_BACKOFFICE.length)}`;
   const inicio = Date.now();
   const usuario = usuarioDaChamada(req);
-  const resposta = usuario.invalido
-    ? erro(400, "INVALID_REQUEST", "x-usuario-email precisa ser um e-mail.")
-    : await rotear({ ...deps, req, url, agora: deps.relogio.agora(), usuario: usuario.email }, caminho);
+  const tela = chamadaDaTela(req, deps.cfg);
+  const resposta = tela === "invalido"
+    ? erro(401, "UNAUTHORIZED", "x-backoffice-hub-token não confere (confira o BACKOFFICE_HUB_TOKEN dos dois apps).")
+    : usuario.invalido
+      ? erro(400, "INVALID_REQUEST", "x-usuario-email precisa ser um e-mail.")
+      : await rotear({ ...deps, req, url, agora: deps.relogio.agora(), usuario: usuario.email, pelaTela: tela === "sim" }, caminho);
   // Sem a query string: a busca pode ter número de pedido.
   console.log(`${req.method} ${publico} → ${resposta.status} em ${Date.now() - inicio} ms`);
   return resposta;
@@ -50,6 +58,12 @@ export async function tratar(req: Request, deps: Dependencias): Promise<Response
 async function rotear(c: Contexto, caminho: string): Promise<Response> {
   const metodo = c.req.method;
   try {
+    // Do cron do backoffice-hub, não de uma pessoa: vale o token, sem autor.
+    if (caminho === "/api/interno/clientes") {
+      if (metodo !== "POST") return metodoErrado("POST");
+      await garantirEsquema(c.db);
+      return await importarClientes(c);
+    }
     const negado = conferirAcesso(c);
     if (negado) return negado;
     await garantirEsquema(c.db);
