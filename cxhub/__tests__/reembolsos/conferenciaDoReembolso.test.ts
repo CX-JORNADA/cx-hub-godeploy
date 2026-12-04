@@ -63,9 +63,81 @@ describe('aplicarConferenciaAoReembolso', () => {
         });
         expect(r).toEqual({
             tipo: 'recusado',
+            motivo: 'sem_nf',
             mensagem: 'O pedido SH423209DN não tem NF de venda na Intelipost: não dá para solicitar reembolso ainda. Nada foi '
                 + 'registrado. Se a NF acabou de sair, ela pode levar algumas horas para chegar ao Data Mart.',
         });
+    });
+
+    // SH436043DN (Denavita, 2026-12-04): pago no cartão e cancelado na Shopify 3 h depois da compra, sem remessa. O forms
+    // registrava o reembolso com a NF "0"; o servidor recusava por falta de NF. A Maria liberou a NF "0".
+    const CANCELADO_DENAVITA: ContextoDoPedido = {
+        ...CONTEXTO, marca: 'denavita', numero: '436043', pedido: 'SH436043DN', nf: { estado: 'ausente', numero: null },
+        cd: { valor: 'CD MG', conferido: true }, canceladoAntesDeFaturar: { porFraude: false, chargeback: null },
+    };
+
+    it('pago e cancelado na Shopify antes de faturar: registra com a NF "0", o CD do Data Mart e a nota do motivo', () => {
+        const r = aplicarConferenciaAoReembolso('denavita', { ...DATA, invoiceNumber: '' }, { tipo: 'lido', contexto: CANCELADO_DENAVITA });
+        expect(r).toEqual({
+            tipo: 'aplicado',
+            data: {
+                ...DATA, invoiceNumber: '0', originWarehouse: 'CD MG',
+                notes: 'Pedido pago e cancelado na Shopify antes do faturamento: sem NF de venda (NF 0) | Obs',
+            },
+            nfDivergente: null,
+            naoConferidos: [],
+        });
+    });
+
+    it('cancelado antes de faturar: a NF que veio não vale, nem a digitada', () => {
+        const r = aplicarConferenciaAoReembolso('denavita', { ...DATA, invoiceNumber: '777', notes: null }, { tipo: 'lido', contexto: CANCELADO_DENAVITA });
+        expect(r).toMatchObject({
+            tipo: 'aplicado',
+            data: { invoiceNumber: '0', notes: 'Pedido pago e cancelado na Shopify antes do faturamento: sem NF de venda (NF 0)' },
+            nfDivergente: null,
+        });
+    });
+
+    it('cancelado por fraude antes de faturar: recusa, nada é gravado', () => {
+        const r = aplicarConferenciaAoReembolso('denavita', DATA, {
+            tipo: 'lido', contexto: { ...CANCELADO_DENAVITA, canceladoAntesDeFaturar: { porFraude: true, chargeback: null } },
+        });
+        expect(r).toEqual({
+            tipo: 'recusado',
+            motivo: 'cancelado_por_fraude',
+            mensagem: 'O pedido SH436043DN foi cancelado por fraude na Shopify antes de ser faturado: o reembolso não é registrado '
+                + 'por aqui. Nada foi registrado.',
+        });
+    });
+
+    // O chargeback (gold.cb_unificado_detalhe, a tabela do dossiê) devolve o dinheiro pela contestação: o "0" pagaria duas vezes.
+    it('cancelado antes de faturar e com chargeback: recusa, nada é gravado, e diz o motivo do chargeback', () => {
+        const r = aplicarConferenciaAoReembolso('denavita', DATA, {
+            tipo: 'lido',
+            contexto: { ...CANCELADO_DENAVITA, canceladoAntesDeFaturar: { porFraude: false, chargeback: 'Sem Autorização do Portador do Cartão' } },
+        });
+        expect(r).toEqual({
+            tipo: 'recusado',
+            motivo: 'com_chargeback',
+            mensagem: 'O pedido SH436043DN foi cancelado antes de ser faturado e tem chargeback na operadora do cartão (Sem Autorização '
+                + 'do Portador do Cartão): o dinheiro volta à cliente pela contestação, e o reembolso não é registrado por aqui. Nada foi registrado.',
+        });
+    });
+
+    it('Ápice cancelada no Tiny e na Shopify, sem remessa: NF "0", e o CD sem conferência segue com a nota dele', () => {
+        const r = aplicarConferenciaAoReembolso('apice', DATA, {
+            tipo: 'lido',
+            contexto: {
+                ...CONTEXTO,
+                nf: { estado: 'desconhecida', numero: null, motivo: 'pedido_cancelado_no_tiny' },
+                cd: { valor: null, conferido: false, motivo: 'pedido_cancelado_no_tiny' },
+                canceladoAntesDeFaturar: { porFraude: false, chargeback: null },
+            },
+        });
+        expect(r).toMatchObject({ tipo: 'aplicado', data: { invoiceNumber: '0', originWarehouse: 'CD ES' }, naoConferidos: ['cd'] });
+        const notas = r.tipo === 'aplicado' ? r.data.notes ?? '' : '';
+        expect(notas.startsWith('Pedido pago e cancelado na Shopify antes do faturamento: sem NF de venda (NF 0) | [CD')).toBe(true);
+        expect(notas.endsWith('| Obs')).toBe(true);
     });
 
     it('a NF e o CD do Data Mart entram no lugar dos que vieram; a NF que diverge vem para o log', () => {

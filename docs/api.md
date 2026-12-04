@@ -202,6 +202,22 @@ quer dizer "registrado, não repita", e o chamador depende disso.
   Intelipost não achar o envio de uma marca pelo SH, ela responde 400, e a marca fica, na prática, só com o Data Mart (e
   o Tiny, na Ápice), como antes. Com a chave do app recusada, nenhum pedido sem a NF no Data Mart dá `ausente`: fica
   `desconhecida` e é gravado com a nota.
+- **O reembolso do pedido pago e cancelado antes de faturar vai com a NF "0" (2026-12-04, decisão da Maria):** o
+  SH436043DN da Denavita foi pago no cartão e cancelado na Shopify 3 h depois da compra, sem remessa. Ele nunca vai ter
+  NF, e o `/api/refund/submit` o recusava como "sem NF"; o forms registrava esses reembolsos com a NF "0" (38 da
+  Denavita desde setembro). Agora, na Ápice, na Yenzah e na Denavita, quando a NF está `ausente` (ou, na Ápice,
+  `desconhecida` só pelo pedido cancelado no Tiny), a Intelipost respondeu sem remessa do pedido, e a Shopify (gold)
+  diz `cancelled_at` preenchido com `financial_status = paid`, o contexto ganha `canceladoAntesDeFaturar`, e o
+  reembolso é gravado com a NF `0` e a nota "Pedido pago e cancelado na Shopify antes do faturamento: sem NF de venda
+  (NF 0)" na frente das observações. Fica de fora o `voided` (a cobrança nem foi feita: 98% dos cancelados), o
+  `refunded` (já devolvido) e o `pending`. Com `cancel_reason = fraud` o reembolso continua recusado (422, "cancelado
+  por fraude", decisão do usuário); até 04/12 nenhum cancelamento dessas marcas desde novembro tinha esse motivo (só
+  `other` e `customer`). Também é recusado (422, "com chargeback") o pedido com chargeback de qualquer motivo em
+  `gold.cb_unificado_detalhe` (a tabela do dossiê dos chargebacks), ligado pelo número do checkout que a Shopify guarda
+  nas tags: o dinheiro já volta pela contestação, e o "0" pagaria duas vezes. A ligação achou os 37 chargebacks da
+  Denavita e 267 dos 283 da Ápice desde setembro; nenhum era de pedido cancelado. O reenvio não muda: o pedido sem NF continua recusado. A `order-context` não mudou. Código:
+  `canceladoAntesDeFaturar` em `cxhub/shared/lib/datamart/pedido.ts`, `aplicarConferenciaAoReembolso` e o `sqlDaShopify`
+  (que passou a ler `cancel_reason` e `financial_status`).
 - **A NF das marcas do Cosmos pela Intelipost (2026-11-17, decisão deste app):** o pedido do Cosmos V3 (desde 21/10)
   vem sem `invoice_number`, e a NF chegava como `"-"`. No `/api/sheets/append` e no `/api/refund/submit` (e no bot, que
   passa por eles), a NF vazia, `-`, `na` ou só zeros das 6 marcas do Cosmos vira a da primeira remessa da Intelipost

@@ -12,12 +12,16 @@ import type { RefundSubmissionData } from '../types/index';
  *   confirmam (`ausente`) ⇒ recusa, nada é gravado; tem (no Data Mart ou fora dele) ⇒ vale a achada (a que veio, se
  *   difere, só vai para o log); não dá para afirmar (`desconhecida`: sem resposta, a NF ainda fora do Data Mart, o
  *   pedido cancelado no Tiny) ⇒ vale a que veio;
+ * - **Pedido pago e cancelado na Shopify antes de faturar** (`canceladoAntesDeFaturar`, 2026-12-04) ⇒ não há nem haverá
+ *   NF: o reembolso é registrado com a NF "0", como o forms fazia (decisão da Maria), e a nota diz por quê. Cancelado por
+ *   fraude, ou com chargeback aberto pela operadora do cartão (o dinheiro já volta pela contestação) ⇒ recusa, nada é
+ *   gravado (decisão do usuário);
  * - **CD:** o do Data Mart, no lugar do que veio;
  * - o que não pôde ser conferido fica com o que veio, e a nota, com o motivo, vai na frente das observações. Só a
  *   planilha da Ápice tem a coluna "Observações" no reembolso: na Yenzah e na Denavita a nota fica só no log.
  */
 export type ConferenciaDoReembolso =
-    | { tipo: 'recusado'; mensagem: string }
+    | { tipo: 'recusado'; motivo: 'sem_nf' | 'cancelado_por_fraude' | 'com_chargeback'; mensagem: string }
     | {
         tipo: 'aplicado';
         data: RefundSubmissionData;
@@ -37,6 +41,10 @@ function comNota(notas: string | null, naoConferidos: CampoConferido[], motivos:
     return [notaDeNaoConferido(naoConferidos, motivos), notas ?? ''].filter(Boolean).join(' | ');
 }
 
+/** A NF do reembolso do pedido cancelado antes de faturar: o "0" que o forms gravava (`canceladoAntesDeFaturar`). */
+export const NF_DO_CANCELADO_ANTES_DE_FATURAR = '0';
+const NOTA_DO_CANCELADO_ANTES_DE_FATURAR = 'Pedido pago e cancelado na Shopify antes do faturamento: sem NF de venda (NF 0)';
+
 export function aplicarConferenciaAoReembolso(
     marca: MarcaSemCosmosComPlanilha,
     data: RefundSubmissionData,
@@ -49,9 +57,28 @@ export function aplicarConferenciaAoReembolso(
     }
 
     const { contexto } = conferencia;
-    if (contexto.nf.estado === 'ausente') {
+    const cancelado = contexto.canceladoAntesDeFaturar;
+    if (cancelado?.porFraude) {
         return {
             tipo: 'recusado',
+            motivo: 'cancelado_por_fraude',
+            mensagem: `O pedido ${contexto.pedido} foi cancelado por fraude na Shopify antes de ser faturado: o reembolso não é `
+                + 'registrado por aqui. Nada foi registrado.',
+        };
+    }
+    if (cancelado?.chargeback) {
+        return {
+            tipo: 'recusado',
+            motivo: 'com_chargeback',
+            mensagem: `O pedido ${contexto.pedido} foi cancelado antes de ser faturado e tem chargeback na operadora do cartão `
+                + `(${cancelado.chargeback}): o dinheiro volta à cliente pela contestação, e o reembolso não é registrado por aqui. `
+                + 'Nada foi registrado.',
+        };
+    }
+    if (contexto.nf.estado === 'ausente' && !cancelado) {
+        return {
+            tipo: 'recusado',
+            motivo: 'sem_nf',
             mensagem: `O pedido ${contexto.pedido} não tem NF de venda ${ONDE_A_NF_FOI_PROCURADA[marca]}: não dá para solicitar `
                 + 'reembolso ainda. Nada foi registrado. Se a NF acabou de sair, ela pode levar algumas horas para chegar ao Data Mart.',
         };
@@ -61,7 +88,9 @@ export function aplicarConferenciaAoReembolso(
     const novo: RefundSubmissionData = { ...data };
     let nfDivergente: { digitada: string; doDataMart: string } | null = null;
 
-    if (contexto.nf.estado === 'achada' && contexto.nf.numero) {
+    if (cancelado) {
+        novo.invoiceNumber = NF_DO_CANCELADO_ANTES_DE_FATURAR;
+    } else if (contexto.nf.estado === 'achada' && contexto.nf.numero) {
         if (nfDiverge(data.invoiceNumber, contexto.nf.numero)) nfDivergente = { digitada: data.invoiceNumber, doDataMart: contexto.nf.numero };
         novo.invoiceNumber = contexto.nf.numero;
     } else {
@@ -72,6 +101,7 @@ export function aplicarConferenciaAoReembolso(
     else if (!contexto.cd.conferido) naoConferidos.push('cd');
 
     if (naoConferidos.length > 0) novo.notes = comNota(data.notes, naoConferidos, motivosDoNaoConferido(contexto));
+    if (cancelado) novo.notes = [NOTA_DO_CANCELADO_ANTES_DE_FATURAR, novo.notes ?? ''].filter(Boolean).join(' | ');
     return { tipo: 'aplicado', data: novo, nfDivergente, naoConferidos };
 }
 

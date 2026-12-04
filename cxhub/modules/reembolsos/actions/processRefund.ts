@@ -56,6 +56,13 @@ type Resultado = { body: RefundSubmitResponse; status: number };
 
 const ENVIE_DE_NOVO = 'nenhum reembolso foi registrado para pagar. Envie de novo pela Central.';
 
+/** O log e o status registrado de cada recusa da conferência no Data Mart (2026-12-04: fraude e chargeback). */
+const RECUSA_DA_CONFERENCIA: Record<'sem_nf' | 'cancelado_por_fraude' | 'com_chargeback', { log: string; status: string }> = {
+    sem_nf: { log: 'não tem NF de venda no Data Mart', status: 'Reembolso não realizado (pedido sem NF)' },
+    cancelado_por_fraude: { log: 'foi cancelado por fraude antes de faturar', status: 'Reembolso não realizado (pedido cancelado por fraude)' },
+    com_chargeback: { log: 'foi cancelado antes de faturar e tem chargeback', status: 'Reembolso não realizado (pedido com chargeback)' },
+};
+
 /**
  * O que o workflow `[PROD] - Webhook Refund CXHub` fazia, dentro do CXHub, com o registro na fila do Metabase e
  * **junto dele** na planilha da marca (ADR-007, ADR-010, ADR-012): valida o corpo → configuração (fila e planilha) →
@@ -175,10 +182,11 @@ export async function processRefund(
     if (conferencia && ehMarcaSemCosmosComPlanilha(brand)) {
         const conferido = aplicarConferenciaAoReembolso(brand, dados, await conferencia);
         if (conferido.tipo === 'recusado') {
-            console.log(`${LOG} Recusado (${brand}): o pedido ${data.ecommerceOrderId} não tem NF de venda no Data Mart`);
+            const porQue = RECUSA_DA_CONFERENCIA[conferido.motivo];
+            console.log(`${LOG} Recusado (${brand}): o pedido ${data.ecommerceOrderId} ${porQue.log}`);
             return semExecucao({ body: { code: 'UNKNOWN_ERROR', message: conferido.mensagem }, status: 422 }, {
                 desfecho: 'nao_realizado',
-                status: 'Reembolso não realizado (pedido sem NF)',
+                status: porQue.status,
                 proximoPasso: `${conferido.mensagem} Nenhum reembolso foi registrado para pagar.`,
             }, dados);
         }

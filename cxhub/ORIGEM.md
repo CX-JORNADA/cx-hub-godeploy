@@ -405,6 +405,23 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
     (a lista do registro) continuam exigindo a raw. Um cancelamento feito no `backoffice-hub` separado só é visto pela
     raw, então com ela fora o pedido segue barrado.
   - **Testes:** `testes/dedupSoComAFila.test.ts`. Os de `shared/filaEstado.test.ts` não mudaram.
+- **O reembolso do pedido pago e cancelado antes de faturar vai com a NF "0" (2026-12-04, decisão da Maria):** o
+  SH436043DN da Denavita (pago no cartão, cancelado na Shopify 3 h depois, sem remessa) era recusado como "sem NF", e o
+  forms registrava esses reembolsos com a NF "0". Vale para a Ápice, a Yenzah e a Denavita (decisão do usuário).
+  - **O que mudou em `shared/lib/datamart/pedidoServer.ts`:** o `sqlDaShopify` lê também `cancel_reason`,
+    `financial_status` e o motivo do chargeback mais recente em `gold.cb_unificado_detalhe` (pelo número do checkout nas
+    tags), e o `PedidoNaShopify` ganhou `motivoDoCancelamento`, `pagamento` e `chargeback`.
+  - **O que mudou em `shared/lib/datamart/pedido.ts` e `pedidoTipos.ts`:** `canceladoAntesDeFaturar` marca o contexto
+    quando a NF está `ausente` (ou `desconhecida` só pelo pedido cancelado no Tiny), a Intelipost respondeu sem remessa,
+    e a Shopify diz cancelado e `paid`; `porFraude` quando o `cancel_reason` é `fraud`, e `chargeback` com o motivo dele.
+  - **O que mudou em `modules/reembolsos/actions/conferenciaDoReembolso.ts` e `processRefund.ts`:** com a marca, o
+    reembolso é gravado com a NF `0` e a nota na frente das observações; com fraude ou chargeback, 422 e o status
+    "Reembolso não realizado (pedido cancelado por fraude)" ou "(pedido com chargeback)". A recusa ganhou o `motivo`
+    (`sem_nf`, `cancelado_por_fraude` ou `com_chargeback`).
+  - **O que não muda:** o reenvio sem NF continua recusado, a `order-context` responde igual, e `voided`, `refunded` e
+    `pending` continuam como antes.
+  - **Testes:** `reembolsos/conferenciaDoReembolso`, `reembolsos/processSemCosmos`, `shared/pedidoSemCosmos` e
+    `shared/pedidoNoDataMart`.
 
 ## Testes
 

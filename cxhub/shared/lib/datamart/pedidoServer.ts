@@ -92,9 +92,14 @@ where ${filtro} and brand_code = ${literalSql(marca)}
 order by created_iso`;
 }
 
-/** O pedido na Shopify (`filtroNaShopify`). */
+/**
+ * O pedido na Shopify (`filtroNaShopify`). O `chargeback` é o motivo do mais recente que a operadora do cartão abriu
+ * para o pedido, em `gold.cb_unificado_detalhe` (a tabela de onde sai o dossiê dos chargebacks), ligado pelo número
+ * do checkout que a Shopify guarda nas tags (2026-12-04: os 37 da Denavita e 267 dos 283 da Ápice desde setembro
+ * foram achados assim). O `tags` da subconsulta é o do pedido: a tabela dos chargebacks não tem a coluna.
+ */
 export function sqlDaShopify(marca: MarcaSemCosmosComPlanilha, numero: string): string {
-    return `select order_id::text, created_at, value_total, value_shipment, cancelled_at is not null as cancelado, coalesce(track_code, '') <> '' as tem_rastreio
+    return `select order_id::text, created_at, value_total, value_shipment, cancelled_at is not null as cancelado, coalesce(track_code, '') <> '' as tem_rastreio, cancel_reason, financial_status, (select cb.reason from gold.cb_unificado_detalhe cb where cb.marca = ${literalSql(marca)} and cb.numero_pedido = any (string_to_array(replace(coalesce(tags, ''), ' ', ''), ',')) order by cb.data_entrada_cb desc limit 1) as chargeback
 from gold.fct_shopify_orders
 where ${filtroNaShopify(marca, numero)}
 order by order_id desc limit 1`;
@@ -195,7 +200,7 @@ function remessas(linhas: unknown[][]): RemessaIntelipost[] {
 function pedidoNaShopify(linhas: unknown[][]): PedidoNaShopify | null {
     const linha = linhas[0];
     if (!linha) return null;
-    const [orderId, criadoEm, total, frete, cancelado, rastreio] = linha;
+    const [orderId, criadoEm, total, frete, cancelado, rastreio, motivoDoCancelamento, pagamento, chargeback] = linha;
     return {
         orderId: String(orderId),
         criadoEm: texto(criadoEm),
@@ -203,6 +208,9 @@ function pedidoNaShopify(linhas: unknown[][]): PedidoNaShopify | null {
         frete: numero(frete),
         cancelado: cancelado === true,
         temRastreio: rastreio === true,
+        motivoDoCancelamento: texto(motivoDoCancelamento),
+        pagamento: texto(pagamento),
+        chargeback: texto(chargeback),
     };
 }
 

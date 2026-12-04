@@ -41,6 +41,12 @@ export interface PedidoNaShopify {
     cancelado: boolean;
     /** `track_code` não vazio */
     temRastreio: boolean;
+    /** `cancel_reason` (`customer`, `other`, `fraud`…); `null` sem ele */
+    motivoDoCancelamento?: string | null;
+    /** `financial_status` (`paid`, `voided`, `refunded`…); `null` sem ele. Só o pedido `paid` tem o que devolver */
+    pagamento?: string | null;
+    /** O motivo do chargeback mais recente do pedido (`gold.cb_unificado_detalhe`); `null` sem chargeback */
+    chargeback?: string | null;
 }
 
 /** Uma linha de `gold.vw_shopify_order_items_exploded_priced_enriched`: o componente de um kit, ou o item avulso. */
@@ -207,6 +213,13 @@ export interface ContextoDoPedido {
     baseConferida: boolean;
     /** As unidades do pedido por SKU de componente (ou de item avulso): a régua do "pedido completo" */
     unidadesDoPedido: Record<string, number>;
+    /**
+     * O pedido pago e cancelado na Shopify que nunca foi faturado: sem NF em fonte nenhuma e sem remessa na Intelipost.
+     * O reembolso dele é registrado com a NF "0", como o forms fazia (decisão da Maria em 2026-12-04); `porFraude` (o
+     * `cancel_reason` é `fraud`) e `chargeback` (o motivo do chargeback que a operadora abriu: o dinheiro já volta pela
+     * contestação) continuam recusados. Ausente nos outros casos.
+     */
+    canceladoAntesDeFaturar?: { porFraude: boolean; chargeback: string | null };
 }
 
 /** Um item do pedido que vai no reenvio, como foi marcado: o kit inteiro (o SKU do kit) ou o componente, e a quantidade. */

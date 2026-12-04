@@ -421,6 +421,36 @@ describe('processRefund — a conferência do pedido no Data Mart e a chave Pix 
         expect(planilhas.mock.calls[0][0][0].linha).toContain('[CD/NF NÃO CONFERIDOS: PEDIDO CANCELADO NO TINY] | Cliente sem retorno');
     });
 
+    // SH436043DN (Denavita, 2026-12-04): o forms registrava o reembolso do pedido pago e cancelado antes de faturar com a
+    // NF "0"; a Maria liberou o mesmo aqui. O cancelado por fraude continua recusado.
+    const CANCELADO_ANTES_DE_FATURAR: Partial<ContextoDoPedido> = {
+        nf: { estado: 'ausente', numero: null }, canceladoAntesDeFaturar: { porFraude: false, chargeback: null },
+    };
+
+    it('pago e cancelado na Shopify antes de faturar: registra com a NF "0" na fila e na linha, com a nota', async () => {
+        conferir.mockResolvedValue({ tipo: 'lido', contexto: contexto(CANCELADO_ANTES_DE_FATURAR) });
+
+        const { body, status } = await processRefund('apice', { ...REEMBOLSO, invoiceNumber: '', notes: 'Cliente desistiu' }, { agora: AGORA });
+
+        expect(status).toBe(200);
+        expect(body.code).toBe('SUCCESS');
+        const [caso] = enfileirar.mock.calls[0][0];
+        expect(caso).toMatchObject({ nf: '0' });
+        expect(planilhas.mock.calls[0][0][0].linha)
+            .toContain('Pedido pago e cancelado na Shopify antes do faturamento: sem NF de venda (NF 0) | Cliente desistiu');
+    });
+
+    it('cancelado por fraude antes de faturar: 422, nada na fila nem na planilha', async () => {
+        conferir.mockResolvedValue({ tipo: 'lido', contexto: contexto({ ...CANCELADO_ANTES_DE_FATURAR, canceladoAntesDeFaturar: { porFraude: true, chargeback: null } }) });
+
+        const { body, status } = await processRefund('apice', REEMBOLSO, { agora: AGORA });
+
+        expect(status).toBe(422);
+        expect(body.message).toContain('foi cancelado por fraude na Shopify antes de ser faturado');
+        expect(enfileirar).not.toHaveBeenCalled();
+        expect(planilhas).not.toHaveBeenCalled();
+    });
+
     it('a chave Pix com o tipo vai normalizada para a linha, e nunca para a fila', async () => {
         await processRefund('apice', { ...REEMBOLSO, pixKey: '529.982.247-25', pixKeyType: 'cpf' }, { agora: AGORA });
 
@@ -480,6 +510,30 @@ describe('processRefund — o reembolso da tela sem execução (REGISTRAR_FALHA_
         // Na Ápice não se sabe qual coluna é o status: ele fica só nas observações.
         expect(linha.valoresPorCabecalho).toBeUndefined();
         expect(linha.sobrescrever).toBe(false);
+    });
+
+    it('422 do cancelado por fraude ⇒ o status registrado diz que foi por fraude', async () => {
+        conferir.mockResolvedValue({
+            tipo: 'lido', contexto: contexto({ nf: { estado: 'ausente', numero: null }, canceladoAntesDeFaturar: { porFraude: true, chargeback: null } }),
+        });
+
+        const { body, status } = await processRefund('apice', REEMBOLSO, TELA);
+
+        expect(status).toBe(422);
+        expect(body).toMatchObject({ reason: 'REGISTRADO_SEM_EXECUCAO', statusRegistrado: 'Reembolso não realizado (pedido cancelado por fraude)' });
+    });
+
+    it('422 do cancelado com chargeback ⇒ o status registrado diz que tem chargeback', async () => {
+        conferir.mockResolvedValue({
+            tipo: 'lido',
+            contexto: contexto({ nf: { estado: 'ausente', numero: null }, canceladoAntesDeFaturar: { porFraude: false, chargeback: 'Sem Autorização do Portador' } }),
+        });
+
+        const { body, status } = await processRefund('apice', REEMBOLSO, TELA);
+
+        expect(status).toBe(422);
+        expect(body.message).toContain('tem chargeback na operadora do cartão (Sem Autorização do Portador)');
+        expect(body).toMatchObject({ reason: 'REGISTRADO_SEM_EXECUCAO', statusRegistrado: 'Reembolso não realizado (pedido com chargeback)' });
     });
 
     it('na Yenzah o status vai também na coluna "Status Reembolso", a de onde o financeiro paga', async () => {

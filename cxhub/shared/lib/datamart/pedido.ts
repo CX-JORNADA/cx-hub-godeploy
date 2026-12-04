@@ -14,6 +14,7 @@ import type {
     MotivoDaNota,
     MotivoPorCampo,
     NotaNoTiny,
+    PedidoNaShopify,
     PedidoNoTiny,
     ValorDaNfDeReenvio,
 } from './pedidoTipos';
@@ -332,6 +333,7 @@ export function derivarContextoDoPedido(leituras: LeiturasDoPedido): ContextoDoP
         );
     }
 
+    const cancelado = canceladoAntesDeFaturar(nf, ip.ok, remessas.length, pedidoNaShopify);
     return {
         marca,
         numero,
@@ -344,7 +346,35 @@ export function derivarContextoDoPedido(leituras: LeiturasDoPedido): ContextoDoP
         baseDoValor,
         baseConferida,
         unidadesDoPedido,
+        ...(cancelado ? { canceladoAntesDeFaturar: cancelado } : {}),
     };
+}
+
+/**
+ * O pedido pago e cancelado na Shopify que nunca foi faturado (2026-12-04, thread da Victoria da Scooto, SH436043DN da
+ * Denavita: pago no cartão e cancelado 3 h depois da compra). O forms registrava o reembolso dele com a NF "0", e o
+ * servidor o recusava por falta de NF; a Maria liberou a NF "0". Só vale com prova, e com tudo respondendo:
+ * - sem NF em fonte nenhuma (`ausente`) ou só o pedido cancelado no Tiny da Ápice (`pedido_cancelado_no_tiny`);
+ * - a Intelipost respondeu e não tem remessa do pedido (nunca saiu do CD);
+ * - a Shopify diz que ele foi cancelado e está `paid`: `voided` (a cobrança nem foi feita, 98% dos cancelados),
+ *   `refunded` (já devolvido) e `pending` não têm o que devolver.
+ * `porFraude` e `chargeback` continuam recusados (decisão do usuário em 2026-12-04):
+ * - `porFraude`: o `cancel_reason` é `fraud`. Até essa data, nenhum cancelamento da Ápice, da Yenzah e da Denavita
+ *   desde novembro tinha esse motivo (só `other` e `customer`), nem tag de fraude;
+ * - `chargeback`: a operadora do cartão abriu um chargeback para o pedido (qualquer motivo): o dinheiro já volta à
+ *   cliente pela contestação, e o "0" pagaria duas vezes. De setembro a 04/12, nenhum dos 246 pedidos pagos e cancelados
+ *   das três tinha chargeback.
+ */
+export function canceladoAntesDeFaturar(
+    nf: ContextoDoPedido['nf'],
+    intelipostRespondeu: boolean,
+    remessas: number,
+    shopify: PedidoNaShopify | null,
+): { porFraude: boolean; chargeback: string | null } | null {
+    const semNf = nf.estado === 'ausente' || (nf.estado === 'desconhecida' && nf.motivo === 'pedido_cancelado_no_tiny');
+    if (!semNf || !intelipostRespondeu || remessas > 0) return null;
+    if (!shopify?.cancelado || shopify.pagamento !== 'paid') return null;
+    return { porFraude: shopify.motivoDoCancelamento === 'fraud', chargeback: shopify.chargeback ?? null };
 }
 
 /**

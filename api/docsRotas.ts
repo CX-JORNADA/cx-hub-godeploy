@@ -4881,7 +4881,7 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "data.invoiceNumber",
           "type": "string",
           "required": true,
-          "description": "Número da NF do pedido. Na apice, na yenzah e na denavita a planilha grava a NF de venda do Data Mart ou, sem ela, a do metacampo custom.nf_numero da Shopify (yenzah) ou a da Intelipost ao vivo; a que veio e difere só vai para o log, e fica quando a NF não dá para conferir (o Data Mart, a Shopify ou a Intelipost ao vivo não responderam, a NF já emitida ainda não chegou ao Data Mart, ou o Tiny só tem o pedido cancelado). Nas 6 marcas do Cosmos, a NF que vier vazia, \"-\" ou \"na\" (o pedido do Cosmos V3 chega sem ela) é trocada pela da primeira remessa da Intelipost no Data Mart ou, sem ela, pela do metacampo da Shopify ou pela da Intelipost ao vivo, sem os zeros à esquerda; sem nenhuma, fica a que veio."
+          "description": "Número da NF do pedido. Na apice, na yenzah e na denavita a planilha grava a NF de venda do Data Mart ou, sem ela, a do metacampo custom.nf_numero da Shopify (yenzah) ou a da Intelipost ao vivo; a que veio e difere só vai para o log, e fica quando a NF não dá para conferir (o Data Mart, a Shopify ou a Intelipost ao vivo não responderam, a NF já emitida ainda não chegou ao Data Mart, ou o Tiny só tem o pedido cancelado). O pedido pago e cancelado na Shopify antes de faturar (sem NF em fonte nenhuma e sem remessa na Intelipost) é gravado com a NF \"0\", seja qual for a que veio (decisão de 2026-12-04). Nas 6 marcas do Cosmos, a NF que vier vazia, \"-\" ou \"na\" (o pedido do Cosmos V3 chega sem ela) é trocada pela da primeira remessa da Intelipost no Data Mart ou, sem ela, pela do metacampo da Shopify ou pela da Intelipost ao vivo, sem os zeros à esquerda; sem nenhuma, fica a que veio."
         },
         {
           "name": "data.nfeAccessKey",
@@ -5272,7 +5272,7 @@ export const ENDPOINTS: Endpoint[] = [
             "name": "statusRegistrado",
             "type": "string",
             "required": true,
-            "description": "O status que a linha recebeu: \"Reembolso não realizado (pedido sem NF)\", \"Reembolso não realizado (chave Pix inválida)\" ou \"Reembolso não realizado (erro de comunicação com o registro)\"."
+            "description": "O status que a linha recebeu: \"Reembolso não realizado (pedido sem NF)\", \"Reembolso não realizado (pedido cancelado por fraude)\", \"Reembolso não realizado (pedido com chargeback)\", \"Reembolso não realizado (chave Pix inválida)\" ou \"Reembolso não realizado (erro de comunicação com o registro)\"."
           }
         ],
         "example": {
@@ -5360,7 +5360,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 422,
-        "description": "UNKNOWN_ERROR, só apice, yenzah e denavita (ADR-018): o Data Mart prova que o pedido não foi faturado, e as fontes de fora dele confirmam (a Intelipost ao vivo e, na yenzah, o metacampo da Shopify responderam sem NF). Na apice: o pedido ativo no Tiny sem o id da NF, a NF achada e cancelada, ou o pedido em lugar nenhum (nem no Tiny, nem na Intelipost). Na yenzah e na denavita: a Intelipost sem a NF. Nada registrado; pode repetir quando a NF sair. Não dão esta recusa, e o registro segue com o que veio e a nota do motivo: o Data Mart fora do ar, a Shopify ou a Intelipost ao vivo sem resposta, a NF da apice já emitida no Tiny que ainda não chegou ao Data Mart, e o pedido da apice que o Tiny só tem cancelado (pode ter sido refeito em outro CD).",
+        "description": "UNKNOWN_ERROR, só apice, yenzah e denavita (ADR-018): o Data Mart prova que o pedido não foi faturado, e as fontes de fora dele confirmam (a Intelipost ao vivo e, na yenzah, o metacampo da Shopify responderam sem NF). Na apice: o pedido ativo no Tiny sem o id da NF, a NF achada e cancelada, ou o pedido em lugar nenhum (nem no Tiny, nem na Intelipost). Na yenzah e na denavita: a Intelipost sem a NF. Nada registrado; pode repetir quando a NF sair. Não dão esta recusa, e o registro segue com o que veio e a nota do motivo: o Data Mart fora do ar, a Shopify ou a Intelipost ao vivo sem resposta, a NF da apice já emitida no Tiny que ainda não chegou ao Data Mart, e o pedido da apice que o Tiny só tem cancelado (pode ter sido refeito em outro CD). Também não dá esta recusa o pedido pago (financial_status paid) e cancelado na Shopify sem remessa na Intelipost: ele nunca vai ter NF, e o reembolso é gravado com a NF \"0\", como o forms fazia, com a nota \"Pedido pago e cancelado na Shopify antes do faturamento\" (decisão de 2026-12-04).",
         "fields": [
           {
             "name": "code",
@@ -5381,6 +5381,56 @@ export const ENDPOINTS: Endpoint[] = [
         "example": {
           "code": "UNKNOWN_ERROR",
           "message": "O pedido SH1234567AP não tem NF de venda no Tiny nem na Intelipost: não dá para solicitar reembolso ainda. Nada foi registrado. Se a NF acabou de sair, ela pode levar algumas horas para chegar ao Data Mart."
+        }
+      },
+      {
+        "status": 422,
+        "description": "UNKNOWN_ERROR, só apice, yenzah e denavita (decisão de 2026-12-04): o pedido pago foi cancelado na Shopify antes de faturar, sem remessa na Intelipost, e o motivo do cancelamento (cancel_reason) é fraud. O reembolso desse pedido não é registrado por aqui; nada foi gravado.",
+        "fields": [
+          {
+            "name": "code",
+            "type": "string",
+            "required": true,
+            "description": "Resultado.",
+            "enum": [
+              "UNKNOWN_ERROR"
+            ]
+          },
+          {
+            "name": "message",
+            "type": "string",
+            "required": true,
+            "description": "Diz o pedido, que ele foi cancelado por fraude antes de faturar e que nada foi registrado."
+          }
+        ],
+        "example": {
+          "code": "UNKNOWN_ERROR",
+          "message": "O pedido SH1234567DN foi cancelado por fraude na Shopify antes de ser faturado: o reembolso não é registrado por aqui. Nada foi registrado."
+        }
+      },
+      {
+        "status": 422,
+        "description": "UNKNOWN_ERROR, só apice, yenzah e denavita (decisão de 2026-12-04): o pedido pago foi cancelado na Shopify antes de faturar, sem remessa na Intelipost, e a operadora do cartão abriu um chargeback para ele (qualquer motivo, em gold.cb_unificado_detalhe, a tabela do dossiê dos chargebacks, ligada pelo número do checkout nas tags do pedido). O dinheiro já volta à cliente pela contestação: o reembolso não é registrado por aqui; nada foi gravado.",
+        "fields": [
+          {
+            "name": "code",
+            "type": "string",
+            "required": true,
+            "description": "Resultado.",
+            "enum": [
+              "UNKNOWN_ERROR"
+            ]
+          },
+          {
+            "name": "message",
+            "type": "string",
+            "required": true,
+            "description": "Diz o pedido, o motivo do chargeback e que nada foi registrado."
+          }
+        ],
+        "example": {
+          "code": "UNKNOWN_ERROR",
+          "message": "O pedido SH1234567DN foi cancelado antes de ser faturado e tem chargeback na operadora do cartão (Sem Autorização do Portador do Cartão): o dinheiro volta à cliente pela contestação, e o reembolso não é registrado por aqui. Nada foi registrado."
         }
       },
       {
@@ -5496,7 +5546,7 @@ export const ENDPOINTS: Endpoint[] = [
       "Guarde o idSolicitacao: é o id que /api/refund/complete e /api/refund/sync pedem.",
       "handledBy = \"Bot\": entrega também um caso CANCELAMENTO (tratativa Reembolso) à fila e, nas 6 marcas do Cosmos, grava a linha na planilha de cancelamento.",
       "Toda marca com planilha grava a pixKey só na planilha (dado sensível: não vai à fila nem ao log); na kokeshi ela vai no fim das Observações da linha, porque a planilha dela está deslocada. A planilha da apice, yenzah e denavita recebe fórmulas de prazo e SLA, e é daí que vem a variante \"sem as fórmulas\" do SHEET_WRITE_FAILED.",
-      "Ordem nas sem Cosmos com planilha (ADR-018): chave Pix obrigatória que faltou (422) → configuração → dedup de 24 h, com a conferência no Data Mart junto (teto de 12 s; sem a NF no Data Mart, o metacampo da Shopify e a Intelipost ao vivo no mesmo teto) → pedido sem NF de venda, com a prova do Data Mart e as fontes de fora sem NF (422) → fila → planilha. A conferência nunca impede o registro: o que não deu para conferir fica com o valor que veio, e a nota com o motivo vai nas observações. As 6 marcas do Cosmos e a gobeaute não passam por ela.",
+      "Ordem nas sem Cosmos com planilha (ADR-018): chave Pix obrigatória que faltou (422) → configuração → dedup de 24 h, com a conferência no Data Mart junto (teto de 12 s; sem a NF no Data Mart, o metacampo da Shopify e a Intelipost ao vivo no mesmo teto) → pedido cancelado antes de faturar por fraude ou com chargeback (422) → pedido sem NF de venda, com a prova do Data Mart e as fontes de fora sem NF (422; o pago e cancelado na Shopify sem remessa segue com a NF \"0\") → fila → planilha. A conferência nunca impede o registro: o que não deu para conferir fica com o valor que veio, e a nota com o motivo vai nas observações. As 6 marcas do Cosmos e a gobeaute não passam por ela.",
       "A chave Pix só é obrigatória (apice, yenzah e denavita) com a env CHAVE_PIX_OBRIGATORIA=on, desligada neste app até a Central de Tickets e o reembolso do Bot mandarem a chave. Nas 6 marcas do Cosmos é sempre opcional.",
       "Pior caso calculado no código ≈ 73 s (dedup + fila até 16 s + planilha até 25 s); a rota declara maxDuration de 120 s, então use um timeout de cliente de pelo menos 120 s.",
       "Método diferente de POST responde 405 {\"code\": \"METHOD_NOT_ALLOWED\", \"message\": \"Use POST nesta rota.\"} (roteador)."

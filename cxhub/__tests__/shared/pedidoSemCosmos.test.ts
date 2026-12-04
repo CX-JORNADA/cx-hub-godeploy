@@ -337,6 +337,63 @@ describe('derivarContextoDoPedido — NF', () => {
     });
 });
 
+// SH436043DN (Denavita, 2026-12-04): pago no cartão, cancelado na Shopify 3 h depois da compra e sem remessa. O reembolso
+// dele é registrado com a NF "0" (decisão da Maria); o cancelado por fraude, não (decisão do usuário).
+describe('derivarContextoDoPedido — pago e cancelado antes de faturar (2026-12-04)', () => {
+    const CANCELADO_PAGO: PedidoNaShopify = { ...SHOPIFY, cancelado: true, temRastreio: false, motivoDoCancelamento: 'other', pagamento: 'paid' };
+    const semRemessa = (shopify: PedidoNaShopify | null, sobre: Partial<LeiturasDoPedido> = {}) => derivarContextoDoPedido(leiturasDenavita({
+        numero: '436043', intelipost: { ok: true, dados: [] }, shopify: { ok: true, dados: shopify }, foraDoDataMart: SEM_NF_FORA, ...sobre,
+    }));
+
+    it('sem NF, sem remessa, cancelado e pago na Shopify: marcado, sem fraude', () => {
+        const c = semRemessa(CANCELADO_PAGO);
+        expect(c.nf).toEqual({ estado: 'ausente', numero: null });
+        expect(c.canceladoAntesDeFaturar).toEqual({ porFraude: false, chargeback: null });
+        expect(c.avisos).toContain('Este pedido está cancelado na Shopify.');
+    });
+
+    it('cancelado por fraude: marcado com a fraude', () => {
+        expect(semRemessa({ ...CANCELADO_PAGO, motivoDoCancelamento: 'fraud' }).canceladoAntesDeFaturar).toEqual({ porFraude: true, chargeback: null });
+    });
+
+    it('com chargeback aberto pela operadora: marcado com o motivo dele', () => {
+        expect(semRemessa({ ...CANCELADO_PAGO, chargeback: 'Outras Fraudes - Cartão Ausente' }).canceladoAntesDeFaturar)
+            .toEqual({ porFraude: false, chargeback: 'Outras Fraudes - Cartão Ausente' });
+    });
+
+    it.each([
+        ['pagamento anulado (a cobrança nem foi feita)', { pagamento: 'voided' }],
+        ['já estornado', { pagamento: 'refunded' }],
+        ['pagamento pendente', { pagamento: 'pending' }],
+        ['sem o pagamento na leitura', { pagamento: null }],
+        ['não cancelado', { cancelado: false }],
+    ])('%s: não marca', (_caso, troca) => {
+        expect(semRemessa({ ...CANCELADO_PAGO, ...troca })).not.toHaveProperty('canceladoAntesDeFaturar');
+    });
+
+    it('com remessa, com a Intelipost fora ou sem o pedido na Shopify: não marca', () => {
+        const comRemessa = semRemessa(CANCELADO_PAGO, { intelipost: { ok: true, dados: [{ ...REMESSA, nf: null, ufOrigem: 'MG', idPedidoTiny: null }] } });
+        expect(comRemessa).not.toHaveProperty('canceladoAntesDeFaturar');
+        expect(semRemessa(CANCELADO_PAGO, { intelipost: FALHA })).not.toHaveProperty('canceladoAntesDeFaturar');
+        expect(semRemessa(null)).not.toHaveProperty('canceladoAntesDeFaturar');
+    });
+
+    it('com a NF achada (fora do Data Mart): não marca', () => {
+        const c = semRemessa(CANCELADO_PAGO, { foraDoDataMart: { intelipost: { ok: true, dados: '21681' } } });
+        expect(c.nf).toMatchObject({ estado: 'achada', numero: '21681' });
+        expect(c).not.toHaveProperty('canceladoAntesDeFaturar');
+    });
+
+    it('Ápice só cancelada no Tiny e na Shopify, sem remessa: marcada (a NF fica desconhecida pelo cancelamento)', () => {
+        const c = derivarContextoDoPedido(leituras1832330({
+            tiny: { ok: true, dados: [ES_CANCELADO] }, foraDoDataMart: SEM_NF_FORA,
+            shopify: { ok: true, dados: { ...CANCELADO_PAGO, total: 189.81 } },
+        }));
+        expect(c.nf).toEqual({ estado: 'desconhecida', numero: null, motivo: 'pedido_cancelado_no_tiny' });
+        expect(c.canceladoAntesDeFaturar).toEqual({ porFraude: false, chargeback: null });
+    });
+});
+
 describe('dataMartDeuANf: as leituras de fora do Data Mart só saem sem a NF dele', () => {
     it('a NF da primeira remessa, ou a do Tiny válida, bastam', () => {
         expect(dataMartDeuANf(leiturasApice())).toBe(true);

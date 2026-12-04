@@ -98,7 +98,10 @@ describe('lerPedidoNoDataMart — o caso real da Ápice (pedido 1731559)', () =>
         });
         expect(leituras.shopify).toEqual({
             ok: true,
-            dados: { orderId: '6500000000001', criadoEm: '2026-10-20T14:30:00.000Z', total: 305.7, frete: 15.9, cancelado: false, temRastreio: true },
+            dados: {
+                orderId: '6500000000001', criadoEm: '2026-10-20T14:30:00.000Z', total: 305.7, frete: 15.9, cancelado: false, temRastreio: true,
+                motivoDoCancelamento: null, pagamento: null, chargeback: null,
+            },
         });
         expect(leituras.explodidas).toEqual({
             ok: true,
@@ -577,7 +580,23 @@ describe('lerPedidoNoDataMart — falhas, prazo e entrada', () => {
         });
         expect(leituras.shopify).toEqual({
             ok: true,
-            dados: { orderId: '1', criadoEm: null, total: 0, frete: 0, cancelado: false, temRastreio: false },
+            dados: {
+                orderId: '1', criadoEm: null, total: 0, frete: 0, cancelado: false, temRastreio: false,
+                motivoDoCancelamento: null, pagamento: null, chargeback: null,
+            },
+        });
+    });
+
+    it('o motivo do cancelamento, o pagamento e o chargeback (2026-12-04): o pedido cancelado antes de faturar', async () => {
+        const m = mundo({
+            intelipost: [],
+            shopify: [['19229526327602', '2026-11-27T09:00:19-03:00', 277.8, 0, true, false, 'other', 'paid', 'Outras Fraudes - Cartão Ausente']],
+        });
+
+        const leituras = await lerPedidoNoDataMart('denavita', '436043', PRAZO, m);
+
+        expect(leituras.shopify).toMatchObject({
+            ok: true, dados: { cancelado: true, motivoDoCancelamento: 'other', pagamento: 'paid', chargeback: 'Outras Fraudes - Cartão Ausente' },
         });
     });
 });
@@ -610,6 +629,11 @@ describe('os montadores de SQL', () => {
         expect(sql).toContain("where brand = 'yenzah' and order_number = 1731559");
         expect(sql).toContain('order by order_id desc limit 1');
         expect(sql).toContain('cancelled_at is not null as cancelado');
+        // O motivo do cancelamento e o pagamento, para o reembolso do pedido cancelado antes de faturar (2026-12-04).
+        expect(sql).toContain("coalesce(track_code, '') <> '' as tem_rastreio, cancel_reason, financial_status");
+        // E o chargeback da tabela do dossiê, pelo número do checkout nas tags, só da mesma marca.
+        expect(sql).toContain("from gold.cb_unificado_detalhe cb where cb.marca = 'yenzah' "
+            + "and cb.numero_pedido = any (string_to_array(replace(coalesce(tags, ''), ' ', ''), ',')) order by cb.data_entrada_cb desc limit 1) as chargeback");
     });
 
     it('as explodidas filtram por order_id, com a subconsulta no WHERE e nunca no FROM', () => {
