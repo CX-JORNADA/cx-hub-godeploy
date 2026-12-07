@@ -24,7 +24,7 @@ const LOG = '[Pedido no Data Mart]';
  * é `by_samia` lá. A Gobeaute não está no Data Mart. Conferido em 2026-11-17: as 9 marcas, com o pedido de 90 dias
  * atrás na `api.vw_shopify_orders` e o nome (`SH592465LC`, `SH39996BS`…) com os mesmos dígitos do `order_number`.
  */
-const MARCA_NO_DATA_MART: ReadonlyMap<string, string> = new Map([
+export const MARCA_NO_DATA_MART: ReadonlyMap<string, string> = new Map([
     ['lescent', 'lescent'],
     ['kokeshi', 'kokeshi'],
     ['bysamia', 'by_samia'],

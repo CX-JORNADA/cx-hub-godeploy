@@ -11,6 +11,7 @@ import { configuracaoQueFalta } from '../../../shared/lib/backendDireto';
 import { buildCancellationRow, prepararCancelamento } from '../../../shared/lib/cancellation/buildCancellationRow';
 import { casoDoCancelamento } from '../../../shared/lib/cancellation/casoDoCancelamento';
 import type { CancellationPayload } from '../../../shared/lib/cancellation/types';
+import { NOTA_DO_CHARGEBACK_NAO_CONFERIDO, travaDoChargeback } from '../../../shared/lib/datamart/chargebackServer';
 import { conferirPedidoNoDataMart, prazoDaConferencia } from '../../../shared/lib/datamart/conferenciaServer';
 import { nfAusente, nfDoPedidoDoCosmos } from '../../../shared/lib/datamart/nfDaIntelipostServer';
 import {
@@ -45,11 +46,13 @@ export interface ProcessRefundOptions {
     /**
      * Só a tela, com `REGISTRAR_FALHA_DA_TELA=on` (2026-11-27): o reembolso que não deu certo também é registrado, sem
      * execução, com o status na linha (`registrarSemExecucao`), e a fila que recusa não tira a linha da planilha. O
-     * reembolso do Bot fica de fora, mesmo com ele.
+     * reembolso do Bot e o da Ápice (2026-12-07) ficam de fora, mesmo com ele.
      */
     registrarFalha?: boolean;
     /** O `idSolicitacao` da tentativa sem execução que esta refaz: o mesmo caso e a mesma linha. Só com `registrarFalha`. */
     tentativaAnterior?: string;
+    /** A trava do chargeback (2026-12-04, `travaDoChargeback`): só quem pede com `"travaChargeback": true`. */
+    travaChargeback?: boolean;
 }
 
 type Resultado = { body: RefundSubmitResponse; status: number };
@@ -90,7 +93,9 @@ export async function processRefund(
     opcoes: ProcessRefundOptions = {}
 ): Promise<Resultado> {
     const agora = opcoes.agora ?? new Date();
-    const registrarFalha = opcoes.registrarFalha === true && data.handledBy !== 'Bot';
+    // Nem na Ápice (2026-12-07, pedido do usuário, a mesma regra do reenvio): a linha com a nota "Envie de novo pela
+    // Central" fazia a agente mandar de novo, e cada envio virava uma linha. Lá a falha volta sem registro.
+    const registrarFalha = opcoes.registrarFalha === true && data.handledBy !== 'Bot' && brand !== 'apice';
     let anterior: TentativaAnterior | null = null;
     // Toda saída sem sucesso depois do corpo validado passa por aqui: sem a trava (ou sem a configuração), responde como sempre.
     const semExecucao = (resposta: Resultado, sem: SemExecucao, dadosDaLinha: RefundSubmissionData): Promise<Resultado> =>
@@ -151,6 +156,8 @@ export async function processRefund(
     const nfIntelipost = temOrganizacaoNoCosmos(brand) && nfAusente(data.invoiceNumber)
         ? nfDoPedidoDoCosmos(brand, String(data.ecommerceOrderId), prazoDaConferencia())
         : null;
+    // A trava do chargeback (2026-12-04), só para quem pede: também junto do dedup (as duas só leem). Nunca lança.
+    const chargeback = opcoes.travaChargeback ? travaDoChargeback(brand, String(data.ecommerceOrderId).trim()) : null;
     try {
         const [existente, tentativa] = await Promise.all([
             solicitacaoRecenteNoRegistro('REEMBOLSO', brand, String(data.ecommerceOrderId)),
@@ -177,6 +184,12 @@ export async function processRefund(
             status: 503,
         }, { desfecho: 'nao_realizado', status: 'Reembolso não realizado (erro de comunicação com o registro)', proximoPasso: ENVIE_DE_NOVO }, dados);
     }
+
+    // ─── Pedido com chargeback: depois do dedup e antes de qualquer gravação, nem sem execução ────
+    // Sem conferir (Data Mart fora ou lento), não barra: a nota vai nas observações.
+    const trava = chargeback ? await chargeback : null;
+    if (trava?.tipo === 'existe') return { body: { code: 'CHARGEBACK_EXISTS', message: trava.message }, status: 200 };
+    if (trava?.tipo === 'nao_conferido') dados = { ...dados, notes: [NOTA_DO_CHARGEBACK_NAO_CONFERIDO, dados.notes].filter(Boolean).join(' | ') };
 
     // ─── O que a conferência muda: NF e CD (ADR-018) ─────────────────────────────────────────────
     if (conferencia && ehMarcaSemCosmosComPlanilha(brand)) {
@@ -380,8 +393,8 @@ function linhaDoReembolso(brand: MarcaComPlanilha, dados: RefundSubmissionData, 
 
 /**
  * O status do reembolso sem execução vai na coluna de status da planilha, a de onde o financeiro decide o que pagar
- * (a mesma que a gestão do reembolso escreve nas 6 do Cosmos). Na Ápice não se sabe qual é ("Reembolso" ou "Reembolso
- * Feito"): lá ele fica só nas observações. Texto vazio limpa (a nova tentativa que deu certo).
+ * (a mesma que a gestão do reembolso escreve nas 6 do Cosmos). A Ápice nunca registra sem execução (2026-12-07). Texto
+ * vazio limpa (a nova tentativa que deu certo).
  */
 function statusNaPlanilha(brand: MarcaCxHub, status: string): Record<string, string> | undefined {
     const coluna = temOrganizacaoNoCosmos(brand)

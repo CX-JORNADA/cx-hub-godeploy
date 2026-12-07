@@ -7,6 +7,7 @@ import {
     type SupportedBrand,
 } from '../../../shared/lib/constants';
 import { configuracaoQueFalta, prazoDaRequisicao } from '../../../shared/lib/backendDireto';
+import { NOTA_DO_CHARGEBACK_NAO_CONFERIDO, travaDoChargeback } from '../../../shared/lib/datamart/chargebackServer';
 import { conferirPedidoNoDataMart, prazoDaConferencia } from '../../../shared/lib/datamart/conferenciaServer';
 import { nfAusente, nfDoPedidoDoCosmos } from '../../../shared/lib/datamart/nfDaIntelipostServer';
 import {
@@ -52,13 +53,15 @@ export interface ProcessResendInput {
     idSolicitacao?: string;
     agora?: Date;
     /**
-     * Só a tela, com `REGISTRAR_FALHA_DA_TELA=on` (2026-11-27): a solicitação que não deu certo também é registrada, sem
-     * execução, com o status na linha (`registrarSemExecucao`), e a fila que recusa não tira a linha da planilha. O bot
-     * não manda: ele já reposta sem automação.
+     * Só a tela, com `REGISTRAR_FALHA_DA_TELA=on` (2026-11-27), e só nas marcas com Cosmos (2026-12-07): a solicitação
+     * que não deu certo também é registrada, sem execução, com o status na linha (`registrarSemExecucao`), e a fila que
+     * recusa não tira a linha da planilha. O bot não manda: ele já reposta sem automação.
      */
     registrarFalha?: boolean;
     /** O `idSolicitacao` da tentativa sem execução que esta refaz: o mesmo caso e a mesma linha. Só com `registrarFalha`. */
     tentativaAnterior?: string;
+    /** A trava do chargeback (2026-12-04, `travaDoChargeback`): só quem pede com `"travaChargeback": true`. */
+    travaChargeback?: boolean;
 }
 
 type Resultado = { body: SheetsAppendResponse; status: number };
@@ -106,7 +109,9 @@ export async function processResend(input: ProcessResendInput): Promise<{ body: 
     // Marca sem organização no Cosmos nunca executa (ADR-013): a tela nem manda automação para pedido da Shopify, e um
     // corpo que mandasse não pode virar `POST /organizations/undefined/...`.
     const executar = Boolean(data.automacao) && !testMode && temOrganizacaoNoCosmos(brand);
-    const registrarFalha = input.registrarFalha === true && !testMode;
+    // Só nas marcas com Cosmos (2026-12-07): nas outras, quem executa o reenvio é a operação, e o "não realizado" na linha
+    // a tirava do fluxo e fazia a agente mandar de novo (o SH1840791AP ficou com 3 linhas). Lá a falha volta sem registro.
+    const registrarFalha = input.registrarFalha === true && !testMode && temOrganizacaoNoCosmos(brand);
     let anterior: TentativaAnterior | null = null;
     // Toda saída sem sucesso depois da configuração passa por aqui: sem a trava, responde como sempre.
     const semExecucao = (resposta: Resultado, sem: SemExecucao, dadosDaLinha: ResendSubmissionData): Promise<Resultado> =>
@@ -155,6 +160,8 @@ export async function processResend(input: ProcessResendInput): Promise<{ body: 
     const reenvioAnterior = executar && temOrganizacaoNoCosmos(brand)
         ? reenvioRecenteNoCosmos(brand, data.numeroPedido, token, prazo, agora)
         : null;
+    // A trava do chargeback (2026-12-04), só para quem pede: também junto do dedup (as duas só leem). Nunca lança.
+    const chargeback = input.travaChargeback && data.numeroPedido ? travaDoChargeback(brand, data.numeroPedido.trim()) : null;
     try {
         const [existente, tentativa] = await Promise.all([
             solicitacaoRecenteNoRegistro('REENVIO', brand, data.numeroPedido),
@@ -190,11 +197,20 @@ export async function processResend(input: ProcessResendInput): Promise<{ body: 
         }, data);
     }
 
+    // ─── 1a. Pedido com chargeback: depois do dedup e antes de qualquer gravação, nem sem execução ──
+    // Também no modo de teste. Sem conferir (Data Mart fora ou lento), não barra: a nota vai nas observações.
+    const trava = chargeback ? await chargeback : null;
+    if (trava?.tipo === 'existe') {
+        return { body: { code: 'CHARGEBACK_EXISTS', message: trava.message, sentToAPI: false }, status: 200 };
+    }
+    let dados = trava?.tipo === 'nao_conferido'
+        ? { ...data, comentarios: [NOTA_DO_CHARGEBACK_NAO_CONFERIDO, data.comentarios].filter(Boolean).join(' | ') }
+        : data;
+
     // ─── 1b. O que a conferência muda: NF, CD e o valor da NF de reenvio (ADR-018) ───────────────
-    let dados = data;
     let valorNaOperacao: number | null = null;
     if (conferencia && ehMarcaSemCosmosComPlanilha(brand)) {
-        const conferido = aplicarConferenciaAoReenvio(brand, data, await conferencia);
+        const conferido = aplicarConferenciaAoReenvio(brand, dados, await conferencia);
         if (conferido.tipo === 'recusado') {
             console.log(`${LOG} ${idSolicitacao}: recusado — o pedido ${data.numeroPedido} não tem NF de venda no Data Mart`);
             return semExecucao({
@@ -302,8 +318,8 @@ export async function processResend(input: ProcessResendInput): Promise<{ body: 
             pedido: dados.numeroPedido,
             criadoEm,
             ...(colunaDoValor ? { valoresDaOperacao: { [colunaDoValor]: valorNaOperacao } } : {}),
-            // A nova tentativa reescreve a linha da anterior e limpa o status de sem execução (nas 6 do Cosmos ele é célula da linha).
-            ...(anterior ? { sobrescrever: true, valoresPorCabecalho: statusNaOperacao(brand, '') } : {}),
+            // A nova tentativa reescreve a linha da anterior, e com ela a célula do status de sem execução.
+            ...(anterior ? { sobrescrever: true } : {}),
         }],
         { numeroPedido: dados.numeroPedido, idAtendimento: dados.idAtendimento, statusDaFila: fila.status },
     );
@@ -401,14 +417,6 @@ function respostaDaFilaRecusada(executar: boolean, noCosmos: string, motivo: str
 }
 
 /**
- * O status da solicitação sem execução nas marcas sem Cosmos: lá ele é coluna da operação ("Status do Reenvio"), e não
- * célula da linha do formulário como nas 6 do Cosmos. Texto vazio limpa (a nova tentativa que deu certo).
- */
-function statusNaOperacao(brand: MarcaCxHub, status: string): Record<string, string> | undefined {
-    return ehMarcaSemCosmosComPlanilha(brand) ? { 'Status do Reenvio': status } : undefined;
-}
-
-/**
  * A solicitação da tela que não deu certo, registrada mesmo assim (`REGISTRAR_FALHA_DA_TELA`, 2026-11-27): o caso vai à
  * fila sem automação e com a marca de sem execução (`execucaoDoSemExecucao`: Cancelado ou, no "a conferir", Pendente), e
  * a linha vai à planilha sem os campos da automação, com o status na coluna de status e a nota nos comentários. A
@@ -450,7 +458,6 @@ async function registrarSemExecucao(p: {
                 pedido: dados.numeroPedido,
                 criadoEm,
                 sobrescrever: anterior !== null,
-                valoresPorCabecalho: statusNaOperacao(brand, sem.status),
             }],
             { numeroPedido: dados.numeroPedido, idAtendimento: dados.idAtendimento, statusDaFila: fila.status },
         );

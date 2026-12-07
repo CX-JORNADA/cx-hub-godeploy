@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from '../../../../../api/next-server';
 import { MarcaCxHub, ResendSubmissionData, SheetsAppendResponse } from '../../../../modules/reenvios/types/index';
 import { VALID_RESEND_BRANDS, postResendWebhook } from '../../../../modules/reenvios/actions/postResendWebhook';
 import { registrarFalhaDaTela } from '../../../../shared/lib/fila/semExecucao';
+import { pedeTravaChargeback } from '../../../../../api/checagemCruzada';
 
 /**
  * O dedup, o Cosmos, a fila do Metabase (até 16 s, ADR-012) e a linha na planilha (até 15 s, ADR-010), com folga.
@@ -25,6 +26,11 @@ interface AppendRequestBody {
      * que não é de uma tentativa sem execução deste pedido é ignorado (vale o dedup de sempre).
      */
     idSolicitacao?: string;
+    /**
+     * A trava do chargeback (2026-12-04): com `true`, o pedido com chargeback não é registrado (`CHARGEBACK_EXISTS`),
+     * depois do dedup. Só quem pede: a tela não manda.
+     */
+    travaChargeback?: boolean;
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse<SheetsAppendResponse>> {
@@ -68,6 +74,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<SheetsApp
             brand, data, token, testMode,
             registrarFalha,
             tentativaAnterior: registrarFalha ? idSolicitacao : undefined,
+            travaChargeback: pedeTravaChargeback(body),
         });
         return NextResponse.json(result, { status });
     } catch (error) {

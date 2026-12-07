@@ -55,7 +55,7 @@ describe('POST /api/refund/submit', () => {
         expect(await res.json()).toEqual(resposta);
         expect(processRefundMock).toHaveBeenCalledTimes(1);
         // O prazo da fila é o padrão, e a trava REGISTRAR_FALHA_DA_TELA está desligada.
-        expect(processRefundMock).toHaveBeenCalledWith('lescent', SAMPLE_REFUND_DATA, { registrarFalha: false, tentativaAnterior: undefined });
+        expect(processRefundMock).toHaveBeenCalledWith('lescent', SAMPLE_REFUND_DATA, { registrarFalha: false, tentativaAnterior: undefined, travaChargeback: false });
         expect(fetchSpy).not.toHaveBeenCalled();
     });
 
@@ -65,7 +65,7 @@ describe('POST /api/refund/submit', () => {
 
         await postar({ brand: 'lescent', data: SAMPLE_REFUND_DATA, idSolicitacao: 'caso-1' });
 
-        expect(processRefundMock).toHaveBeenCalledWith('lescent', SAMPLE_REFUND_DATA, { registrarFalha: true, tentativaAnterior: 'caso-1' });
+        expect(processRefundMock).toHaveBeenCalledWith('lescent', SAMPLE_REFUND_DATA, { registrarFalha: true, tentativaAnterior: 'caso-1', travaChargeback: false });
         vi.unstubAllEnvs();
     });
 
@@ -86,7 +86,7 @@ describe('POST /api/refund/submit', () => {
         const res = await postar({ brand: 'lescent', data: SAMPLE_REFUND_DATA, assincrono: 'true' });
 
         expect(res.status).toBe(200);
-        expect(processRefundMock).toHaveBeenCalledWith('lescent', SAMPLE_REFUND_DATA, { registrarFalha: false, tentativaAnterior: undefined });
+        expect(processRefundMock).toHaveBeenCalledWith('lescent', SAMPLE_REFUND_DATA, { registrarFalha: false, tentativaAnterior: undefined, travaChargeback: false });
     });
 
     it('falha do processRefund volta com o status e o corpo dele', async () => {

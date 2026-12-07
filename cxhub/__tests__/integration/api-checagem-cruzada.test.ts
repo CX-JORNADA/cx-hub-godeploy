@@ -11,6 +11,7 @@ vi.mock('../../../api/checagemCruzada', async (original) => ({
 
 import { POST as postBot } from '../../app/api/reenvio/bot/route';
 import { POST as postReembolso } from '../../app/api/refund/submit/route';
+import { POST as postTela } from '../../app/api/sheets/append/route';
 import { processResend } from '@modules/reenvios/actions/processResend';
 import { processRefund } from '@modules/reembolsos/actions/processRefund';
 import { checarOutroTipo } from '../../../api/checagemCruzada';
@@ -134,6 +135,37 @@ describe('checagem cruzada nas rotas', () => {
             expect(res.status).toBe(503);
             expect(await res.json()).toMatchObject({ code: 'UNKNOWN_ERROR' });
             expect(processRefundMock).not.toHaveBeenCalled();
+        });
+    });
+
+    // A trava do chargeback (2026-12-04): a rota só repassa o pedido dela ao registro, que a roda depois do dedup.
+    describe('travaChargeback', () => {
+        const CHARGEBACK = { code: 'CHARGEBACK_EXISTS' as const, message: 'O pedido SH220183LC tem chargeback na Rede (…). Nada foi registrado.' };
+
+        it('o bot repassa a flag; sem ela, false (a string "true" não vale)', async () => {
+            await bot({ ...REENVIO, travaChargeback: true });
+            await bot({ ...REENVIO, travaChargeback: 'true' });
+            await bot(REENVIO);
+            expect(processResendMock.mock.calls.map(([input]) => input.travaChargeback)).toEqual([true, false, false]);
+        });
+
+        it('no bot, o CHARGEBACK_EXISTS volta sozinho: sem a causa da degradação, sem reason e sem aviso', async () => {
+            processResendMock.mockResolvedValue({ body: { ...CHARGEBACK, sentToAPI: false }, status: 200 });
+            const res = await bot({ ...REENVIO, travaChargeback: true });
+            expect(res.status).toBe(200);
+            expect(await res.json()).toEqual({ ...CHARGEBACK, sentToAPI: false });
+        });
+
+        it('o reembolso e a tela repassam a flag', async () => {
+            processRefundMock.mockResolvedValue({ body: CHARGEBACK, status: 200 });
+            const res = await reembolso({ ...REEMBOLSO, travaChargeback: true });
+            expect(await res.json()).toEqual(CHARGEBACK);
+            expect(processRefundMock.mock.calls[0][2]).toMatchObject({ travaChargeback: true });
+
+            await postTela(createRequest('http://localhost/api/sheets/append', {
+                method: 'POST', body: { brand: 'lescent', data: { numeroPedido: 'SH220183LC' }, travaChargeback: true },
+            }));
+            expect(processResendMock.mock.calls[0][0]).toMatchObject({ travaChargeback: true });
         });
     });
 });

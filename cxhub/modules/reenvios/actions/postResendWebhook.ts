@@ -54,6 +54,8 @@ export interface PostResendWebhookInput {
     /** Só a tela (`/api/sheets/append`): ver `ProcessResendInput`. */
     registrarFalha?: boolean;
     tentativaAnterior?: string;
+    /** A trava do chargeback (`ProcessResendInput`): o bot e a tela, quando o corpo pede. */
+    travaChargeback?: boolean;
 }
 
 export interface PostResendWebhookResult {
@@ -83,6 +85,7 @@ export async function postResendWebhook(
         prazoFila: input.prazoFila,
         registrarFalha: input.registrarFalha,
         tentativaAnterior: input.tentativaAnterior,
+        travaChargeback: input.travaChargeback,
     });
     return violacaoDoModoTeste(testMode, resultado.body.code, resultado.body.sentToAPI, brand, resultado.body)
         ?? resultado;

@@ -84,6 +84,8 @@ describe('POST /api/sheets/append', () => {
             // A trava REGISTRAR_FALHA_DA_TELA desligada (o padrão).
             registrarFalha: false,
             tentativaAnterior: undefined,
+            // A trava do chargeback (2026-12-04): a tela não manda.
+            travaChargeback: false,
         });
         expect(fetchSpy).not.toHaveBeenCalled();
     });

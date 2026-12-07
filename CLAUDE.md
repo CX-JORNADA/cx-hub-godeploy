@@ -114,6 +114,15 @@ O contrato é o da Vercel: os mesmos caminhos, métodos, corpos e respostas de s
     barra o que tem reenvio (`RESEND_EXISTS`), pela regra do dedup de 24 h e sem gravar nada (`api/checagemCruzada.ts`);
   - é opcional de propósito: a tela, o Typebot e o Portal não conhecem os códigos. Não ligue para todos sem atualizar a
     tela (`rpaiagogroup/cx-hub`) antes.
+- **Pedido com chargeback não tem reenvio nem reembolso (`travaChargeback`, decisão de 2026-12-04):**
+  - com `"travaChargeback": true` no corpo do bot, do `/api/sheets/append` ou do `/api/refund/submit`, o pedido com
+    chargeback (qualquer motivo e situação) responde `CHARGEBACK_EXISTS` (200) e nada é gravado. Roda no registro,
+    depois do dedup e antes de qualquer gravação, também no `testMode`, e só nas 9 marcas Gobeaute
+    (`cxhub/shared/lib/datamart/chargebackServer.ts`);
+  - a consulta é a da Central de Tickets: o número do checkout nas tags (tokens de 13 a 20 dígitos), na
+    `gold.cb_unificado_detalhe` e no dossiê `raw.cb_dossies`, sem filtro de marca. O NF "0" do reembolso usa a mesma;
+  - Data Mart fora ou lento (3 s) não barra: registra com `[CHARGEBACK NÃO CONFERIDO: DATA MART SEM RESPOSTA]` nas
+    observações. O Pagar.me não é achado (o código dele não fica nas tags). Opcional pelo mesmo motivo do `crossDedup`.
 - **Dedup com o Data Mart fora (decisão de 2026-12-01):**
   - quando o Metabase falha na raw (`MetabaseError`), o dedup decide só pela fila, com a janela 30 min maior
     (`lerARaw` em `cxhub/shared/lib/fila/estado.ts`). A nova tentativa de um caso sem execução também é validada assim;

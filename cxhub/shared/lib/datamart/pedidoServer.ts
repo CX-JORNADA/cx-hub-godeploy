@@ -74,7 +74,7 @@ const ehNomeDeGc = (numero: string) => /^GC\d{1,12}[A-Z]{2}$/.test(numero);
  * `order_name`, que não tem índice, com a marca e o `created_at` desde o primeiro GC cortando a tabela pelos índices
  * deles (0,5 s com a base aquecida e 2,6 s fria, medido em 26/11).
  */
-function filtroNaShopify(marca: MarcaSemCosmosComPlanilha, numero: string): string {
+function filtroNaShopify(marca: string, numero: string): string {
     return ehNomeDeGc(numero)
         ? `brand = ${literalSql(marca)} and order_name = ${literalSql(numero)} and created_at >= ${literalSql(INICIO_DOS_PEDIDOS_GC)}`
         : `brand = ${literalSql(marca)} and order_number = ${numero}`;
@@ -93,16 +93,44 @@ order by created_iso`;
 }
 
 /**
+ * O chargeback mais recente do pedido cujas tags estão na expressão `tags` (2026-12-04, a consulta da Central de Tickets
+ * v509: `fonte`, `gateway`, `motivo`, `entrada`). As duas fontes, ligadas pelo número do checkout que a Shopify guarda
+ * nas tags, sem filtro de marca:
+ * - `gold.cb_unificado_detalhe`: os chargebacks de todos os gateways, com o motivo. No Mercado Pago ela lança o caso na
+ *   marca da conta MP e quase sempre sem o pedido (desde novembro, 213 dos 220 da Barbours e 104 dos 106 da Lescent);
+ * - `raw.cb_dossies`: o dossiê de cada chargeback, que tem o pedido também no Mercado Pago (484 casos MP da Gobeaute
+ *   fora da unificada em 04/12). Não tem o motivo.
+ * Só tokens de 13 a 20 dígitos: o CPF e o id da cliente, que também vão nas tags, têm 11. A unificada vem primeiro.
+ * Medida em 04/12 (SH1714289KS, SH2800795BB): 15 ms no banco. Nenhuma das duas tabelas tem a coluna `tags`.
+ * shortcut: o Pagar.me usa um código alfanumérico que não fica nas tags, e o chargeback dele não é achado (igual na
+ * Central); mudar só se o Pagar.me passar a gravar o número do checkout.
+ */
+function sqlDosChargebacks(tags: string): string {
+    const tokens = `(select x from unnest(string_to_array(replace(coalesce(${tags}, ''), ' ', ''), ',')) x where x ~ '^[0-9]{13,20}$')`;
+    return `select fonte, gateway, motivo, entrada from (select 'unificada' as fonte, u.gateway, u.reason as motivo, u.data_entrada_cb::text as entrada, 0 as ordem from gold.cb_unificado_detalhe u where u.numero_pedido in ${tokens} union all select 'dossie', d.gateway, null, max(d.montado_em)::date::text, 1 from raw.cb_dossies d where d.numero_pedido in ${tokens} group by d.gateway) c order by ordem, entrada desc nulls last limit 1`;
+}
+
+/**
  * O pedido na Shopify (`filtroNaShopify`). O `chargeback` é o motivo do mais recente que a operadora do cartão abriu
- * para o pedido, em `gold.cb_unificado_detalhe` (a tabela de onde sai o dossiê dos chargebacks), ligado pelo número
- * do checkout que a Shopify guarda nas tags (2026-12-04: os 37 da Denavita e 267 dos 283 da Ápice desde setembro
- * foram achados assim). O `tags` da subconsulta é o do pedido: a tabela dos chargebacks não tem a coluna.
+ * para o pedido (`sqlDosChargebacks`, a mesma consulta da trava do chargeback); o do dossiê, que não tem motivo, vem
+ * "motivo não informado". O `tags` é o do pedido.
  */
 export function sqlDaShopify(marca: MarcaSemCosmosComPlanilha, numero: string): string {
-    return `select order_id::text, created_at, value_total, value_shipment, cancelled_at is not null as cancelado, coalesce(track_code, '') <> '' as tem_rastreio, cancel_reason, financial_status, (select cb.reason from gold.cb_unificado_detalhe cb where cb.marca = ${literalSql(marca)} and cb.numero_pedido = any (string_to_array(replace(coalesce(tags, ''), ' ', ''), ',')) order by cb.data_entrada_cb desc limit 1) as chargeback
+    return `select order_id::text, created_at, value_total, value_shipment, cancelled_at is not null as cancelado, coalesce(track_code, '') <> '' as tem_rastreio, cancel_reason, financial_status, (select coalesce(cb.motivo, 'motivo não informado') from (${sqlDosChargebacks('tags')}) cb) as chargeback
 from gold.fct_shopify_orders
 where ${filtroNaShopify(marca, numero)}
 order by order_id desc limit 1`;
+}
+
+/**
+ * O chargeback do pedido para a trava (`travaDoChargeback`): as tags do pedido pelo índice da `fct_shopify_orders` (a
+ * Central lê a `api.vw_shopify_orders` pelo nome, que não tem índice; as tags são as mesmas). `marca` é a do Data Mart
+ * (`by_samia`); `numero`, o de `numeroDasLeituras`.
+ */
+export function sqlDoChargebackDoPedido(marca: string, numero: string): string {
+    return `select c.fonte, c.gateway, c.motivo, c.entrada
+from (select tags from gold.fct_shopify_orders where ${filtroNaShopify(marca, numero)} order by order_id desc limit 1) p,
+lateral (${sqlDosChargebacks('p.tags')}) c`;
 }
 
 /** Os itens explodidos do mesmo pedido. A subconsulta fica no WHERE, nunca no FROM (ver o doc do arquivo). Medida: 0,33 s. */

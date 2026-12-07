@@ -458,6 +458,12 @@ const GUIA_HTML = `
         30 min maior, em vez de recusar. Todo caso passa pela fila, que guarda o gravado por 7 dias. A nova tentativa de um
         caso sem execução também é validada pela fila. Só a fila fora recusa (<span class="status s5xx">503</span>, nada
         gravado). Antes (até a v30), a raw fora também recusava.</td></tr>
+      <tr><td>Pedido com chargeback (<code>travaChargeback</code>, reenvio, bot e reembolso)</td><td>Com
+        <code>"travaChargeback": true</code> no corpo, o pedido com chargeback aberto pela operadora do cartão não ganha reenvio
+        nem reembolso: <code>CHARGEBACK_EXISTS</code> com <span class="status s2xx">200</span>, depois do dedup e sem gravar
+        nada (o dinheiro volta à cliente pela contestação). Só nas 9 marcas Gobeaute. Com o Data Mart fora ou lento, não barra:
+        registra, com a nota <code>[CHARGEBACK NÃO CONFERIDO: DATA MART SEM RESPOSTA]</code>. Quem não manda a flag segue como
+        antes.</td></tr>
       <tr><td>Listas do formulário (rota dados)</td><td>O <code>/api/resend/data</code> e as marcas do bot leem de uma cache no
         <code>env.DB</code>, renovada a cada 5 min. Com a rota dados fora, servem a última resposta boa por até 24 h (na
         Vercel, a chamada falhava).</td></tr>

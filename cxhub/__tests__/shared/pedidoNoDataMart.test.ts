@@ -6,6 +6,7 @@ import {
     sqlDaNotaPorFaixa,
     sqlDaNotaPorId,
     sqlDaShopify,
+    sqlDoChargebackDoPedido,
     sqlDasExplodidas,
     sqlDoTinyPorData,
     sqlDoTinyPorId,
@@ -631,9 +632,23 @@ describe('os montadores de SQL', () => {
         expect(sql).toContain('cancelled_at is not null as cancelado');
         // O motivo do cancelamento e o pagamento, para o reembolso do pedido cancelado antes de faturar (2026-12-04).
         expect(sql).toContain("coalesce(track_code, '') <> '' as tem_rastreio, cancel_reason, financial_status");
-        // E o chargeback da tabela do dossiê, pelo número do checkout nas tags, só da mesma marca.
-        expect(sql).toContain("from gold.cb_unificado_detalhe cb where cb.marca = 'yenzah' "
-            + "and cb.numero_pedido = any (string_to_array(replace(coalesce(tags, ''), ' ', ''), ',')) order by cb.data_entrada_cb desc limit 1) as chargeback");
+        // E o chargeback, a mesma consulta da trava (sqlDoChargebackDoPedido): a unificada e o dossiê, pelo número do
+        // checkout nas tags do pedido, sem filtro de marca (o Mercado Pago lança o caso na marca da conta, 2026-12-04).
+        expect(sql).toContain("(select coalesce(cb.motivo, 'motivo não informado') from (select fonte, gateway, motivo, entrada from (");
+        expect(sql).toContain("from gold.cb_unificado_detalhe u where u.numero_pedido in (select x from unnest(string_to_array("
+            + "replace(coalesce(tags, ''), ' ', ''), ',')) x where x ~ '^[0-9]{13,20}$')");
+        expect(sql).toContain('from raw.cb_dossies d where d.numero_pedido in');
+        expect(sql).toContain(') c order by ordem, entrada desc nulls last limit 1) cb) as chargeback');
+        expect(sql).not.toContain('cb.marca');
+    });
+
+    it('a trava do chargeback lê as tags pelo índice (marca e número; o GC pelo nome) e usa a mesma consulta', () => {
+        const sql = sqlDoChargebackDoPedido('by_samia', '39996');
+        expect(sql).toContain("from (select tags from gold.fct_shopify_orders where brand = 'by_samia' and order_number = 39996 order by order_id desc limit 1) p");
+        // Só tokens de 13 a 20 dígitos: o CPF e o id da cliente (11) também vão nas tags e não podem casar.
+        expect(sql).toContain("replace(coalesce(p.tags, ''), ' ', ''), ',')) x where x ~ '^[0-9]{13,20}$')");
+        expect(sql).toContain('raw.cb_dossies');
+        expect(sqlDoChargebackDoPedido('kokeshi', 'GC104306KS')).toContain("order_name = 'GC104306KS' and created_at >= ");
     });
 
     it('as explodidas filtram por order_id, com a subconsulta no WHERE e nunca no FROM', () => {

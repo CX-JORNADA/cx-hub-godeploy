@@ -47,6 +47,8 @@ export type RefundWebhookResponseCode =
     | 'DUPLICATE_REFUND'
     /** Só com `"crossDedup": true` no corpo (2026-11-30, `api/checagemCruzada.ts`): o pedido já tem reenvio */
     | 'RESEND_EXISTS'
+    /** Só com `"travaChargeback": true` no corpo (2026-12-04, `travaDoChargeback`): o pedido tem chargeback */
+    | 'CHARGEBACK_EXISTS'
     | 'API_TIMEOUT'
     | 'UNKNOWN_ERROR';
 

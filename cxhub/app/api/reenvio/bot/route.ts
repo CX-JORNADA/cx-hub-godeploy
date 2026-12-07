@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from '../../../../../api/next-server';
-import { checarOutroTipo, pedeChecagemCruzada } from '../../../../../api/checagemCruzada';
+import { checarOutroTipo, pedeChecagemCruzada, pedeTravaChargeback } from '../../../../../api/checagemCruzada';
 import type { MarcaCxHub, ResendSubmissionData, SheetsAppendResponse, SupportedBrand } from '../../../../modules/reenvios/types/index';
 import type { MarcaSemCosmos } from '../../../../shared/lib/constants';
 import { ehMarcaSemCosmos } from '../../../../shared/lib/constants';
@@ -348,10 +348,11 @@ async function postarSemAutomacao(input: {
     brand: MarcaCxHub;
     data: ResendSubmissionData;
     testMode?: boolean;
+    travaChargeback?: boolean;
     reprovacao: Reprovacao;
     requestId: string;
 }): Promise<NextResponse<SheetsAppendResponse>> {
-    const { brand, data, testMode, reprovacao, requestId } = input;
+    const { brand, data, testMode, travaChargeback, reprovacao, requestId } = input;
     console.warn('[Reenvio Bot API] Degradando para registro sem automação:', reprovacao.motivo);
 
     const enviado = stripAutomation(anotarCausa(data, reprovacao));
@@ -359,15 +360,16 @@ async function postarSemAutomacao(input: {
         brand,
         data: enviado,
         testMode,
+        travaChargeback,
         timeoutMs: tetoWebhookBot(),
         // O `requestId` é o id do caso: casa o caso da fila com o card do Chat e o log da Vercel.
         idSolicitacao: requestId,
         prazoFila: prazoDaFila(),
     });
-    // Marca sem Cosmos cujo pedido o Data Mart diz que não tem NF de venda (ADR-018): nada foi gravado, e a recusa
-    // responde sozinha — prefixar a causa da degradação ("registrado com o que o bot informou") a contradiria. É dado do
-    // pedido, não sistema quebrado: sem aviso.
-    if (result.reason === 'ORDER_NOT_INVOICED') return NextResponse.json(result, { status });
+    // Marca sem Cosmos cujo pedido o Data Mart diz que não tem NF de venda (ADR-018), ou pedido com chargeback (a trava,
+    // 2026-12-04): nada foi gravado, e a recusa responde sozinha — prefixar a causa da degradação ("registrado com o que
+    // o bot informou") a contradiria. É dado do pedido, não sistema quebrado: sem aviso.
+    if (result.reason === 'ORDER_NOT_INVOICED' || result.code === 'CHARGEBACK_EXISTS') return NextResponse.json(result, { status });
     // Precedência do transporte: se a linha ficou INCERTA, isso importa mais do que a guarda que
     // degradou — "não sabemos se registrou" pede outra ação que "registrou sem automação".
     const reason = result.reason ?? reprovacao.reason;
@@ -444,10 +446,11 @@ async function registrarMarcaSemCosmos(input: {
     data: ResendSubmissionData;
     body: unknown;
     testMode?: boolean;
+    travaChargeback?: boolean;
     parcial: boolean;
     requestId: string;
 }): Promise<NextResponse<SheetsAppendResponse>> {
-    const { marca, data, body, testMode, parcial, requestId } = input;
+    const { marca, data, body, testMode, travaChargeback, parcial, requestId } = input;
 
     // A busca (no gateway e, sem o pedido, no Data Mart) ocupa o lugar da fase Cosmos no orçamento do handler: o mesmo
     // prazo, o mesmo teto.
@@ -462,6 +465,7 @@ async function registrarMarcaSemCosmos(input: {
             brand: marca,
             data,
             testMode,
+            travaChargeback,
             requestId,
             reprovacao: {
                 reason: 'SHOPIFY_UNAVAILABLE',
@@ -475,6 +479,7 @@ async function registrarMarcaSemCosmos(input: {
             brand: marca,
             data,
             testMode,
+            travaChargeback,
             requestId,
             reprovacao: {
                 reason: 'ORDER_NOT_FOUND',
@@ -503,6 +508,7 @@ async function registrarMarcaSemCosmos(input: {
             brand: marca,
             data,
             testMode,
+            travaChargeback,
             requestId,
             reprovacao: {
                 reason: 'INTERNAL_ERROR',
@@ -517,10 +523,13 @@ async function registrarMarcaSemCosmos(input: {
         brand: marca,
         data: stripAutomation(submissionData),
         testMode,
+        travaChargeback,
         timeoutMs: tetoWebhookBot(),
         idSolicitacao: requestId,
         prazoFila: prazoDaFila(),
     });
+    // O pedido com chargeback (a trava, 2026-12-04): nada foi gravado, e a resposta é só ela.
+    if (result.code === 'CHARGEBACK_EXISTS') return NextResponse.json(result, { status });
 
     // Fila incerta ou modo de teste violado: o transporte mandou o `reason`. A planilha que falhou já foi avisada por
     // quem a gravou.
@@ -599,6 +608,8 @@ export async function POST(request: NextRequest): Promise<NextResponse<SheetsApp
     try {
         const { brand, data } = adaptBotPayload(body);
         const testMode = (body as { testMode?: unknown } | null)?.testMode;
+        // A trava do chargeback (2026-12-04): só quem pede. Roda no registro, depois do dedup (`processResend`).
+        const travaChargeback = pedeTravaChargeback(body);
 
         // RF-12 — a marca é o que determina em qual planilha a linha é gravada; sem ela não há destino.
         if (!brand) {
@@ -659,14 +670,14 @@ export async function POST(request: NextRequest): Promise<NextResponse<SheetsApp
         // Marca sem Cosmos (ADR-015): só registro, com o pedido da Shopify. Antes do interruptor G8, que existe para
         // poupar o Cosmos — aqui não há Cosmos nem automação a desligar.
         if (ehMarcaSemCosmos(brand)) {
-            return await registrarMarcaSemCosmos({ marca: brand, data, body, testMode, parcial, requestId });
+            return await registrarMarcaSemCosmos({ marca: brand, data, body, testMode, travaChargeback, parcial, requestId });
         }
         const marca = brand as SupportedBrand;
 
         // G8 primeiro — desligar a automação tem de custar zero chamada ao ERP.
         const desligado = interruptorDesligado(body);
         if (desligado) {
-            return await postarSemAutomacao({ brand: marca, data, testMode, reprovacao: desligado, requestId });
+            return await postarSemAutomacao({ brand: marca, data, testMode, travaChargeback, reprovacao: desligado, requestId });
         }
 
         // ─── Cosmos: token de serviço + pedido real ──────────────────────────────────────────
@@ -709,7 +720,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<SheetsApp
 
         // G2 — sem o pedido não há como montar automação alguma: registra o que o bot informou.
         if (!orderData) {
-            return await postarSemAutomacao({ brand: marca, data, testMode, reprovacao: reprovacaoCosmos, requestId });
+            return await postarSemAutomacao({ brand: marca, data, testMode, travaChargeback, reprovacao: reprovacaoCosmos, requestId });
         }
 
         // Reenvio parcial: cada item tem de existir no pedido, com quantidade até a original. Não conferiu ⇒
@@ -743,6 +754,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<SheetsApp
                 brand: marca,
                 data,
                 testMode,
+                travaChargeback,
                 reprovacao: {
                     reason: 'INTERNAL_ERROR',
                     motivo: 'Falha inesperada ao montar o reenvio — registrado sem automação',
@@ -753,7 +765,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<SheetsApp
         }
 
         if (reprovacao) {
-            return await postarSemAutomacao({ brand: marca, data: submissionData, testMode, reprovacao, requestId });
+            return await postarSemAutomacao({ brand: marca, data: submissionData, testMode, travaChargeback, reprovacao, requestId });
         }
 
         // ─── Caminho executando ──────────────────────────────────────────────────────────────
@@ -762,10 +774,13 @@ export async function POST(request: NextRequest): Promise<NextResponse<SheetsApp
             data: submissionData,
             token: serviceToken,
             testMode,
+            travaChargeback,
             timeoutMs: tetoWebhookBot(),
             idSolicitacao: requestId,
             prazoFila: prazoDaFila(),
         });
+        // O pedido com chargeback (a trava, 2026-12-04): nada foi gravado, e a resposta é só ela (sem itens nem prévia).
+        if (result.code === 'CHARGEBACK_EXISTS') return NextResponse.json(result, { status });
         // ADR-005 §2 — o ERP recusou (SKU sem saldo, transportadora inválida, payload que ele não
         // aceita). A recusa volta sem gravar (OQ-08: no antigo n8n a solicitação evaporava). Reposta sem
         // automação para GARANTIR a linha — a segunda chamada não reexecuta nada, porque é `stripAutomation`
@@ -776,6 +791,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<SheetsApp
                 brand: marca,
                 data: submissionData,
                 testMode,
+                travaChargeback,
                 reprovacao: {
                     reason: 'ERP_REFUSED',
                     // Sem "nenhuma remessa saiu": o mesmo `API_ERROR` vem quando o Cosmos não responde, e aí a

@@ -162,8 +162,8 @@ export function desfechoDoEnvio(rota: string, status: number, corpo: unknown, em
   let d: Desfecho;
   if (code === "SUCCESS" || code === "SUCCESS_SHEETS_ONLY") d = { resultado: "ok" };
   else if (code === "DUPLICATE_REFUND" || code === "DUPLICATE_RESEND" || code === "OUT_OF_STOCK" || code === "INVALID_ITEMS"
-    // A checagem cruzada (2026-11-30): o outro tipo já existe, como o duplicado.
-    || code === "REFUND_EXISTS" || code === "RESEND_EXISTS") {
+    // A checagem cruzada (2026-11-30): o outro tipo já existe, como o duplicado. A trava do chargeback (2026-12-04), idem.
+    || code === "REFUND_EXISTS" || code === "RESEND_EXISTS" || code === "CHARGEBACK_EXISTS") {
     d = { resultado: "neutro" };
   } else if (code === "SHEETS_ERROR") {
     // SHEET_WRITE_FAILED: a fila guardou e só a planilha falhou; ROW_UNCERTAIN com o caso: a fila também guardou.

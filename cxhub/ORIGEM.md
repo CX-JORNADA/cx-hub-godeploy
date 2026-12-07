@@ -366,6 +366,28 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
   - **Por que é opcional (decisão do usuário):** a tela do CX Hub, o Typebot e o Portal não conhecem os códigos novos. A
     tela mostraria branco no reenvio e "erro de conexão" no reembolso.
   - **Arquivo novo, fora da cópia:** `api/checagemCruzada.ts`.
+- Pedido com chargeback não tem reenvio nem reembolso, para quem pede com `"travaChargeback": true` (2026-12-04,
+  decisão do usuário: "se o pedido tem chargeback ele não deve ter reenvio ou reembolso"; a Central de Tickets v509 já
+  barra na tela dela). Vale no bot, no `/api/sheets/append` e no `/api/refund/submit`.
+  - **Arquivo novo:** `shared/lib/datamart/chargebackServer.ts` (`travaDoChargeback`): a consulta com teto de 3 s; nunca
+    lança, e sem resposta volta `nao_conferido` (o envio segue com `[CHARGEBACK NÃO CONFERIDO: DATA MART SEM RESPOSTA]`
+    nas observações). Só nas 9 marcas do Data Mart.
+  - **O que mudou em `shared/lib/datamart/pedidoServer.ts`:** a consulta da Central (`sqlDosChargebacks`): os tokens de
+    13 a 20 dígitos das tags, a `gold.cb_unificado_detalhe` e o dossiê `raw.cb_dossies`, sem filtro de marca. A trava a
+    usa (`sqlDoChargebackDoPedido`, as tags pelo índice da `fct_shopify_orders`), e o `sqlDaShopify` também: o
+    `chargeback` do NF "0" deixou de filtrar a marca e passou a achar o do dossiê ("motivo não informado"). O
+    `filtroNaShopify` aceita a marca do Data Mart (`by_samia`). `pedidoDaShopifyServer.ts` exporta o `MARCA_NO_DATA_MART`.
+  - **O que mudou em `modules/reenvios/actions/processResend.ts` e `modules/reembolsos/actions/processRefund.ts`:** a
+    opção `travaChargeback`. A consulta começa junto do dedup e responde depois dele, antes da conferência que recusa e
+    de qualquer gravação: com chargeback, `CHARGEBACK_EXISTS` (200), sem passar pelo registro sem execução.
+  - **O que mudou nas rotas:** `app/api/reenvio/bot/route.ts`, `app/api/sheets/append/route.ts` e
+    `app/api/refund/submit/route.ts` leem a flag (`pedeTravaChargeback`, em `api/checagemCruzada.ts`) e a repassam
+    (`postResendWebhook.ts` também). No bot, o `CHARGEBACK_EXISTS` volta sozinho: sem a causa da degradação, sem aviso,
+    sem itens nem `apiPreview`. Os tipos `WebhookResponseCode` e `RefundWebhookResponseCode` ganharam o código.
+  - **Testes:** `shared/travaDoChargeback.test.ts` (novo), o bloco `travaChargeback` em
+    `integration/api-checagem-cruzada.test.ts`, os montadores de SQL em `shared/pedidoNoDataMart.test.ts` (o do
+    `sqlDaShopify` mudou, com o ok do usuário) e as chamadas esperadas em `integration/api-refund-submit.test.ts` e
+    `integration/api-sheets-append.test.ts` (com `travaChargeback: false`).
   - **Mudaram, só com a chamada a ele:** as duas rotas; os tipos `WebhookResponseCode` (`modules/reenvios/types/
     sheets.ts`) e `RefundWebhookResponseCode` (`modules/reembolsos/types/submission.ts`), que ganharam os códigos.
     `processResend` e `processRefund` não mudaram.
@@ -409,8 +431,9 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
   SH436043DN da Denavita (pago no cartão, cancelado na Shopify 3 h depois, sem remessa) era recusado como "sem NF", e o
   forms registrava esses reembolsos com a NF "0". Vale para a Ápice, a Yenzah e a Denavita (decisão do usuário).
   - **O que mudou em `shared/lib/datamart/pedidoServer.ts`:** o `sqlDaShopify` lê também `cancel_reason`,
-    `financial_status` e o motivo do chargeback mais recente em `gold.cb_unificado_detalhe` (pelo número do checkout nas
-    tags), e o `PedidoNaShopify` ganhou `motivoDoCancelamento`, `pagamento` e `chargeback`.
+    `financial_status` e o motivo do chargeback mais recente (pelo número do checkout nas tags; desde a trava do
+    chargeback, com a consulta dela, acima), e o `PedidoNaShopify` ganhou `motivoDoCancelamento`, `pagamento` e
+    `chargeback`.
   - **O que mudou em `shared/lib/datamart/pedido.ts` e `pedidoTipos.ts`:** `canceladoAntesDeFaturar` marca o contexto
     quando a NF está `ausente` (ou `desconhecida` só pelo pedido cancelado no Tiny), a Intelipost respondeu sem remessa,
     e a Shopify diz cancelado e `paid`; `porFraude` quando o `cancel_reason` é `fraud`, e `chargeback` com o motivo dele.
@@ -422,6 +445,21 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
     `pending` continuam como antes.
   - **Testes:** `reembolsos/conferenciaDoReembolso`, `reembolsos/processSemCosmos`, `shared/pedidoSemCosmos` e
     `shared/pedidoNoDataMart`.
+- **O reenvio das marcas sem Cosmos nunca é registrado sem execução (2026-12-07, pedido do usuário):** na Ápice, a
+  falha da tela gravava "Reenvio não realizado (erro de comunicação com o registro)" no "Status do Reenvio" e a nota
+  "Envie de novo pela Central" nos comentários. Só que o reenvio dessas marcas é executado pela operação (backoffice ou
+  Grok), não pelo CX Hub: o status tirava a linha do fluxo e a agente mandava de novo (o SH1840791AP ficou com 3 linhas,
+  limpas à mão).
+  - **O que mudou em `modules/reenvios/actions/processResend.ts`:** a trava `REGISTRAR_FALHA_DA_TELA` vale só com
+    `temOrganizacaoNoCosmos` (as 6 do Cosmos). Na Ápice, na Yenzah, na Denavita e na Gobeaute, o dedup fora (503) e o
+    pedido sem NF (422) voltam como sem a trava: nada na fila nem na planilha, e repetir é seguro. O `statusNaOperacao`
+    (o "Status do Reenvio" dessas marcas) saiu, porque ninguém mais o escreve.
+  - **O reembolso da Ápice também (no mesmo dia, pedido do usuário):** a nota ia às observações da linha, com o mesmo
+    efeito. Em `modules/reembolsos/actions/processRefund.ts`, a trava não vale na Ápice: os 422 (sem NF, GC sem NF, chave
+    Pix) e o dedup fora voltam sem registro. Na Yenzah e na Denavita o reembolso continua registrado sem execução, com o
+    status em "Status Reembolso" (as planilhas delas não têm observações, então a nota nunca foi à linha).
+  - **Testes:** `reembolsos/processSemCosmos` (a trava nas marcas sem Cosmos; os casos do reembolso sem execução
+    passaram da Ápice para a Yenzah).
 
 ## Testes
 

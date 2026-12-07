@@ -230,6 +230,25 @@ describe('processResend — marcas sem Cosmos', () => {
         expect(body.message).toContain('não há planilha de reenvio da marca apice em staging');
         expect(buscar).not.toHaveBeenCalled();
     });
+
+    // 2026-12-07: o reenvio dessas marcas é da operação. A linha "não realizado" a tirava do fluxo (SH1840791AP, 3 linhas).
+    it('a falha da tela nunca é registrada sem execução, mesmo com a trava: nem caso, nem linha, nem status', async () => {
+        buscar.mockRejectedValue(new Error('a fila não respondeu'));
+        const foraDoAr = await processResend({ brand: 'apice', data: DATA, agora: AGORA, registrarFalha: true, tentativaAnterior: 'caso-1' });
+        expect(foraDoAr.status).toBe(503);
+        expect(foraDoAr.body).toMatchObject({ code: 'UNKNOWN_ERROR', reason: 'RECORD_UNAVAILABLE' });
+
+        buscar.mockResolvedValue(null);
+        conferir.mockResolvedValue({ tipo: 'lido', contexto: contexto({ nf: { estado: 'ausente', numero: null } }) });
+        const semNF = await processResend({ brand: 'yenzah', data: DATA, agora: AGORA, registrarFalha: true });
+        expect(semNF.status).toBe(422);
+        expect(semNF.body).toMatchObject({ reason: 'ORDER_NOT_INVOICED' });
+
+        expect(tentativa).not.toHaveBeenCalled();
+        expect(enfileirar).not.toHaveBeenCalled();
+        expect(atualizar).not.toHaveBeenCalled();
+        expect(planilhas).not.toHaveBeenCalled();
+    });
 });
 
 describe('processResend — a conferência do pedido no Data Mart (ADR-018)', () => {
@@ -488,14 +507,16 @@ describe('processRefund — a conferência do pedido no Data Mart e a chave Pix 
 describe('processRefund — o reembolso da tela sem execução (REGISTRAR_FALHA_DA_TELA, 2026-11-27)', () => {
     const TELA = { agora: AGORA, registrarFalha: true };
     const NAO_REALIZADO = { status_execucao: 'Cancelado', responsavel_execucao: 'CX Hub' };
-    const SEM_NF = { tipo: 'lido', contexto: contexto({ nf: { estado: 'ausente', numero: null } }) } as const;
+    // A Ápice nunca registra sem execução (2026-12-07): os casos da trava são os da Yenzah.
+    const YENZAH: RefundSubmissionData = { ...REEMBOLSO, brand: 'yenzah', ecommerceOrderId: 'SH1629891YE' };
+    const naYenzah = (parcial: Partial<ContextoDoPedido>) => ({ tipo: 'lido', contexto: contexto({ marca: 'yenzah', ...parcial }) }) as const;
+    const SEM_NF = naYenzah({ nf: { estado: 'ausente', numero: null } });
     const ANTERIOR = { idSolicitacao: 'caso-1', criadoEm: new Date(AGORA.getTime() - 10 * 60_000) };
-    const temANota = (linha: unknown[], texto: string) => linha.some((celula) => String(celula ?? '').includes(texto));
 
-    it('422 do pedido sem NF (Ápice) ⇒ o caso Cancelado e a linha com a nota, e a resposta de antes com o id', async () => {
+    it('422 do pedido sem NF ⇒ o caso Cancelado, a linha com o status em "Status Reembolso", e a resposta de antes com o id', async () => {
         conferir.mockResolvedValue(SEM_NF);
 
-        const { body, status } = await processRefund('apice', REEMBOLSO, TELA);
+        const { body, status } = await processRefund('yenzah', YENZAH, TELA);
 
         expect(status).toBe(422);
         expect(body).toMatchObject({ code: 'UNKNOWN_ERROR', reason: 'REGISTRADO_SEM_EXECUCAO', statusRegistrado: 'Reembolso não realizado (pedido sem NF)' });
@@ -506,59 +527,71 @@ describe('processRefund — o reembolso da tela sem execução (REGISTRAR_FALHA_
         expect(body.idSolicitacao).toBe(caso.id_solicitacao);
         expect(atualizar).toHaveBeenCalledWith(caso.id_solicitacao, NAO_REALIZADO, 1_900_000_000_000);
         const [[linha]] = planilhas.mock.calls[0];
-        expect(temANota(linha.linha, '[CXHub] Reembolso não realizado (pedido sem NF): ')).toBe(true);
-        // Na Ápice não se sabe qual coluna é o status: ele fica só nas observações.
-        expect(linha.valoresPorCabecalho).toBeUndefined();
+        // A coluna de onde o financeiro paga. A planilha da Yenzah não tem observações: a nota não vai à linha.
+        expect(linha.valoresPorCabecalho).toEqual({ 'Status Reembolso': 'Reembolso não realizado (pedido sem NF)' });
         expect(linha.sobrescrever).toBe(false);
     });
 
-    it('422 do cancelado por fraude ⇒ o status registrado diz que foi por fraude', async () => {
-        conferir.mockResolvedValue({
-            tipo: 'lido', contexto: contexto({ nf: { estado: 'ausente', numero: null }, canceladoAntesDeFaturar: { porFraude: true, chargeback: null } }),
-        });
+    it('na Ápice nada é registrado sem execução, mesmo com a trava: nem caso, nem linha, nem a nota (2026-12-07)', async () => {
+        conferir.mockResolvedValue({ tipo: 'lido', contexto: contexto({ nf: { estado: 'ausente', numero: null } }) });
+        const semNF = await processRefund('apice', REEMBOLSO, { ...TELA, tentativaAnterior: 'caso-1' });
+        expect(semNF.status).toBe(422);
+        expect(semNF.body).not.toHaveProperty('reason');
 
-        const { body, status } = await processRefund('apice', REEMBOLSO, TELA);
+        conferir.mockResolvedValue({ tipo: 'nao_se_aplica' });
+        buscar.mockRejectedValue(new Error('a fila não respondeu'));
+        const foraDoAr = await processRefund('apice', REEMBOLSO, TELA);
+        expect(foraDoAr.status).toBe(503);
+        expect(foraDoAr.body).not.toHaveProperty('reason');
+
+        vi.stubEnv('CHAVE_PIX_OBRIGATORIA', 'on');
+        const semChave = await processRefund('apice', { ...REEMBOLSO, pixKey: '' }, TELA);
+        expect(semChave.status).toBe(422);
+        expect(semChave.body).not.toHaveProperty('reason');
+
+        expect(tentativa).not.toHaveBeenCalled();
+        expect(enfileirar).not.toHaveBeenCalled();
+        expect(atualizar).not.toHaveBeenCalled();
+        expect(planilhas).not.toHaveBeenCalled();
+    });
+
+    it('422 do cancelado por fraude ⇒ o status registrado diz que foi por fraude', async () => {
+        conferir.mockResolvedValue(naYenzah({ nf: { estado: 'ausente', numero: null }, canceladoAntesDeFaturar: { porFraude: true, chargeback: null } }));
+
+        const { body, status } = await processRefund('yenzah', YENZAH, TELA);
 
         expect(status).toBe(422);
         expect(body).toMatchObject({ reason: 'REGISTRADO_SEM_EXECUCAO', statusRegistrado: 'Reembolso não realizado (pedido cancelado por fraude)' });
     });
 
     it('422 do cancelado com chargeback ⇒ o status registrado diz que tem chargeback', async () => {
-        conferir.mockResolvedValue({
-            tipo: 'lido',
-            contexto: contexto({ nf: { estado: 'ausente', numero: null }, canceladoAntesDeFaturar: { porFraude: false, chargeback: 'Sem Autorização do Portador' } }),
-        });
+        conferir.mockResolvedValue(naYenzah({
+            nf: { estado: 'ausente', numero: null },
+            canceladoAntesDeFaturar: { porFraude: false, chargeback: 'Sem Autorização do Portador' },
+        }));
 
-        const { body, status } = await processRefund('apice', REEMBOLSO, TELA);
+        const { body, status } = await processRefund('yenzah', YENZAH, TELA);
 
         expect(status).toBe(422);
         expect(body.message).toContain('tem chargeback na operadora do cartão (Sem Autorização do Portador)');
         expect(body).toMatchObject({ reason: 'REGISTRADO_SEM_EXECUCAO', statusRegistrado: 'Reembolso não realizado (pedido com chargeback)' });
     });
 
-    it('na Yenzah o status vai também na coluna "Status Reembolso", a de onde o financeiro paga', async () => {
-        conferir.mockResolvedValue({ tipo: 'lido', contexto: contexto({ marca: 'yenzah', nf: { estado: 'ausente', numero: null } }) });
-
-        await processRefund('yenzah', { ...REEMBOLSO, brand: 'yenzah', ecommerceOrderId: 'SH1629891YE' }, TELA);
-
-        expect(planilhas.mock.calls[0][0][0].valoresPorCabecalho).toEqual({ 'Status Reembolso': 'Reembolso não realizado (pedido sem NF)' });
-    });
-
     it('422 da chave Pix ⇒ registrado sem a chave que não vale', async () => {
         vi.stubEnv('CHAVE_PIX_OBRIGATORIA', 'on');
 
-        const { body, status } = await processRefund('apice', { ...REEMBOLSO, pixKey: '' }, TELA);
+        const { body, status } = await processRefund('yenzah', { ...YENZAH, pixKey: '' }, TELA);
 
         expect(status).toBe(422);
         expect(body).toMatchObject({ reason: 'REGISTRADO_SEM_EXECUCAO', statusRegistrado: 'Reembolso não realizado (chave Pix inválida)' });
         expect(buscar).not.toHaveBeenCalled();
-        expect(planilhas.mock.calls[0][0][0].linha[COLUNA_DA_CHAVE_PIX.apice]).toBeNull();
+        expect(planilhas.mock.calls[0][0][0].linha[COLUNA_DA_CHAVE_PIX.yenzah]).toBeNull();
     });
 
     it('fila recusou ⇒ a linha vai assim mesmo, e a resposta diz para NÃO repetir', async () => {
         enfileirar.mockResolvedValue({ status: 'recusado', motivo: 'a fila respondeu HTTP 400' });
 
-        const { body, status } = await processRefund('apice', REEMBOLSO, TELA);
+        const { body, status } = await processRefund('yenzah', YENZAH, TELA);
 
         expect(planilhas).toHaveBeenCalledTimes(1);
         expect(planilhas.mock.calls[0][1]).toMatchObject({ statusDaFila: 'recusado' });
@@ -571,7 +604,7 @@ describe('processRefund — o reembolso da tela sem execução (REGISTRAR_FALHA_
     it('nova tentativa que dá certo ⇒ o mesmo caso (Pendente) e a mesma linha, com o status limpo', async () => {
         tentativa.mockResolvedValue(ANTERIOR);
 
-        const { body } = await processRefund('yenzah', { ...REEMBOLSO, brand: 'yenzah', ecommerceOrderId: 'SH1629891YE' }, { ...TELA, tentativaAnterior: 'caso-1' });
+        const { body } = await processRefund('yenzah', YENZAH, { ...TELA, tentativaAnterior: 'caso-1' });
 
         expect(tentativa).toHaveBeenCalledWith('caso-1', 'REEMBOLSO', 'yenzah', 'SH1629891YE');
         expect(body).toMatchObject({ code: 'SUCCESS', idSolicitacao: 'caso-1' });
@@ -588,7 +621,7 @@ describe('processRefund — o reembolso da tela sem execução (REGISTRAR_FALHA_
     it('o reembolso do Bot nunca é registrado sem execução, mesmo com a trava', async () => {
         conferir.mockResolvedValue(SEM_NF);
 
-        const { body } = await processRefund('apice', { ...REEMBOLSO, handledBy: 'Bot' }, TELA);
+        const { body } = await processRefund('yenzah', { ...YENZAH, handledBy: 'Bot' }, TELA);
 
         expect(body).not.toHaveProperty('reason');
         expect(enfileirar).not.toHaveBeenCalled();

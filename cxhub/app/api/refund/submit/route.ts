@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from '../../../../../api/next-server';
-import { checarOutroTipo, pedeChecagemCruzada } from '../../../../../api/checagemCruzada';
+import { checarOutroTipo, pedeChecagemCruzada, pedeTravaChargeback } from '../../../../../api/checagemCruzada';
 import type { RefundSubmissionData, RefundSubmitResponse } from '../../../../modules/reembolsos/types/index';
 import { ehMarcaCxHub, type MarcaCxHub } from '../../../../shared/lib/constants';
 import { processRefund } from '../../../../modules/reembolsos/actions/processRefund';
@@ -25,6 +25,11 @@ interface RefundRequestBody {
      * não é registrado (`RESEND_EXISTS`). Só quem pede: a tela não manda.
      */
     crossDedup?: boolean;
+    /**
+     * A trava do chargeback (2026-12-04): com `true`, o pedido com chargeback não é registrado (`CHARGEBACK_EXISTS`),
+     * depois do dedup. Só quem pede: a tela não manda.
+     */
+    travaChargeback?: boolean;
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse<RefundSubmitResponse>> {
@@ -73,6 +78,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<RefundSub
         const { body: resultado, status } = await processRefund(brand, data, {
             registrarFalha,
             tentativaAnterior: registrarFalha ? idSolicitacao : undefined,
+            travaChargeback: pedeTravaChargeback(body),
         });
         return NextResponse.json(resultado, { status });
     } catch (error) {

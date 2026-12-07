@@ -18,6 +18,14 @@ import type { MarcaCxHub } from "../cxhub/shared/lib/constants";
 export const pedeChecagemCruzada = (corpo: unknown): boolean =>
   (corpo as { crossDedup?: unknown } | null)?.crossDedup === true;
 
+/**
+ * O corpo pede a trava do chargeback (2026-12-04, `travaDoChargeback` em `cxhub/shared/lib/datamart/chargebackServer.ts`):
+ * só o `true` de verdade, como o `crossDedup`. Ela roda dentro do registro (`processResend`, `processRefund`), depois
+ * do dedup do mesmo tipo, porque o `DUPLICATE_*` responde antes dela.
+ */
+export const pedeTravaChargeback = (corpo: unknown): boolean =>
+  (corpo as { travaChargeback?: unknown } | null)?.travaChargeback === true;
+
 /** A operação que está sendo pedida; a checagem procura a outra. */
 export type OperacaoCruzada = "REENVIO" | "REEMBOLSO";
 
