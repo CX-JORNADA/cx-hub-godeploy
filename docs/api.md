@@ -379,6 +379,20 @@ quer dizer "registrado, não repita", e o chamador depende disso.
   - **Na saúde:** o `CHARGEBACK_EXISTS` é neutro (dado do pedido), como o `REFUND_EXISTS`.
   - **Código:** `cxhub/shared/lib/datamart/chargebackServer.ts` (`travaDoChargeback`), a consulta em `pedidoServer.ts`
     (`sqlDoChargebackDoPedido`, que o NF "0" também usa) e `pedeTravaChargeback` em `api/checagemCruzada.ts`.
+- **A transportadora do reenvio do bot sai do serviço do pedido (2026-12-07).**
+  - **O problema:** em 06 e 07/12, 9 reenvios do Typebot de pedidos DiasLog Standard saíram pela DiasLog SP, outro
+    serviço, que não está cadastrado em nenhuma conta da Intelipost. O Typebot manda "Diaslog", e o nome casava com a
+    chave da DiasLog SP. No Cosmos o pedido diz só "Dias Log"; quem diz qual é o `service_name`.
+  - **A regra (`escolherTransportadora`):**
+    - sem `reshipment.carrier.name`, com o nome da mesma transportadora do pedido ("Diaslog", "Dias Log", "Loggi") ou
+      com um nome fora do mapa, vale o serviço do pedido na modalidade Expresso: `NORMAL_DIASLOG_STANDARD` vira
+      `EXPRESSO_DIASLOG_STANDARD`, com o id da marca;
+    - com o nome de outra transportadora ("J&T Express" num pedido Loggi, como no reenvio em massa do Norte, ou
+      "DiasLog SP" por extenso), vale a que o bot pediu;
+    - com o serviço do pedido fora do mapa (DiasLog RJ, Rede Sul), segue como antes: o nome e, sem ele, o par do pedido.
+  - **O mapa:** ganhou DiasLog Standard, Anjun Express e Log Serviços nas 6 marcas. A Rituária passou aos ids da
+    organização 9 (até a v36 eram os da Barbour's, e o Cosmos gravava o reenvio com o carrier do pedido original).
+  - **Código:** `cxhub/modules/reenvios/actions/carrierMap.ts` e `buildBotResendData.ts`.
 - **O dedup de 24 h com o Data Mart fora decide só pela fila (2026-12-01).**
   - **O problema:** o dedup lê a fila (o `env.DB`) e a raw (o Data Mart, pelo Metabase). Com a réplica do Data Mart
     saturada, a raw não respondia em 5 s, e o reenvio e o reembolso eram recusados: `503` na checagem cruzada, linha

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { buildBotResendData, stripAutomation } from '@modules/reenvios/actions/buildBotResendData';
+import { chaveDoServico, nomeCabeNoServico, resolveCarrier } from '@modules/reenvios/actions/carrierMap';
 import type { BotResendPayload } from '@modules/reenvios/actions/adaptBotPayload';
 import type { ResendSubmissionData } from '@modules/reenvios/types/sheets';
 import type { NormalizedOrder } from '@shared/types';
@@ -177,15 +178,16 @@ describe('buildBotResendData — transportadora', () => {
     });
 
     // O mapa nome→id é um artefato da UI (o dropdown dá um NOME). No caminho do bot o nome vem do ERP,
-    // num vocabulário que o mapa não cobre — foi assim que 'Anjun Express' deixou o bot 0/5 em produção.
+    // num vocabulário que o mapa não cobre — foi assim que 'Anjun Express' deixou o bot 0/5 em produção (ela entrou no
+    // mapa em 07/12/2026; o exemplo de nome de fora agora é a Rede Sul).
     // O id autoritativo já vem no pedido (`adapter.ts` ← `order.carrier.id`), então não há palpite algum.
     it('nome fora do mapa mas pedido com carrierId → usa o do pedido em vez de degradar', () => {
         const result = buildBotResendData({
             brand: 'lescent',
             orderData: makeOrder({
-                transportadora: 'Anjun Express',
+                transportadora: 'Rede Sul',
                 carrierId: 4211,
-                carrierServiceName: 'EXPRESSO_ANJUN_STANDARD',
+                carrierServiceName: 'EXPRESSO_REDE_SUL',
             }),
             botPayload: makeBotPayload({ reshipment: { isFullReshipment: true } }),
         });
@@ -193,7 +195,7 @@ describe('buildBotResendData — transportadora', () => {
         expect(result.shouldSend).toBe(true);
         expect(result.motivo).toBeUndefined();
         expect(result.submissionData.apiData!.carrierId).toBe(4211);
-        expect(result.submissionData.apiData!.carrierServiceName).toBe('EXPRESSO_ANJUN_STANDARD');
+        expect(result.submissionData.apiData!.carrierServiceName).toBe('EXPRESSO_REDE_SUL');
         expect(result.submissionData.automacao).toBe('Automação');
     });
 
@@ -201,14 +203,14 @@ describe('buildBotResendData — transportadora', () => {
         const result = buildBotResendData({
             brand: 'lescent',
             orderData: makeOrder({
-                transportadora: 'Anjun Express',
+                transportadora: 'Rede Sul',
                 carrierId: 4211,
-                carrierServiceName: 'EXPRESSO_ANJUN_STANDARD',
+                carrierServiceName: 'EXPRESSO_REDE_SUL',
             }),
             botPayload: makeBotPayload({ reshipment: { isFullReshipment: true } }),
         });
 
-        expect(result.submissionData.transportadoraReenvio).toBe('Anjun Express');
+        expect(result.submissionData.transportadoraReenvio).toBe('Rede Sul');
     });
 
     // Assimetria de estrago: o nó do Cosmos no n8n tem `onError: continueErrorOutput`, e a saída de erro
@@ -218,7 +220,7 @@ describe('buildBotResendData — transportadora', () => {
         const result = buildBotResendData({
             brand: 'lescent',
             orderData: makeOrder({
-                transportadora: 'Anjun Express',
+                transportadora: 'Rede Sul',
                 carrierId: 4211,
                 carrierServiceName: '',
             }),
@@ -265,13 +267,147 @@ describe('buildBotResendData — transportadora', () => {
         // na primeira vez que alguém reescrever a frase — e o aviso pararia de sair sem nada avisar.
         const result = buildBotResendData({
             brand: 'lescent',
-            orderData: makeOrder({ transportadora: 'Anjun Express' }),
+            orderData: makeOrder({ transportadora: 'Rede Sul' }),
             botPayload: makeBotPayload({ reshipment: { isFullReshipment: true } }),
         });
 
         expect(result.shouldSend).toBe(false);
         expect(result.reason).toBe('CARRIER_UNRESOLVED');
-        expect(result.motivo).toContain('Anjun Express');
+        expect(result.motivo).toContain('Rede Sul');
+    });
+});
+
+// 07/12/2026: 9 reenvios do Typebot de pedidos NORMAL_DIASLOG_STANDARD saíram como EXPRESSO_DIASLOG_SP. O Typebot manda
+// 'Diaslog', e o nome casava com a chave da DiasLog SP; no Cosmos o pedido diz 'Dias Log' (a família) e o service_name diz
+// qual DiasLog é. Desde então, o serviço do pedido decide quando o bot não pede outra transportadora.
+describe('buildBotResendData — serviço do pedido', () => {
+    const DIASLOG_STANDARD: Array<[string, number]> = [
+        ['lescent', 37], ['bysamia', 41], ['kokeshi', 40], ['aua', 107], ['barbours', 177], ['rituaria', 223],
+    ];
+    const pedidoDiasLog = (overrides: Partial<NormalizedOrder> = {}) => makeOrder({
+        transportadora: 'Dias Log', carrierId: 38, carrierServiceName: 'NORMAL_DIASLOG_STANDARD', ...overrides,
+    });
+    const comTransportadora = (name: string) =>
+        makeBotPayload({ reshipment: { isFullReshipment: true, carrier: { name } } });
+
+    it.each(DIASLOG_STANDARD)('%s: pedido DiasLog Standard e o bot mandando "Diaslog" → EXPRESSO_DIASLOG_STANDARD (%i)', (marca, id) => {
+        const result = buildBotResendData({ brand: marca as 'lescent', orderData: pedidoDiasLog(), botPayload: comTransportadora('Diaslog') });
+
+        expect(result.submissionData.apiData!.carrierServiceName).toBe('EXPRESSO_DIASLOG_STANDARD');
+        expect(result.submissionData.apiData!.carrierId).toBe(id);
+        expect(result.submissionData.transportadoraReenvio).toBe('DiasLog Standard');
+    });
+
+    it.each(DIASLOG_STANDARD)('%s: pedido DiasLog Standard sem transportadora no bot → EXPRESSO_DIASLOG_STANDARD (%i), não o par Normal do pedido', (marca, id) => {
+        const result = buildBotResendData({ brand: marca as 'lescent', orderData: pedidoDiasLog(), botPayload: makeBotPayload() });
+
+        expect(result.submissionData.apiData!.carrierServiceName).toBe('EXPRESSO_DIASLOG_STANDARD');
+        expect(result.submissionData.apiData!.carrierId).toBe(id);
+    });
+
+    it.each(['Dias Log', 'DiasLog Standard', 'DIASLOG'])('o bot mandando "%s" num pedido DiasLog Standard → DiasLog Standard', (nome) => {
+        const result = buildBotResendData({ brand: 'kokeshi', orderData: pedidoDiasLog(), botPayload: comTransportadora(nome) });
+
+        expect(result.submissionData.apiData!.carrierServiceName).toBe('EXPRESSO_DIASLOG_STANDARD');
+        expect(result.submissionData.apiData!.carrierId).toBe(40);
+    });
+
+    it('o bot pedindo a DiasLog SP por extenso → DiasLog SP (escolha explícita, não a família)', () => {
+        const result = buildBotResendData({ brand: 'kokeshi', orderData: pedidoDiasLog(), botPayload: comTransportadora('DiasLog SP') });
+
+        expect(result.submissionData.apiData!.carrierServiceName).toBe('EXPRESSO_DIASLOG_SP');
+        expect(result.submissionData.apiData!.carrierId).toBe(68);
+    });
+
+    // O reenvio em massa do Norte (07/12/2026) pediu J&T em pedidos que tinham ido pela Loggi.
+    it('o bot pedindo outra transportadora vale mais que o serviço do pedido', () => {
+        const result = buildBotResendData({
+            brand: 'barbours',
+            orderData: makeOrder({ transportadora: 'Loggi', carrierId: 153, carrierServiceName: 'NORMAL_LOGGI_STANDARD' }),
+            botPayload: comTransportadora('J&T Express'),
+        });
+
+        expect(result.submissionData.apiData!.carrierServiceName).toBe('EXPRESSO_J&T');
+        expect(result.submissionData.apiData!.carrierId).toBe(164);
+    });
+
+    it('o bot mandando a mesma transportadora do pedido segue o serviço do pedido', () => {
+        const result = buildBotResendData({
+            brand: 'barbours',
+            orderData: makeOrder({ transportadora: 'Loggi', carrierId: 153, carrierServiceName: 'NORMAL_LOGGI_STANDARD' }),
+            botPayload: comTransportadora('Loggi'),
+        });
+
+        expect(result.submissionData.apiData!.carrierServiceName).toBe('EXPRESSO_LOGGI_STANDARD');
+        expect(result.submissionData.apiData!.carrierId).toBe(167);
+    });
+
+    it('a Rituária reenvia pelos ids da organização 9 (até a v36 eram os da Barbour\'s)', () => {
+        const result = buildBotResendData({
+            brand: 'rituaria',
+            orderData: makeOrder({ transportadora: 'J&T', carrierId: 205, carrierServiceName: 'NORMAL_J&T' }),
+            botPayload: makeBotPayload(),
+        });
+
+        expect(result.submissionData.apiData!.carrierServiceName).toBe('EXPRESSO_J&T');
+        expect(result.submissionData.apiData!.carrierId).toBe(211);
+    });
+
+    it('serviço do pedido fora do mapa (DiasLog RJ) e sem nome do bot → o par do pedido, como antes', () => {
+        const result = buildBotResendData({
+            brand: 'lescent',
+            orderData: makeOrder({ transportadora: 'Dias Log RJ', carrierId: 191, carrierServiceName: 'NORMAL_DIASLOG_RJ' }),
+            botPayload: makeBotPayload(),
+        });
+
+        expect(result.submissionData.apiData!.carrierServiceName).toBe('NORMAL_DIASLOG_RJ');
+        expect(result.submissionData.apiData!.carrierId).toBe(191);
+        expect(result.submissionData.transportadoraReenvio).toBe('Dias Log RJ');
+    });
+
+    it('as três transportadoras novas casam pelo nome nas 6 marcas', () => {
+        for (const marca of ['lescent', 'bysamia', 'kokeshi', 'aua', 'barbours', 'rituaria']) {
+            expect(resolveCarrier(marca, 'DiasLog Standard')?.[0]).toBe('EXPRESSO_DIASLOG_STANDARD');
+            expect(resolveCarrier(marca, 'Anjun Express')?.[0]).toBe('EXPRESSO_ANJUN_EXPRESS');
+            expect(resolveCarrier(marca, 'Log Serviços')?.[0]).toBe('EXPRESSO_LOG_SERVICOS');
+        }
+    });
+
+    // Cada transportadora do Cosmos é de uma organização só. O id repetido entre marcas foi o defeito da Rituária, que
+    // levava os ids da Barbour's e o Cosmos gravava o reenvio com o par trocado.
+    it('nenhum id de transportadora se repete entre marcas', () => {
+        const chaves = ['PAC', 'Sedex', 'Logan', 'Loggi', 'Dialogo', 'Diaslog', 'Clique Retire', 'J&T Express', 'Dissudes',
+            'Magalog', 'DiasLog Standard', 'Anjun Express', 'Log Serviços'];
+        const donoDoId = new Map<number, string>();
+        for (const marca of ['lescent', 'bysamia', 'kokeshi', 'aua', 'barbours', 'rituaria']) {
+            for (const chave of chaves) {
+                const id = resolveCarrier(marca, chave)?.[1];
+                expect(id, `${marca} ${chave}`).toBeDefined();
+                const dono = donoDoId.get(id!);
+                expect(dono === undefined || dono === marca, `id ${id} em ${dono} e ${marca}`).toBe(true);
+                donoDoId.set(id!, marca);
+            }
+        }
+    });
+});
+
+describe('carrierMap — serviço do Cosmos', () => {
+    it('chaveDoServico leva o serviço do pedido à chave EXPRESSO_ da marca', () => {
+        expect(chaveDoServico('lescent', 'NORMAL_DIASLOG_STANDARD')).toEqual({ carrierName: 'DiasLog Standard', serviceName: 'EXPRESSO_DIASLOG_STANDARD', carrierId: 37 });
+        expect(chaveDoServico('lescent', 'EXPRESSO_J&T')?.carrierName).toBe('J&T Express');
+        expect(chaveDoServico('lescent', 'NORMAL_DIASLOG_RJ')).toBeNull();
+        expect(chaveDoServico('lescent', '')).toBeNull();
+        expect(chaveDoServico('apice', 'NORMAL_J&T')).toBeNull();
+    });
+
+    it('nomeCabeNoServico separa a família da escolha explícita', () => {
+        expect(nomeCabeNoServico('Diaslog', 'NORMAL_DIASLOG_STANDARD')).toBe(true);
+        expect(nomeCabeNoServico('Dias Log', 'NORMAL_DIASLOG_STANDARD')).toBe(true);
+        expect(nomeCabeNoServico('Loggi', 'NORMAL_LOGGI_STANDARD')).toBe(true);
+        expect(nomeCabeNoServico('Sedex', 'NORMAL_CORREIOS_SEDEX')).toBe(true);
+        expect(nomeCabeNoServico('DiasLog SP', 'NORMAL_DIASLOG_STANDARD')).toBe(false);
+        expect(nomeCabeNoServico('J&T Express', 'NORMAL_LOGGI_STANDARD')).toBe(false);
+        expect(nomeCabeNoServico('', 'NORMAL_LOGGI_STANDARD')).toBe(false);
     });
 });
 

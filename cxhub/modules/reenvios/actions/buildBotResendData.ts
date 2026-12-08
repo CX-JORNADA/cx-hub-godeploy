@@ -4,7 +4,7 @@ import type { Step1FormData, Step2Data } from '../types/resend';
 import { BRAND_API_TO_DISPLAY } from '../../../shared/lib/constants';
 import { adaptBotPayload, type BotResendPayload } from './adaptBotPayload';
 import { buildSubmissionData, type BuildSubmissionDataResult } from './buildSubmissionData';
-import { resolveCarrierLoose } from './carrierMap';
+import { chaveDoServico, nomeCabeNoServico, resolveCarrierLoose, type CarrierLooseMatch } from './carrierMap';
 
 /**
  * Monta o reenvio COMPLETO a partir do pedido real, para o caminho do bot — o que a UI monta com um
@@ -52,15 +52,15 @@ export function buildBotResendData(input: BuildBotResendDataInput): BuildSubmiss
 
     const produtosDoPedido = orderData.produtos.map(p => p.id);
 
-    // A transportadora do bot tem precedência; sem ela, a do pedido. Em ambos os casos o nome passa
-    // pelo casamento tolerante, porque nem o bot nem o Cosmos falam o vocabulário do dropdown.
+    // A transportadora: o serviço do pedido ou a que o bot pediu (`escolherTransportadora`). O nome cru fica para a coluna
+    // quando nenhuma chave do mapa é reconhecida.
     const nomeTransportadora = botData.transportadoraReenvio || orderData.transportadora || '';
-    const carrierMatch = resolveCarrierLoose(brand, nomeTransportadora);
+    const carrierMatch = escolherTransportadora(brand, botData.transportadoraReenvio, orderData);
 
     // Nome fora do mapa não é motivo suficiente para desistir: o pedido real traz o id que o **próprio
     // Cosmos** atribuiu à transportadora daquela remessa (`adapter.ts` ← `order.carrier.id`). Usar esse id
     // não é chutar — é reenviar pela mesma transportadora que já levou o pedido, que é exatamente o que o
-    // caso de extravio quer. O mapa nome→id é vocabulário da UI; o ERP fala o dele ('Anjun Express').
+    // caso de extravio quer. O mapa nome→id é vocabulário da UI; o ERP fala o dele ('Rede Sul').
     //
     // Exige o PAR completo (id + service_name), e a razão é assimetria de estrago: quando o Cosmos recusa
     // o reenvio, o nó do n8n desvia pela saída de erro e a linha NÃO é gravada — a solicitação se perde,
@@ -139,6 +139,32 @@ export function buildBotResendData(input: BuildBotResendDataInput): BuildSubmiss
     }
 
     return result;
+}
+
+/**
+ * A transportadora do reenvio no caminho do bot (07/12/2026, decisão deste app):
+ * 1. o serviço do pedido (`carrierServiceName`, na modalidade EXPRESSO_), quando o bot não mandou nome, mandou um nome da
+ *    mesma transportadora ('Diaslog' num pedido NORMAL_DIASLOG_STANDARD) ou um que o mapa não reconhece. O nome é só a
+ *    família, e o serviço é o exato: até a v36 o nome decidia, e o 'Diaslog' do Typebot caía na chave da DiasLog SP;
+ * 2. o nome que o bot mandou, no casamento tolerante, quando ele pede outra transportadora. O reenvio em massa do Norte
+ *    (07/12) pediu J&T em pedidos que tinham ido pela Loggi;
+ * 3. sem nome do bot e sem o serviço do pedido no mapa da marca, o nome do pedido no casamento tolerante, como antes.
+ * `null`: nenhuma chave do mapa; quem decide é o par do pedido (`carrierFallback`) ou a degradação.
+ */
+export function escolherTransportadora(
+    brand: string,
+    nomeDoBot: string,
+    orderData: Pick<NormalizedOrder, 'transportadora' | 'carrierServiceName'>,
+): CarrierLooseMatch | null {
+    const doPedido = chaveDoServico(brand, orderData.carrierServiceName);
+    if (!nomeDoBot) return doPedido ?? resolveCarrierLoose(brand, orderData.transportadora || '');
+
+    const doBot = resolveCarrierLoose(brand, nomeDoBot);
+    if (!doPedido) return doBot;
+    const mesmaTransportadora = !doBot
+        || doBot.carrierName === doPedido.carrierName
+        || nomeCabeNoServico(nomeDoBot, orderData.carrierServiceName);
+    return mesmaTransportadora ? doPedido : doBot;
 }
 
 /**

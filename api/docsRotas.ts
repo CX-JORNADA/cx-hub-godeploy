@@ -3766,7 +3766,7 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "reshipment.carrier.name",
           "type": "string",
           "required": false,
-          "description": "Transportadora do reenvio, casada de forma tolerante com o mapa da marca; fora do mapa vale a transportadora do pedido no Cosmos, e omitir usa direto a do pedido."
+          "description": "Transportadora do reenvio, casada de forma tolerante com o mapa da marca. Omitida, ou o nome da mesma transportadora do pedido (\"Diaslog\" num pedido DiasLog Standard, \"Loggi\" num pedido Loggi), vale o serviço do pedido no Cosmos na modalidade Expresso (NORMAL_DIASLOG_STANDARD vira EXPRESSO_DIASLOG_STANDARD). Outra transportadora (\"J&T Express\" num pedido Loggi, \"DiasLog SP\" por extenso) vale como pedida. Fora do mapa, vale a transportadora do pedido no Cosmos."
         },
         {
           "name": "reshipment.problemItems[].sku",

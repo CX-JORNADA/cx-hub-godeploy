@@ -481,6 +481,23 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
     conferir" (veja `docs/api.md`).
   - **Testes:** `shared/semExecucao`, `reenvios/reenvioRecenteNoCosmos` (o prazo do teste passou a 20 s, para caberem as
     duas consultas de 8 s), `reenvios/processResend`, `integration/api-sheets-append` e `testes/conferenciaDoCosmos`.
+- **A transportadora do bot sai do serviço do pedido (2026-12-07, pedido do usuário):** em 06 e 07/12, 9 reenvios do
+  Typebot de pedidos `NORMAL_DIASLOG_STANDARD` saíram como `EXPRESSO_DIASLOG_SP` (SH1577787RT-R-1, SH1890909KS-R-1).
+  O Typebot manda `reshipment.carrier.name` "Diaslog", que casava com a chave `Diaslog` (a DiasLog SP). O nome do pedido
+  no Cosmos é "Dias Log" (a família, que não casa com chave nenhuma); quem diz qual DiasLog é o `service_name`.
+  - **O que mudou em `modules/reenvios/actions/carrierMap.ts`:**
+    - entraram DiasLog Standard, Anjun Express e Log Serviços nas 6 marcas, com os ids "(Expresso)" da tabela `carriers`
+      do Cosmos (banco 38), os mesmos do `CX_CARRIER_MAP` da Central;
+    - a Rituária passou aos ids da organização 9. Até a v36 ela tinha os da Barbour's (organização 8), e o Cosmos
+      gravava o reenvio com o carrier do pedido original e o `service_name` pedido (um par trocado). O
+      `CX_CARRIER_MAP` da Central tem o mesmo defeito nas 10 chaves antigas;
+    - `chaveDoServico` (o serviço do pedido na chave EXPRESSO_ da marca) e `nomeCabeNoServico`.
+  - **O que mudou em `modules/reenvios/actions/buildBotResendData.ts` (`escolherTransportadora`):** o serviço do pedido
+    vale quando o bot não manda nome, manda um da mesma transportadora ("Diaslog", "Dias Log", "Loggi") ou um que o mapa
+    não reconhece. O nome do bot vale quando pede outra transportadora: o reenvio em massa do Norte (07/12) pediu
+    "J&T Express" em pedidos da Loggi. Sem o serviço do pedido no mapa (DiasLog RJ, Rede Sul), segue como antes.
+  - **Testes:** `reenvios/buildBotResendData` (o exemplo de nome fora do mapa passou da Anjun Express à Rede Sul, e um
+    teste confere que nenhum id se repete entre marcas).
 
 ## Testes
 

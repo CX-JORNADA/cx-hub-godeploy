@@ -2,6 +2,14 @@
  * Mapa de transportadoras por marca.
  * Para cada marca, mapeia o nome da transportadora de reenvio
  * para [service_name, carrier_id] usados na API Cosmos.
+ *
+ * Os ids são os "(Expresso)" da organização da marca na tabela `carriers` do Cosmos (banco 38 do Metabase). Conferidos em
+ * 07/12/2026 (decisão deste app):
+ * - entraram DiasLog Standard, Anjun Express e Log Serviços, que o Typebot e o pedido já usavam. Sem a DiasLog Standard,
+ *   o nome "Diaslog" caía na chave da DiasLog SP, que é outro serviço e não está cadastrada em nenhuma conta da
+ *   Intelipost (9 reenvios do Typebot em 06 e 07/12);
+ * - a Rituária (organização 9) tinha os ids da Barbour's (organização 8). O Cosmos não recusa o id de outra organização:
+ *   grava o reenvio com o carrier do pedido original e o service_name pedido, um par trocado.
  */
 
 type CarrierInfo = [serviceName: string, carrierId: number];
@@ -18,6 +26,9 @@ const CARRIER_MAP: Record<string, Record<string, CarrierInfo>> = {
         'J&T Express': ['EXPRESSO_J&T', 29],
         'Dissudes': ['EXPRESSO_DISSUDES_STANDARD', 131],
         'Magalog': ['EXPRESSO_MAGALOG', 141],
+        'DiasLog Standard': ['EXPRESSO_DIASLOG_STANDARD', 37],
+        'Anjun Express': ['EXPRESSO_ANJUN_EXPRESS', 259],
+        'Log Serviços': ['EXPRESSO_LOG_SERVICOS', 247],
     },
     bysamia: {
         'PAC': ['EXPRESSO_CORREIOS_PAC', 53],
@@ -30,6 +41,9 @@ const CARRIER_MAP: Record<string, Record<string, CarrierInfo>> = {
         'J&T Express': ['EXPRESSO_J&T', 59],
         'Dissudes': ['EXPRESSO_DISSUDES_STANDARD', 125],
         'Magalog': ['EXPRESSO_MAGALOG', 145],
+        'DiasLog Standard': ['EXPRESSO_DIASLOG_STANDARD', 41],
+        'Anjun Express': ['EXPRESSO_ANJUN_EXPRESS', 255],
+        'Log Serviços': ['EXPRESSO_LOG_SERVICOS', 243],
     },
     kokeshi: {
         'PAC': ['EXPRESSO_CORREIOS_PAC', 52],
@@ -42,6 +56,9 @@ const CARRIER_MAP: Record<string, Record<string, CarrierInfo>> = {
         'J&T Express': ['EXPRESSO_J&T', 58],
         'Dissudes': ['EXPRESSO_DISSUDES_STANDARD', 129],
         'Magalog': ['EXPRESSO_MAGALOG', 143],
+        'DiasLog Standard': ['EXPRESSO_DIASLOG_STANDARD', 40],
+        'Anjun Express': ['EXPRESSO_ANJUN_EXPRESS', 257],
+        'Log Serviços': ['EXPRESSO_LOG_SERVICOS', 245],
     },
     aua: {
         'PAC': ['EXPRESSO_CORREIOS_PAC', 114],
@@ -54,6 +71,9 @@ const CARRIER_MAP: Record<string, Record<string, CarrierInfo>> = {
         'J&T Express': ['EXPRESSO_J&T', 112],
         'Dissudes': ['EXPRESSO_DISSUDES_STANDARD', 127],
         'Magalog': ['EXPRESSO_MAGALOG', 147],
+        'DiasLog Standard': ['EXPRESSO_DIASLOG_STANDARD', 107],
+        'Anjun Express': ['EXPRESSO_ANJUN_EXPRESS', 253],
+        'Log Serviços': ['EXPRESSO_LOG_SERVICOS', 241],
     },
     barbours: {
         'PAC': ['EXPRESSO_CORREIOS_PAC', 166],
@@ -66,18 +86,24 @@ const CARRIER_MAP: Record<string, Record<string, CarrierInfo>> = {
         'J&T Express': ['EXPRESSO_J&T', 164],
         'Dissudes': ['EXPRESSO_DISSUDES_STANDARD', 179],
         'Magalog': ['EXPRESSO_MAGALOG', 182],
+        'DiasLog Standard': ['EXPRESSO_DIASLOG_STANDARD', 177],
+        'Anjun Express': ['EXPRESSO_ANJUN_EXPRESS', 261],
+        'Log Serviços': ['EXPRESSO_LOG_SERVICOS', 249],
     },
     rituaria: {
-        'PAC': ['EXPRESSO_CORREIOS_PAC', 166],
-        'Sedex': ['EXPRESSO_CORREIOS_SEDEX', 165],
-        'Logan': ['EXPRESSO_LOGAN_EXPRESS', 163],
-        'Loggi': ['EXPRESSO_LOGGI_STANDARD', 167],
-        'Dialogo': ['EXPRESSO_DIALOGO_STANDARD', 161],
-        'Diaslog': ['EXPRESSO_DIASLOG_SP', 162],
-        'Clique Retire': ['EXPRESSO_CLIQUE_E_RETIRE', 183],
-        'J&T Express': ['EXPRESSO_J&T', 164],
-        'Dissudes': ['EXPRESSO_DISSUDES_STANDARD', 179],
-        'Magalog': ['EXPRESSO_MAGALOG', 182],
+        'PAC': ['EXPRESSO_CORREIOS_PAC', 213],
+        'Sedex': ['EXPRESSO_CORREIOS_SEDEX', 212],
+        'Logan': ['EXPRESSO_LOGAN_EXPRESS', 210],
+        'Loggi': ['EXPRESSO_LOGGI_STANDARD', 214],
+        'Dialogo': ['EXPRESSO_DIALOGO_STANDARD', 209],
+        'Diaslog': ['EXPRESSO_DIASLOG_SP', 237],
+        'Clique Retire': ['EXPRESSO_CLIQUE_E_RETIRE', 229],
+        'J&T Express': ['EXPRESSO_J&T', 211],
+        'Dissudes': ['EXPRESSO_DISSUDES_STANDARD', 225],
+        'Magalog': ['EXPRESSO_MAGALOG', 228],
+        'DiasLog Standard': ['EXPRESSO_DIASLOG_STANDARD', 223],
+        'Anjun Express': ['EXPRESSO_ANJUN_EXPRESS', 263],
+        'Log Serviços': ['EXPRESSO_LOG_SERVICOS', 251],
     },
 };
 
@@ -168,4 +194,36 @@ export function resolveCarrierLoose(brand: string, carrierName: string): Carrier
 function toMatch(key: string, info: CarrierInfo): CarrierLooseMatch {
     const [serviceName, carrierId] = info;
     return { carrierName: key, serviceName, carrierId };
+}
+
+/** O serviço de um `service_name` do Cosmos sem a modalidade: 'NORMAL_DIASLOG_STANDARD' → 'DIASLOG_STANDARD'. */
+export function servicoSemModalidade(serviceName: string | null | undefined): string {
+    return String(serviceName ?? '').trim().toUpperCase().replace(/^(NORMAL|EXPRESSO)_/, '');
+}
+
+/**
+ * A chave do mapa da marca que reenvia pelo MESMO serviço do pedido, na modalidade EXPRESSO_ (07/12/2026, decisão deste
+ * app): 'NORMAL_DIASLOG_STANDARD' → 'DiasLog Standard' (EXPRESSO_DIASLOG_STANDARD). O `service_name` é o serviço exato que
+ * levou o pedido; o nome da transportadora ('Dias Log') é só a família, e não separa a Standard da SP.
+ * `null` quando o mapa da marca não tem o serviço (DiasLog RJ, Rede Sul, J&T SP): aí vale o caminho de antes.
+ */
+export function chaveDoServico(brand: string, serviceName: string | null | undefined): CarrierLooseMatch | null {
+    const brandMap = CARRIER_MAP[brand.toLowerCase()];
+    const servico = servicoSemModalidade(serviceName);
+    if (!brandMap || !servico) return null;
+    const alvo = `EXPRESSO_${servico}`;
+    const chave = Object.keys(brandMap).find(key => brandMap[key][0] === alvo);
+    return chave ? toMatch(chave, brandMap[chave]) : null;
+}
+
+/**
+ * O nome cabe no serviço: sem acento, caixa, espaço e pontuação, ele é um pedaço do serviço sem a modalidade. Diz que o
+ * nome fala da mesma transportadora do serviço, pela família: 'Diaslog' e 'Dias Log' cabem em DIASLOG_STANDARD, e 'Loggi'
+ * em LOGGI_STANDARD. 'DiasLog SP' não cabe em DIASLOG_STANDARD, nem 'J&T' em LOGGI_STANDARD.
+ */
+export function nomeCabeNoServico(nome: string | null | undefined, serviceName: string | null | undefined): boolean {
+    const compacto = (valor: string) => normalizeCarrierName(valor).replace(/ /g, '');
+    const doNome = compacto(String(nome ?? ''));
+    const doServico = compacto(servicoSemModalidade(serviceName).replace(/_/g, ' '));
+    return doNome.length > 0 && doServico.length > 0 && doServico.includes(doNome);
 }
