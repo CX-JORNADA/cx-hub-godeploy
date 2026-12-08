@@ -179,6 +179,24 @@ export async function reembolsoMaisRecenteNoRegistro(
     return execucao ? { ...alvo, status: execucao.status } : alvo;
 }
 
+/**
+ * O caso mais recente do pedido na fila (o recusado não conta) criado nas últimas 24 h, com a execução atual. É o que a
+ * nova tentativa sem o id procura (`semExecucao.ts`). Só a fila: ela guarda as 24 h inteiras.
+ */
+export async function casoRecenteDoPedidoNaFila(
+    tipo: TipoCasoCxhub,
+    marca: MarcaCxHub,
+    pedido: string,
+    deps: EstadoDeps = PADRAO,
+): Promise<{ idSolicitacao: string; criadoEm: Date; execucao: ExecucaoNaFila | null } | null> {
+    const limite = deps.agora() - JANELA_DEDUP_MS;
+    const caso = (await deps.casosDoPedidoNaFila(tipo, marca, pedido))
+        .find((c) => c.situacao !== 'recusado' && Date.parse(c.criadoEm) >= limite);
+    if (!caso) return null;
+    const execucao = execucaoNaFila(await deps.atualizacoesNaFila([caso.idSolicitacao]), caso.idSolicitacao);
+    return { idSolicitacao: caso.idSolicitacao, criadoEm: new Date(caso.criadoEm), execucao };
+}
+
 export interface OpcoesDoCaso {
     /**
      * Com o Data Mart fora, vale só a fila (`lerARaw`). Só a nova tentativa de um caso sem execução usa

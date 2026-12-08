@@ -33,6 +33,7 @@ publicado no GoDeploy.
 - `api/cacheDaRotaDados.ts`: a cache das listas da rota dados no `env.DB` e a rota do cron que a renova.
 - `api/cacheDoCatalogo.ts`: a cópia do catálogo das marcas sem Cosmos no `env.DB` (a guarda que o `catalogoServer` usa)
   e a rodada que a renova, no `waitUntil` do cron da rota dados.
+- `api/conferenciaDoCosmos.ts`: o "a conferir" dos reenvios da tela resolvido no Cosmos, no `waitUntil` do cron do lote.
 - `api/saude/`: a `/api/saude`. `regras.ts` (puro: o catálogo, os desfechos e os níveis), `registro.ts` (anotar e
   gravar), `medidor.ts` (o envoltório do `fetch`), `pontos.ts` (os pontos de registro das rotas) e `rota.ts`.
 - `api/`: a cola com o Worker. `roteador.ts` (as 23 rotas), `next-server.ts` (o pouco do Next que as rotas usam),
@@ -109,6 +110,14 @@ O contrato é o da Vercel: os mesmos caminhos, métodos, corpos e respostas de s
   - os valores do `reason` são contrato com o Typebot, que decide a resposta à cliente por eles. Não renomeie;
   - organiza o trabalho para caber em 150 s;
   - `BOT_RESEND_EXECUTE=off` desliga a execução no Cosmos sem deploy, e a linha continua sendo registrada.
+- **A falha da tela registrada (`REGISTRAR_FALHA_DA_TELA=on`, decisões de 2026-11-27 e 2026-12-07):**
+  - só nas 6 marcas do Cosmos no reenvio, e fora da Ápice no reembolso: nas outras, a falha volta sem registro;
+  - a nova tentativa reaproveita o caso e a linha da que falhou, pelo `idSolicitacao` ou, sem ele, pelo pedido (o caso
+    sem execução mais recente dele nas últimas 24 h, `tentativaSemExecucao`). Sem isso, cada formulário novo deixava
+    uma linha morta na planilha;
+  - a tela espera o Cosmos 40 s e, depois do `POST /resend` sem resposta, pergunta mais 20 s se o reenvio apareceu;
+  - o "a conferir" (Pendente com "CX Hub") o cron do lote resolve no Cosmos: achou o reenvio, Realizado; sem ele 1 h
+    depois, não realizado (`api/conferenciaDoCosmos.ts`).
 - **Reenvio × reembolso do mesmo pedido (`crossDedup`, decisão de 2026-11-30):**
   - com `"crossDedup": true` no corpo, o bot barra o pedido que tem reembolso (`REFUND_EXISTS`) e o `/api/refund/submit`
     barra o que tem reenvio (`RESEND_EXISTS`), pela regra do dedup de 24 h e sem gravar nada (`api/checagemCruzada.ts`);
@@ -250,7 +259,7 @@ rota responde 503 só com um crítico em `erro`. O leitor de fora chama com a `g
 
 | Rota | Agenda |
 |---|---|
-| `POST /api/v1/interno/lote` (a fila e as edições do backoffice) | `*/10 * * * *` |
+| `POST /api/v1/interno/lote` (a fila, as edições do backoffice e, em segundo plano, o "a conferir" no Cosmos) | `*/10 * * * *` |
 | `POST /api/interno/rota-dados` (a cache e, em segundo plano, a cópia do catálogo) | `*/5 * * * *` |
 
 O backoffice daqui não tem cron próprio (fila única); o do app `backoffice-hub` continua lá (veja "A tela do

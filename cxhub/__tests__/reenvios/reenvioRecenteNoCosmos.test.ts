@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
+    reenvioNoCosmosDesde,
     reenvioRecenteNoCosmos,
     sqlDoReenvioNaIntelipost,
     notaDoReenvioExistente,
@@ -10,7 +11,8 @@ import {
 const COSMOS_URL = 'https://cosmos.test/api/v3';
 // 19/11/2026 14:32 UTC (11:32 em SP), a hora do 1º timeout do SH1585904KS
 const AGORA = new Date('2026-11-19T14:32:22Z');
-const PRAZO = AGORA.getTime() + 12_000;
+// Cabem as duas consultas inteiras (8 s cada) e o Data Mart.
+const PRAZO = AGORA.getTime() + 20_000;
 
 /** Um pedido da listagem do Cosmos, só com o que a consulta lê. */
 function pedido(externalId: string, criadoEm: string, extra: Record<string, unknown> = {}) {
@@ -239,5 +241,79 @@ describe('reenvioRecenteNoCosmos (o pedido já tem reenvio antes do POST /resend
         ['aua', 'SH716185AU-R-1'],
     ] as const)('a sigla de %s no SH do reenvio', (marca, sh) => {
         expect(sqlDoReenvioNaIntelipost(marca, '716185', new Date('2026-11-18T00:00:00Z'))).toContain(`'${sh}'`);
+    });
+});
+
+describe('reenvioNoCosmosDesde (só o Cosmos: a confirmação depois do POST sem resposta e o cron do "a conferir")', () => {
+    const DESDE = Date.parse('2026-11-19T14:30:00Z');
+
+    beforeEach(() => {
+        vi.stubEnv('COSMOS_API_URL', COSMOS_URL);
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+        vi.unstubAllEnvs();
+    });
+
+    it('pergunta de novo até o reenvio aparecer, com a pausa entre as perguntas', async () => {
+        const { d, f, consultar } = deps(vi.fn()
+            .mockResolvedValueOnce(respostaJson([]))
+            .mockResolvedValueOnce(respostaJson([pedido('SH1585904KS-R-1', '2026-11-19T11:32:40-03:00')])));
+        const esperar = vi.fn(async () => {});
+
+        const r = await reenvioNoCosmosDesde('kokeshi', '1585904', 'tok', DESDE, PRAZO, { intervaloMs: 4_000, deps: { ...d, esperar } });
+
+        expect(r).toEqual({ tipo: 'existe', externalId: 'SH1585904KS-R-1', criadoEm: '2026-11-19T11:32:40-03:00', fonte: 'cosmos' });
+        expect(f).toHaveBeenCalledTimes(2);
+        expect(esperar).toHaveBeenCalledWith(4_000);
+        expect(consultar).not.toHaveBeenCalled();
+    });
+
+    it('o reenvio de antes do `desde` não conta, nem o cancelado', async () => {
+        const { d } = deps(async () => respostaJson([
+            pedido('SH1585904KS-R-1', '2026-11-19T11:29:00-03:00'),
+            pedido('SH1585904KS-R-2', '2026-11-19T11:31:00-03:00', { status: 'cancelled' }),
+        ]));
+
+        expect(await reenvioNoCosmosDesde('kokeshi', '1585904', 'tok', DESDE, PRAZO, { deps: d })).toEqual({ tipo: 'nenhum' });
+    });
+
+    it('com `ate`, o reenvio criado depois não conta (é de outro caso do mesmo pedido)', async () => {
+        const { d } = deps(async () => respostaJson([pedido('SH1585904KS-R-1', '2026-11-19T11:40:00-03:00')]));
+        const ate = Date.parse('2026-11-19T14:35:00Z');
+
+        expect(await reenvioNoCosmosDesde('kokeshi', '1585904', 'tok', DESDE, PRAZO, { ate, deps: d })).toEqual({ tipo: 'nenhum' });
+    });
+
+    it('sem intervalo, pergunta uma vez', async () => {
+        const { d, f } = deps(async () => respostaJson([]));
+
+        expect(await reenvioNoCosmosDesde('kokeshi', '1585904', 'tok', DESDE, PRAZO, { deps: d })).toEqual({ tipo: 'nenhum' });
+        expect(f).toHaveBeenCalledTimes(1);
+    });
+
+    it('sem resposta até o prazo ⇒ indefinido, e nunca o Data Mart (ele não sabe do reenvio de minutos atrás)', async () => {
+        let agora = AGORA.getTime();
+        const { d, consultar } = deps(async () => new Response(null, { status: 503 }), [['SH1585904KS-R-1', '2026-11-19T11:32:40-03:00']]);
+        const esperar = vi.fn(async (ms: number) => { agora += ms; });
+
+        const r = await reenvioNoCosmosDesde('kokeshi', '1585904', 'tok', DESDE, AGORA.getTime() + 10_000, {
+            intervaloMs: 4_000, deps: { ...d, agora: () => agora, esperar },
+        });
+
+        expect(r).toEqual({ tipo: 'indefinido', motivo: 'o Cosmos respondeu HTTP 503' });
+        expect(consultar).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['sem token', '1585904', undefined],
+        ['sem pedido', '', 'tok'],
+    ])('%s ⇒ indefinido, sem consultar', async (_, numero, token) => {
+        const { d, f } = deps(async () => respostaJson([]));
+
+        expect(await reenvioNoCosmosDesde('kokeshi', numero, token, DESDE, PRAZO, { deps: d })).toMatchObject({ tipo: 'indefinido' });
+        expect(f).not.toHaveBeenCalled();
     });
 });

@@ -34,7 +34,13 @@ import { buildResendRow } from './buildResendRow';
 import { casoDoReenvio } from './casoDoReenvio';
 import { aplicarConferenciaAoReenvio, type ConferenciaDoReenvio } from './conferenciaDoReenvio';
 import { buildCosmosResendBody, interpretarErroCosmos, type FalhaCosmos } from './cosmosResend';
-import { notaDoReenvioExistente, reenvioRecenteNoCosmos, type ReenvioNoCosmos } from './reenvioRecenteNoCosmos';
+import {
+    JANELA_DO_REENVIO_RECENTE_MS,
+    notaDoReenvioExistente,
+    reenvioNoCosmosDesde,
+    reenvioRecenteNoCosmos,
+    type ReenvioNoCosmos,
+} from './reenvioRecenteNoCosmos';
 
 const LOG = '[Resend Direct]';
 
@@ -47,6 +53,11 @@ export interface ProcessResendInput {
     testMode?: boolean;
     /** Teto do dedup e do Cosmos; ausente ⇒ env `TIMEOUT`. A fila tem prazo próprio (`prazoFila`). */
     timeoutMs?: number;
+    /**
+     * Só a tela (2026-12-07): o `POST /resend` que ficou sem resposta é confirmado no Cosmos por até tanto tempo além
+     * do `timeoutMs` (`reenvioNoCosmosDesde`). Achou o reenvio, é sucesso; não achou, "a conferir", como antes.
+     */
+    confirmarNoCosmosMs?: number;
     /** Instante-limite da entrega à fila do Metabase; ausente ⇒ `prazoDaFila()`, contado de quando ela começa */
     prazoFila?: number;
     /** O id do caso: o `requestId` do bot, que casa com o card do Chat e o log; ausente ⇒ gerado */
@@ -66,7 +77,17 @@ export interface ProcessResendInput {
 
 type Resultado = { body: SheetsAppendResponse; status: number };
 
-const ENVIE_DE_NOVO = 'nenhum reenvio foi criado. Envie de novo pela Central.';
+export const ENVIE_DE_NOVO = 'nenhum reenvio foi criado. Envie de novo pela Central.';
+
+/**
+ * O "a conferir": o `POST /resend` ficou sem resposta, e o reenvio pode existir. O cron o resolve depois no Cosmos
+ * (`api/conferenciaDoCosmos.ts`), e é por este texto que ele reconhece a célula de status e a nota que o CX Hub escreveu.
+ */
+export const A_CONFERIR_NO_COSMOS: SemExecucao = {
+    desfecho: 'a_conferir',
+    status: 'Reenvio a conferir no Cosmos (sem resposta depois do envio)',
+    proximoPasso: 'o reenvio PODE ter sido criado. Confira no Cosmos; enviar de novo pela Central confere antes de criar outro.',
+};
 
 /**
  * O que o workflow `[PROD] - Webhook CXHub` (`/cxhub/resend`) fazia, dentro do CXHub, com o registro na fila do
@@ -264,7 +285,12 @@ export async function processResend(input: ProcessResendInput): Promise<{ body: 
                 + `(criado ${reenvio.criadoEm}, visto no ${reenvio.fonte === 'cosmos' ? 'Cosmos' : 'Data Mart'}) — registrando sem criar outro`);
             dados = { ...dados, comentarios: [notaDoReenvioExistente(reenvio.externalId), dados.comentarios].filter(Boolean).join(' | ') };
         } else {
-            const falha = await executarNoCosmos(brand, dados, token, prazo, idSolicitacao);
+            // A confirmação procura desde a mesma janela da consulta de antes, que acabou de achar nenhum: o que
+            // aparecer agora é o reenvio deste POST.
+            const confirmacao = input.confirmarNoCosmosMs
+                ? { ate: prazo + input.confirmarNoCosmosMs, desde: agora.getTime() - JANELA_DO_REENVIO_RECENTE_MS }
+                : null;
+            const falha = await executarNoCosmos(brand, dados, token, prazo, idSolicitacao, confirmacao);
             if (falha) return semExecucao({ body: { ...falha.resposta, sentToAPI: false }, status: 200 }, falha.sem, dados);
         }
     }
@@ -539,9 +565,13 @@ function cosmosSimulado(): boolean {
     return true;
 }
 
+/** Entre as perguntas da confirmação: a busca leva até 8 s com o Cosmos lento, e o reenvio sai de 10 a 50 s depois. */
+const INTERVALO_DA_CONFIRMACAO_MS = 4_000;
+
 /**
  * `null` = o Cosmos criou o reenvio. Qualquer outra coisa = não criou, ou não dá para saber: a `resposta` de sempre e o
- * `sem`, o que a linha diz quando a solicitação é registrada sem execução.
+ * `sem`, o que a linha diz quando a solicitação é registrada sem execução. Com a `confirmacao`, o POST sem resposta
+ * pergunta ao Cosmos até `ate` se o reenvio apareceu.
  */
 async function executarNoCosmos(
     brand: SupportedBrand,
@@ -549,6 +579,7 @@ async function executarNoCosmos(
     token: string | undefined,
     prazo: number,
     idSolicitacao: string,
+    confirmacao: { ate: number; desde: number } | null = null,
 ): Promise<{ resposta: FalhaCosmos; sem: SemExecucao } | null> {
     const corpo = buildCosmosResendBody(data);
     const baseUrl = process.env.COSMOS_API_URL;
@@ -614,18 +645,25 @@ async function executarNoCosmos(
             sem: { desfecho: 'nao_realizado', status: `Reenvio não realizado (Cosmos recusou: ${motivo})`, proximoPasso: `${falha.message} Nenhum reenvio foi criado.` },
         };
     } catch (erro) {
-        // Sem resposta: a requisição pode ter chegado. Não retenta (duplicaria a remessa) e avisa no texto.
+        // Sem resposta: a requisição pode ter chegado. Não retenta (duplicaria a remessa): pergunta se o reenvio apareceu
+        // (2026-12-07: o Cosmos lento criava o reenvio depois, e a linha ficava "a conferir") e, sem ele, avisa no texto.
         console.error(`${LOG} ${idSolicitacao}: Cosmos sem resposta:`, erro);
+        if (confirmacao) {
+            const visto = await reenvioNoCosmosDesde(brand, data.numeroPedido, token, confirmacao.desde, confirmacao.ate, {
+                intervaloMs: INTERVALO_DA_CONFIRMACAO_MS,
+            });
+            if (visto.tipo === 'existe') {
+                console.log(`${LOG} ${idSolicitacao}: o Cosmos criou o reenvio ${visto.externalId} depois do POST sem resposta`);
+                return null;
+            }
+            console.warn(`${LOG} ${idSolicitacao}: a confirmação não achou o reenvio (${visto.tipo === 'indefinido' ? visto.motivo : 'nenhum'})`);
+        }
         return {
             resposta: {
                 code: 'API_ERROR',
                 message: 'O Cosmos não respondeu — o reenvio PODE ter sido criado. Confira no Cosmos antes de repetir.',
             },
-            sem: {
-                desfecho: 'a_conferir',
-                status: 'Reenvio a conferir no Cosmos (sem resposta depois do envio)',
-                proximoPasso: 'o reenvio PODE ter sido criado. Confira no Cosmos; enviar de novo pela Central confere antes de criar outro.',
-            },
+            sem: A_CONFERIR_NO_COSMOS,
         };
     } finally {
         clearTimeout(timer);

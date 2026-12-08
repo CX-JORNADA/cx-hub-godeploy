@@ -22,6 +22,7 @@ vi.mock('@shared/lib/sheets/gravarLinha', async (importOriginal) => ({
 vi.mock('@modules/reenvios/actions/reenvioRecenteNoCosmos', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@modules/reenvios/actions/reenvioRecenteNoCosmos')>()),
     reenvioRecenteNoCosmos: vi.fn(),
+    reenvioNoCosmosDesde: vi.fn(),
 }));
 
 import { problemaNoCaso, type CasoCxhub } from '@shared/lib/airflow';
@@ -39,7 +40,7 @@ import { gravarNasPlanilhas } from '@shared/lib/sheets/gravarLinha';
 import { processResend, type ProcessResendInput } from '@modules/reenvios/actions/processResend';
 import { buildCosmosResendBody } from '@modules/reenvios/actions/cosmosResend';
 import { buildResendRow } from '@modules/reenvios/actions/buildResendRow';
-import { reenvioRecenteNoCosmos } from '@modules/reenvios/actions/reenvioRecenteNoCosmos';
+import { reenvioNoCosmosDesde, reenvioRecenteNoCosmos } from '@modules/reenvios/actions/reenvioRecenteNoCosmos';
 import type { ResendSubmissionData, SheetsAppendResponse } from '@modules/reenvios/types';
 import { RESEND_DATA } from '../helpers/resend-fixtures';
 import { CONFIG_OBRIGATORIA, stubRegistroEnv } from '../helpers/registro-env';
@@ -51,6 +52,7 @@ const planilhas = vi.mocked(gravarNasPlanilhas);
 const recente = vi.mocked(reenvioRecenteNoCosmos);
 const atualizar = vi.mocked(enfileirarAtualizacao);
 const tentativa = vi.mocked(tentativaSemExecucao);
+const confirmar = vi.mocked(reenvioNoCosmosDesde);
 
 // 27/10/2026 15:00 em SP
 const AGORA = new Date(Date.UTC(2026, 9, 27, 18, 0, 0));
@@ -94,6 +96,7 @@ describe('processResend (registro na fila do Metabase e na planilha)', () => {
         recente.mockReset().mockResolvedValue({ tipo: 'nenhum' });
         atualizar.mockReset().mockResolvedValue({ status: 'enfileirado' });
         tentativa.mockReset().mockResolvedValue(null);
+        confirmar.mockReset().mockResolvedValue({ tipo: 'nenhum' });
         cosmos = espionarCosmos();
         stubRegistroEnv();
         vi.stubEnv('COSMOS_API_URL', COSMOS_URL);
@@ -331,6 +334,53 @@ describe('processResend (registro na fila do Metabase e na planilha)', () => {
             });
             expect(cosmos).toHaveBeenCalledTimes(1);
             expect(enfileirar).not.toHaveBeenCalled();
+            // Sem a janela da tela (o bot), nem confirma.
+            expect(confirmar).not.toHaveBeenCalled();
+        });
+
+        describe('a confirmação da tela depois do POST sem resposta (2026-12-07)', () => {
+            const TELA = { ...base, timeoutMs: 40_000, confirmarNoCosmosMs: 20_000 };
+
+            it('o reenvio apareceu no Cosmos ⇒ é sucesso: registra com automação, sem repetir o POST', async () => {
+                cosmos.mockRejectedValue(new TypeError('fetch failed'));
+                confirmar.mockResolvedValue({ tipo: 'existe', externalId: 'SH220183KS-R-1', criadoEm: '2026-10-27T15:00:30-03:00', fonte: 'cosmos' });
+                const antes = Date.now();
+
+                const { body } = await processResend({ ...TELA, idSolicitacao: 'req-1' });
+
+                expect(body).toEqual({ code: 'SUCCESS', message: SUCESSO, sentToAPI: true, idSolicitacao: 'req-1' });
+                expect(casoEnfileirado().automacao).toBe(true);
+                expect(cosmos).toHaveBeenCalledTimes(1);
+                const [marca, pedido, token, desde, ate, opcoes] = confirmar.mock.calls[0];
+                expect([marca, pedido, token]).toEqual(['kokeshi', RESEND_DATA.numeroPedido, 'cosmos-token']);
+                // A mesma janela da consulta de antes do POST, e até 20 s além do prazo da tela.
+                expect(desde).toBe(AGORA.getTime() - 24 * 3600_000);
+                expect(ate).toBeGreaterThanOrEqual(antes + 60_000);
+                expect(ate).toBeLessThanOrEqual(Date.now() + 60_000);
+                expect(opcoes).toEqual({ intervaloMs: 4_000 });
+            });
+
+            it('não apareceu ⇒ a mesma resposta de antes (o reenvio PODE ter sido criado)', async () => {
+                cosmos.mockRejectedValue(new TypeError('fetch failed'));
+
+                const { body } = await processResend(TELA);
+
+                expect(confirmar).toHaveBeenCalledTimes(1);
+                expect(body).toEqual({
+                    code: 'API_ERROR',
+                    message: 'O Cosmos não respondeu — o reenvio PODE ter sido criado. Confira no Cosmos antes de repetir.',
+                    sentToAPI: false,
+                });
+                expect(enfileirar).not.toHaveBeenCalled();
+            });
+
+            it('a recusa do Cosmos não se confirma: ele respondeu', async () => {
+                cosmosResponde(422, { error: 'Transportadora inválida' });
+
+                await processResend(TELA);
+
+                expect(confirmar).not.toHaveBeenCalled();
+            });
         });
 
         it('o prazo acaba durante o POST ⇒ aborta e avisa que o reenvio PODE ter sido criado', async () => {

@@ -460,6 +460,27 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
     status em "Status Reembolso" (as planilhas delas não têm observações, então a nota nunca foi à linha).
   - **Testes:** `reembolsos/processSemCosmos` (a trava nas marcas sem Cosmos; os casos do reembolso sem execução
     passaram da Ápice para a Yenzah).
+- **As linhas mortas nas planilhas das marcas do Cosmos (2026-12-07, pedido do usuário depois do relato da Maria):**
+  entre 27/11 e 07/12, 22 pedidos de reenvio e 4 de reembolso ficaram com linhas "não realizado" ou "a conferir" e mais
+  uma linha nova, porque a agente abria um formulário novo em vez do "Enviar de novo" da Central (que manda o
+  `idSolicitacao`). Os 12 s do `TIMEOUT` também barravam reenvios (28 "não realizado", 21 deles com "o Cosmos não
+  respondeu em 5000 ms"), e 9 "a conferir" seguiam abertos sem ninguém voltar a eles.
+  - **O que mudou em `shared/lib/fila/semExecucao.ts` e `estado.ts`:** sem o id, ou com um que não vale,
+    `tentativaSemExecucao` procura o caso mais recente do pedido na fila nas últimas 24 h (`casoRecenteDoPedidoNaFila`) e
+    o reaproveita se for sem execução.
+  - **O que mudou em `app/api/sheets/append/route.ts`, `postResendWebhook.ts` e `processResend.ts`:** a tela passa
+    `timeoutMs` = 40 s e `confirmarNoCosmosMs` = 20 s; o `POST /resend` sem resposta pergunta ao Cosmos até o fim da
+    confirmação se o reenvio apareceu e, achando, é sucesso. O texto do "a conferir" virou `A_CONFERIR_NO_COSMOS`, e o
+    `ENVIE_DE_NOVO` foi exportado, para o cron.
+  - **O que mudou em `modules/reenvios/actions/reenvioRecenteNoCosmos.ts`:** o teto de cada consulta passou de 5 s a 8 s
+    (a busca levou até 8,5 s em 19/11), e há `reenvioNoCosmosDesde`, só o Cosmos, com o `desde`, o `ate` (o reenvio
+    criado depois é do caso seguinte do mesmo pedido) e as perguntas repetidas.
+  - **O que mudou em `modules/reenvios/actions/buildResendRow.ts`:** `colunasDaAutomacao`, as colunas do status, da NFD,
+    da automação e dos comentários de cada marca, tiradas do próprio layout.
+  - **Fora do `cxhub/`:** `api/conferenciaDoCosmos.ts`, no `waitUntil` do cron do lote (`worker.ts`), resolve o "a
+    conferir" (veja `docs/api.md`).
+  - **Testes:** `shared/semExecucao`, `reenvios/reenvioRecenteNoCosmos` (o prazo do teste passou a 20 s, para caberem as
+    duas consultas de 8 s), `reenvios/processResend`, `integration/api-sheets-append` e `testes/conferenciaDoCosmos`.
 
 ## Testes
 

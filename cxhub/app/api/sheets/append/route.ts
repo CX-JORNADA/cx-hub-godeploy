@@ -5,10 +5,20 @@ import { registrarFalhaDaTela } from '../../../../shared/lib/fila/semExecucao';
 import { pedeTravaChargeback } from '../../../../../api/checagemCruzada';
 
 /**
- * O dedup, o Cosmos, a fila do Metabase (até 16 s, ADR-012) e a linha na planilha (até 15 s, ADR-010), com folga.
+ * O dedup, o Cosmos, a fila do Metabase (até 16 s, ADR-012) e a linha na planilha (até 25 s, `JANELA_PLANILHA_MS`).
  * Literal porque o Next só lê configuração de rota estática.
  */
 export const maxDuration = 120;
+
+/**
+ * Quanto a tela espera o Cosmos (decisão deste app em 2026-12-07). Com o `TIMEOUT` de 12 s, a consulta de antes do
+ * `POST /resend` e o próprio POST dividiam 12 s: entre 27/11 e 07/12, 28 reenvios da tela não saíram e 8 ficaram "a
+ * conferir". Agora são 40 s para o dedup, a consulta e o POST e, se o POST ficar sem resposta, mais 20 s perguntando ao
+ * Cosmos se o reenvio apareceu. O pior caso da rota: 40 + 20 + 16 da fila + 25 da planilha = 101 s, abaixo dos 120 s e
+ * dos 125 s da Central de Tickets. O bot continua com o teto dele.
+ */
+const PRAZO_DO_COSMOS_NA_TELA_MS = 40_000;
+const CONFIRMACAO_NO_COSMOS_NA_TELA_MS = 20_000;
 
 interface AppendRequestBody {
     brand: MarcaCxHub;
@@ -72,6 +82,8 @@ export async function POST(request: NextRequest): Promise<NextResponse<SheetsApp
         const registrarFalha = registrarFalhaDaTela();
         const { body: result, status } = await postResendWebhook({
             brand, data, token, testMode,
+            timeoutMs: PRAZO_DO_COSMOS_NA_TELA_MS,
+            confirmarNoCosmosMs: CONFIRMACAO_NO_COSMOS_NA_TELA_MS,
             registrarFalha,
             tentativaAnterior: registrarFalha ? idSolicitacao : undefined,
             travaChargeback: pedeTravaChargeback(body),

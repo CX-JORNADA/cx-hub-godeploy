@@ -37,13 +37,15 @@ export interface PostResendWebhookInput {
      */
     testMode?: boolean;
     /**
-     * Janela desta chamada, em ms. **Ausente ⇒ a env `TIMEOUT`** — que é como o fluxo da TELA continua
-     * funcionando sem mudar nada (`app/api/sheets/append/route.ts` não passa este campo).
+     * Janela desta chamada, em ms. **Ausente ⇒ a env `TIMEOUT`.**
      *
      * Existe porque a env é **compartilhada** entre a tela e o bot, e o bot roda sob `maxDuration` e não pode
-     * depender de uma env global para não estourar. Fecha a OQ-12 sem mexer no relógio do agente.
+     * depender de uma env global para não estourar. Fecha a OQ-12. Desde 2026-12-07 a tela também passa a dela
+     * (`app/api/sheets/append/route.ts`), maior que a env: a Central espera 125 s.
      */
     timeoutMs?: number;
+    /** Só a tela: ver `ProcessResendInput`. */
+    confirmarNoCosmosMs?: number;
     /**
      * O id do caso e o instante-limite da entrega à fila do Metabase (ADR-012). O bot passa o `requestId` (que casa
      * com o card do Chat e o log) e um prazo que cabe no `maxDuration` dele; a tela não passa nada (id gerado,
@@ -81,6 +83,7 @@ export async function postResendWebhook(
 
     const resultado = await processResend({
         brand, data, token, testMode, timeoutMs,
+        confirmarNoCosmosMs: input.confirmarNoCosmosMs,
         idSolicitacao: input.idSolicitacao,
         prazoFila: input.prazoFila,
         registrarFalha: input.registrarFalha,

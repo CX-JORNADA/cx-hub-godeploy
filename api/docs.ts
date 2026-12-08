@@ -563,7 +563,8 @@ const GUIA_HTML = `
     <thead><tr><th>Rota</th><th>Agenda</th><th>O que faz</th></tr></thead>
     <tbody>
       <tr><td><code>POST /api/v1/interno/lote</code></td><td>A cada 10 min</td><td>Manda à DAG os casos e as atualizações da
-        fila (as do CX Hub e as edições do backoffice) e confere na raw as edições gravadas</td></tr>
+        fila (as do CX Hub e as edições do backoffice), confere na raw as edições gravadas e, em segundo plano, pergunta ao
+        Cosmos pelos reenvios da tela que ficaram "a conferir"</td></tr>
       <tr><td><code>POST /api/interno/rota-dados</code></td><td>A cada 5 min</td><td>Renova a cache das listas da rota dados
         e, em segundo plano, a cópia do catálogo das marcas sem Cosmos que tenha mais de 1 h</td></tr>
     </tbody>

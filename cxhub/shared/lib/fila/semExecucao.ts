@@ -1,13 +1,13 @@
 import type { AtualizacaoCxhub, CasoCxhub, TipoCasoCxhub } from '../airflow/types';
 import type { MarcaCxHub } from '../constants';
 import { lerNumeroDaLoja, mesmoPedido } from '../pedido/numeroDaLoja';
-import { casoNoRegistro, type EstadoDeps } from './estado';
+import { casoNoRegistro, casoRecenteDoPedidoNaFila, type EstadoDeps } from './estado';
 
 /**
  * A solicitação da tela que não deu certo também fica registrada (decisão deste app em 2026-11-27, depois da Black: o
  * Cosmos lento barrou reenvios sem deixar rastro). O caso vai à fila com `automacao=false` e uma atualização que diz o
- * desfecho, e a linha vai à planilha com o status e a causa. A nova tentativa manda o `idSolicitacao` da que falhou e
- * reescreve o mesmo caso e a mesma linha (uma linha por pedido).
+ * desfecho, e a linha vai à planilha com o status e a causa. A nova tentativa (pelo `idSolicitacao` que a tela manda
+ * ou, sem ele, pelo pedido) reescreve o mesmo caso e a mesma linha (uma linha por pedido).
  *
  * ⚠️ Server-only: fala com a fila.
  */
@@ -65,12 +65,22 @@ export interface TentativaAnterior {
 
 const ID_VALIDO = /^[A-Za-z0-9-]{1,64}$/;
 
+const ehSemExecucao = (status: string, responsavel: string | null | undefined): boolean =>
+    ['cancelado', 'pendente'].includes(status)
+    && (responsavel ?? '').trim().toLowerCase() === RESPONSAVEL_SEM_EXECUCAO.toLowerCase();
+
 /**
- * A tentativa anterior que pode ser refeita: o caso desse id, do mesmo tipo, marca e pedido, que o CX Hub registrou sem
- * execução. Qualquer outra coisa (id que não existe, de outro pedido, ou de um caso que já deu certo) é `null`, e a
- * solicitação segue como nova, com o dedup de sempre: o id vem da tela, e nunca pula o dedup de outro caso. Como no
- * dedup, erro da fila sobe e, com o Data Mart fora, vale só a fila: o caso sem execução e a atualização que o marca
- * estão nela por pelo menos 7 dias.
+ * A tentativa anterior que pode ser refeita: um caso do mesmo tipo, marca e pedido que o CX Hub registrou sem execução.
+ *
+ * 1. Pelo id que a tela mandou (o "Enviar de novo" da Central). O id vem da tela e nunca pula o dedup de outro caso:
+ *    de outro pedido, que não existe ou que já deu certo, não vale.
+ * 2. Sem o id, ou com um que não vale, pelo pedido (decisão deste app em 2026-12-07): o caso mais recente dele na fila,
+ *    das últimas 24 h, se for sem execução. Sem isso, a agente que abria um formulário novo em vez do "Enviar de novo"
+ *    deixava na planilha uma linha morta por tentativa. As 24 h são a janela do dedup e da conferência no Cosmos: um
+ *    caso mais velho não barra o pedido, e o reenvio dele o Cosmos já não mostraria antes de criar outro.
+ *
+ * Nada achado é `null`, e a solicitação segue como nova, com o dedup de sempre. Como no dedup, erro da fila sobe e,
+ * com o Data Mart fora, vale só a fila: o caso sem execução e a atualização que o marca estão nela por pelo menos 7 dias.
  */
 export async function tentativaSemExecucao(
     idSolicitacao: string | undefined,
@@ -79,20 +89,24 @@ export async function tentativaSemExecucao(
     pedido: string,
     deps?: EstadoDeps,
 ): Promise<TentativaAnterior | null> {
-    if (!idSolicitacao || !ID_VALIDO.test(idSolicitacao)) return null;
-    const caso = await casoNoRegistro(idSolicitacao, deps, { rawOpcional: true });
-    const valido = caso !== null
-        && caso.tipo.toUpperCase() === tipo
-        && caso.marca.toLowerCase() === marca
-        && mesmoPedido(caso.numeroPedido, lerNumeroDaLoja(pedido, marca))
-        && ['cancelado', 'pendente'].includes(caso.status)
-        && (caso.responsavelExecucao ?? '').trim().toLowerCase() === RESPONSAVEL_SEM_EXECUCAO.toLowerCase()
-        && !Number.isNaN(caso.criadoEm.getTime());
-    if (!valido) {
-        console.warn(`${LOG} ${idSolicitacao} não é uma tentativa sem execução de ${tipo} ${marca} ${pedido}: segue como solicitação nova`);
+    if (idSolicitacao && ID_VALIDO.test(idSolicitacao)) {
+        const caso = await casoNoRegistro(idSolicitacao, deps, { rawOpcional: true });
+        const valido = caso !== null
+            && caso.tipo.toUpperCase() === tipo
+            && caso.marca.toLowerCase() === marca
+            && mesmoPedido(caso.numeroPedido, lerNumeroDaLoja(pedido, marca))
+            && ehSemExecucao(caso.status, caso.responsavelExecucao)
+            && !Number.isNaN(caso.criadoEm.getTime());
+        if (valido) return { idSolicitacao: caso.idSolicitacao, criadoEm: caso.criadoEm };
+        console.warn(`${LOG} ${idSolicitacao} não é uma tentativa sem execução de ${tipo} ${marca} ${pedido}: procura pelo pedido`);
+    }
+    const recente = await casoRecenteDoPedidoNaFila(tipo, marca, pedido, deps);
+    if (!recente?.execucao || !ehSemExecucao(recente.execucao.status, recente.execucao.responsavelExecucao)
+        || Number.isNaN(recente.criadoEm.getTime())) {
         return null;
     }
-    return { idSolicitacao: caso.idSolicitacao, criadoEm: caso.criadoEm };
+    console.info(`${LOG} ${tipo} ${marca} ${pedido}: refaz a tentativa ${recente.idSolicitacao}, achada pelo pedido`);
+    return { idSolicitacao: recente.idSolicitacao, criadoEm: recente.criadoEm };
 }
 
 /**

@@ -3,7 +3,8 @@
 //     docs/fila-cxhub.md no repositório do CX Hub), com o cron do GoDeploy.
 //   - /api/backoffice/*: o backoffice de reenvio e reembolso (backoffice/, portado do app backoffice-hub): a lista da
 //     gold + raw (+ os casos ainda na fila) por cursor e as edições com as regras de lá. A edição é uma atualização da
-//     fila acima e sobe no lote dela; a rodada do cron da fila confere as edições gravadas (posRodada).
+//     fila acima e sobe no lote dela; a rodada do cron da fila confere as edições gravadas (posRodada). Depois da
+//     resposta do cron, o "a conferir" dos reenvios da tela é resolvido no Cosmos (api/conferenciaDoCosmos.ts).
 //   - /api/interno/rota-dados: a rodada do cron que renova a cache da rota dados no env.DB (api/cacheDaRotaDados.ts) e,
 //     em segundo plano, a cópia do catálogo das marcas sem Cosmos (api/cacheDoCatalogo.ts).
 //   - o resto: as 25 rotas do CX Hub (cxhub/; 24 portadas e a /api/reenvio/existente; api/ é a cola com o Worker). Elas entregam
@@ -17,6 +18,7 @@
 import { atualizarAmbiente } from "./api/ambiente";
 import { CAMINHO_DA_CACHE, leitorComCache, rotaDaCacheDaRotaDados } from "./api/cacheDaRotaDados";
 import { guardaNoBanco, rodadaDosCatalogos } from "./api/cacheDoCatalogo";
+import { dependenciasDaConferencia, rodadaDaConferenciaDoCosmos } from "./api/conferenciaDoCosmos";
 import { ehCaminhoDosDocs, servirDocs } from "./api/docs";
 import { transporteDaFilaNoWorker } from "./api/filaNoWorker";
 import { type ContextoDoWorker, tratarNaApi } from "./api/roteador";
@@ -124,8 +126,13 @@ async function atender(request: Request, env: Env, deps: Dependencias, ctx: Cont
   }
   if (bruto.startsWith("/api/v1/")) {
     const resposta = await tratar(request, deps);
-    // A rodada do lote pelo resumo dela: "OK", ou as etapas que falharam. A rodada que não rodou não conta.
-    if (caminho === CAMINHO_DA_RODADA && request.method === "POST") await anotarPelaResposta("fila_rodada", resposta, desfechoDaRodada);
+    if (caminho === CAMINHO_DA_RODADA && request.method === "POST") {
+      // A rodada do lote pelo resumo dela: "OK", ou as etapas que falharam. A rodada que não rodou não conta.
+      await anotarPelaResposta("fila_rodada", resposta, desfechoDaRodada);
+      // A rodada rodou (200, ou 500 com uma etapa que falhou): o "a conferir" no Cosmos, depois da resposta, para o cron
+      // não esperar o Cosmos. O 401, o 429 e o 503 não conferem nada.
+      if (resposta.status === 200 || resposta.status === 500) ctx?.waitUntil(rodadaDaConferenciaDoCosmos(dependenciasDaConferencia(deps.db)));
+    }
     return resposta;
   }
   if (ehCaminhoDoBackoffice(caminho)) {

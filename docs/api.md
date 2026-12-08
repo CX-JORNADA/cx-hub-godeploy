@@ -236,7 +236,7 @@ quer dizer "registrado, não repita", e o chamador depende disso.
   tinha registro. Agora, com automação, o `/api/sheets/append` e o bot perguntam antes ao Cosmos
   (`reenvioRecenteNoCosmos`, junto do dedup e no mesmo prazo do `POST /resend`):
   - `GET /organizations/{org}/orders?external_id=<dígitos, ou o GC inteiro>&per_page=100`, com o token de quem pede,
-    até 5 s por tentativa, e uma segunda tentativa quando o Cosmos não responde, cai ou dá 5xx/429 (o `origin=resend`
+    até 8 s por tentativa (5 s até 2026-12-07), e uma segunda tentativa quando o Cosmos não responde, cai ou dá 5xx/429 (o `origin=resend`
     saiu em 2026-11-27: veja "Pedidos da Gocreators", abaixo);
   - conta o reenvio do pedido (o mesmo filtro `SH<n><sigla>-R-<k>` / `#SHOPIFY<n>-R-<k>` / `GC<n><sigla>-R-<k>` da
     gestão de reenvios, de qualquer origem)
@@ -254,6 +254,17 @@ quer dizer "registrado, não repita", e o chamador depende disso.
   O `POST /resend` continua sem retentativa. A consulta gasta do mesmo prazo, então, com o Cosmos lento, sobra menos
   tempo para o `POST`; a repetição, que antes duplicava, agora acha o reenvio. Código:
   `cxhub/modules/reenvios/actions/reenvioRecenteNoCosmos.ts`.
+- **A tela espera mais o Cosmos (2026-12-07, decisão deste app).** Com o `TIMEOUT` de 12 s, a consulta acima e o
+  `POST /resend` dividiam 12 s. Entre 27/11 e 07/12, 28 reenvios da tela não saíram (21 com "o Cosmos não respondeu em
+  5000 ms", na consulta) e 8 ficaram "a conferir". Agora:
+  - o `/api/sheets/append` passa `timeoutMs` = 40 s (o dedup, a consulta e o `POST`), e a consulta tem até 8 s por
+    tentativa. O bot continua com o teto dele;
+  - o `POST` sem resposta na tela pergunta ao Cosmos por até mais 20 s, a cada 4 s, se o reenvio do pedido apareceu
+    (`reenvioNoCosmosDesde`, só o Cosmos: o Data Mart não vê o reenvio de minutos atrás e não sabe do cancelado). Achou,
+    é `SUCCESS`, registrado como automação; não achou, o "a conferir" de antes;
+  - o pior caso da rota: 40 + 20 + 16 da fila + 25 da planilha = 101 s, abaixo dos 120 s e dos 125 s da Central.
+
+  Código: `cxhub/app/api/sheets/append/route.ts` e `executarNoCosmos` em `processResend.ts`.
 - **Pedidos da Gocreators (2026-11-27, decisão deste app).** Os pedidos da Gocreators estão na Shopify de cada marca
   com o nome `GC{n}{sigla}` (`GC104306BB`, `GC109828LC`), em Aua, Barbour's, Kokeshi, Lescent, Rituária e Yenzah, desde
   13/10/2026. Até a v24 o CX Hub reduzia o pedido aos dígitos em toda parte, e o GC achava o pedido errado: os dígitos
@@ -302,15 +313,32 @@ quer dizer "registrado, não repita", e o chamador depende disso.
     e `statusRegistrado` (o texto da coluna de status);
   - **a nova tentativa:** a tela manda o `idSolicitacao` no corpo, e o CX Hub atualiza o mesmo caso (Pendente; "Automação"
     de responsável quando o Cosmos fez o reenvio) e reescreve a mesma linha. O id só vale para um caso sem execução do
-    mesmo tipo, marca e pedido; outro é ignorado, e vale o dedup;
+    mesmo tipo, marca e pedido. Sem o id, ou com um que não vale, vale o caso mais recente do pedido na fila nas últimas
+    24 h, se ele for sem execução (2026-12-07): a agente que abria um formulário novo, em vez do "Enviar de novo", deixava
+    uma linha morta por tentativa (22 pedidos de reenvio e 4 de reembolso entre 27/11 e 07/12). As 24 h são a janela do
+    dedup e da consulta ao Cosmos. Nada achado, vale o dedup;
+  - **o "a conferir" se resolve sozinho (2026-12-07):** depois de cada rodada do lote (200 ou 500), em segundo plano
+    (`ctx.waitUntil`, teto de 25 s), o cron pega até 10 reenvios cuja execução atual na fila é Pendente com o "CX Hub"
+    (os dos últimos 7 dias, os mais antigos primeiro) e pergunta ao Cosmos, com o token de serviço, se o pedido tem um
+    reenvio não cancelado criado desde o caso e antes do caso seguinte do mesmo pedido, se houver (o reenvio do caso
+    refeito em outra linha é dele: sem esse limite, a linha velha do SH1751637KS viraria um segundo "Realizado"):
+    - achou: a linha vira "Realizado", com "Automação" e o código da NFD "Pendente", e a nota vira
+      `[CXHub] Reenvio confirmado no Cosmos: <SH…-R-n>, …`; o caso vai Pendente com "Automação";
+    - não achou, 1 h depois do envio: a linha vira "Reenvio não realizado (o Cosmos não criou o reenvio)", com a nota de
+      enviar de novo, e o caso vai Cancelado com "CX Hub" (a nova tentativa o reaproveita);
+    - o Cosmos sem resposta, ou sem o reenvio antes de 1 h: a próxima rodada pergunta de novo.
+
+    A planilha vai antes da fila (se ela falhar, o caso continua "a conferir"), e só muda o que o CX Hub escreveu: a
+    célula de status que ainda diz "a conferir" e a nota `[CXHub]`. O resultado vai ao log
+    (`[A conferir no Cosmos] {...}`). Código: `api/conferenciaDoCosmos.ts`;
   - **a fila que recusa:** a linha vai assim mesmo, e a resposta é a da fila incerta (não repita);
   - **o cancelamento:** o do mesmo pedido em 24 h é barrado com `DUPLICATE_CANCELLATION`;
   - **antes de ligar:** a Central precisa mandar o `idSolicitacao` na nova tentativa e mostrar o `statusRegistrado`; o
     texto do status do reembolso precisa ser alinhado com o financeiro (a planilha é de onde ele paga), e os indicadores
     (Monitor da Black, backoffice) precisam ignorar o Cancelado do "CX Hub".
 
-  Código: `cxhub/shared/lib/fila/semExecucao.ts`, `processResend.ts`, `processRefund.ts`, `processCancellation.ts` e
-  `cxhub/shared/lib/sheets/gravarLinha.ts`.
+  Código: `cxhub/shared/lib/fila/semExecucao.ts`, `processResend.ts`, `processRefund.ts`, `processCancellation.ts`,
+  `cxhub/shared/lib/sheets/gravarLinha.ts` e `api/conferenciaDoCosmos.ts`.
 - **Reenvio e reembolso do mesmo pedido não andam juntos, para quem pede (2026-11-30, `crossDedup`).**
   - **O problema:** o dedup de 24 h só via o mesmo tipo. O extravios-gobeaute (o lote de extravio, roubo, avaria e
     devolvido) confere a base de tratativas do Supabase, que só carrega às 07:00 e às 14:00. Com isso, um reembolso
@@ -513,7 +541,7 @@ Como cada desfecho é medido (código em `api/saude/`):
 
 | Rota | Agenda | Situação |
 |---|---|---|
-| `POST /api/v1/interno/lote` (a fila e as edições do backoffice) | `*/10 * * * *` | Existe em `*/20`; passa a `*/10` com a versão da fila única |
+| `POST /api/v1/interno/lote` (a fila e as edições do backoffice e, em segundo plano, o "a conferir" no Cosmos) | `*/10 * * * *` | Existe em `*/20`; passa a `*/10` com a versão da fila única |
 | `POST /api/interno/rota-dados` (a cache da rota dados e, em segundo plano, a cópia do catálogo) | `*/5 * * * *` | Existe (v9) |
 
 Sem assinatura conferida, cada rota aceita no máximo uma chamada a cada 30 s. A trava é uma por rota, então os crons

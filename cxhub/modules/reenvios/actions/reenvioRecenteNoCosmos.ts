@@ -43,12 +43,16 @@ export interface DepsDoReenvioRecente {
     fetch?: typeof fetch;
     consultar?: (sql: string, opcoes?: { timeoutMs?: number }) => Promise<unknown[][]>;
     agora?: () => number;
+    esperar?: (ms: number) => Promise<void>;
 }
 
 /** A mesma janela do dedup da fila e da raw (`solicitacaoRecenteNoRegistro`). */
 export const JANELA_DO_REENVIO_RECENTE_MS = 24 * 60 * 60_000;
-/** Teto de cada consulta ao Cosmos. A busca por `external_id` levou de 45 ms a 8,5 s em 19/11, com o Cosmos lento. */
-export const TETO_DA_CONSULTA_AO_COSMOS_MS = 5_000;
+/**
+ * Teto de cada consulta ao Cosmos. A busca por `external_id` levou de 45 ms a 8,5 s em 19/11, com o Cosmos lento. Eram
+ * 5 s até 2026-12-07: entre 27/11 e 07/12, 21 reenvios da tela não saíram com "o Cosmos não respondeu em 5000 ms".
+ */
+export const TETO_DA_CONSULTA_AO_COSMOS_MS = 8_000;
 const TENTATIVAS_NO_COSMOS = 2;
 /** Abaixo disto a consulta nem sai, como na conferência (`pedidoServer.ts`). */
 const MIN_PRAZO_MS = 500;
@@ -106,20 +110,14 @@ async function procurar(
     agora: Date,
     deps: DepsDoReenvioRecente,
 ): Promise<ReenvioRecente> {
-    // O SH é dito pelos dígitos, como até a v24; o GC, pelo nome inteiro (decisão deste app em 2026-11-27).
-    const numero = lerNumeroDaLoja(numeroPedido, brand);
-    const id = numero ? textoDoPedido(numero) : '';
-    const baseUrl = process.env.COSMOS_API_URL;
+    const busca = buscaDoPedido(brand, numeroPedido, token);
     // Sem pedido não há o que procurar, e sem token ou URL o `executarNoCosmos` recusa sozinho ("dados incompletos"),
     // sem chamar o Cosmos: nos dois casos, fica tudo como antes desta consulta.
-    if (!numero || !token || !baseUrl) return { tipo: 'nenhum' };
+    if (!busca || !token) return { tipo: 'nenhum' };
+    const { id, url } = busca;
 
     const relogio = deps.agora ?? Date.now;
     const desde = agora.getTime() - JANELA_DO_REENVIO_RECENTE_MS;
-    // Sem o `origin=resend` desde 2026-11-27: o reenvio GC criado pela Shopify tem `origin = shopify`, e quem separa os
-    // reenvios do pedido é o nome (`matchResendsOfOrder`).
-    const url = `${baseUrl}/organizations/${BRAND_TO_ORG_ID[brand]}/orders`
-        + `?external_id=${encodeURIComponent(buscaNoCosmos(numero))}&per_page=100`;
 
     let motivo = 'o prazo acabou antes da consulta ao Cosmos';
     for (let tentativa = 1; tentativa <= TENTATIVAS_NO_COSMOS; tentativa++) {
@@ -142,6 +140,65 @@ async function procurar(
     }
     console.warn(`${LOG} pedido ${id} (${brand}): sem conferir — ${motivo}; Data Mart: ${noDataMart.motivo}`);
     return { tipo: 'indefinido', motivo };
+}
+
+/** O pedido como o Cosmos o lista e a URL da busca dos pedidos dele, ou `null` (sem pedido, token ou URL do Cosmos). */
+function buscaDoPedido(brand: SupportedBrand, numeroPedido: string | null | undefined, token: string | undefined): { id: string; url: string } | null {
+    // O SH é dito pelos dígitos, como até a v24; o GC, pelo nome inteiro (decisão deste app em 2026-11-27).
+    const numero = lerNumeroDaLoja(numeroPedido, brand);
+    const baseUrl = process.env.COSMOS_API_URL;
+    if (!numero || !token || !baseUrl) return null;
+    // Sem o `origin=resend` desde 2026-11-27: o reenvio GC criado pela Shopify tem `origin = shopify`, e quem separa os
+    // reenvios do pedido é o nome (`matchResendsOfOrder`).
+    const url = `${baseUrl}/organizations/${BRAND_TO_ORG_ID[brand]}/orders`
+        + `?external_id=${encodeURIComponent(buscaNoCosmos(numero))}&per_page=100`;
+    return { id: textoDoPedido(numero), url };
+}
+
+/**
+ * Só o Cosmos, sem o Data Mart: o reenvio não cancelado do pedido criado desde `desde` (e antes de `ate`, quando vem).
+ * Pergunta até o `prazo`, com `intervaloMs` entre as perguntas, e para no primeiro achado; sem `intervaloMs`, pergunta
+ * uma vez. É para depois do
+ * `POST /resend` sem resposta (a tela) e para o cron que confere o "a conferir": nos dois, o reenvio procurado é de
+ * minutos atrás, e o Data Mart só o vê cerca de 1 h depois (e não sabe do cancelado).
+ *
+ * `nenhum` só quando a última pergunta teve resposta; sem nenhuma, `indefinido`. **Nunca lança.**
+ */
+export async function reenvioNoCosmosDesde(
+    brand: SupportedBrand,
+    numeroPedido: string | null | undefined,
+    token: string | undefined,
+    desde: number,
+    prazo: number,
+    opcoes: { intervaloMs?: number; ate?: number; deps?: DepsDoReenvioRecente } = {},
+): Promise<ReenvioRecente> {
+    const deps = opcoes.deps ?? {};
+    const busca = buscaDoPedido(brand, numeroPedido, token);
+    if (!busca || !token) return { tipo: 'indefinido', motivo: 'sem o pedido, o token ou a URL do Cosmos' };
+    const relogio = deps.agora ?? Date.now;
+    const esperar = deps.esperar ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+    let ultimo: ReenvioRecente = { tipo: 'indefinido', motivo: 'o prazo acabou antes da consulta ao Cosmos' };
+    try {
+        for (;;) {
+            const restante = prazo - relogio();
+            if (restante < MIN_PRAZO_MS) break;
+            const resposta = await consultarCosmos(busca.url, token, Math.min(TETO_DA_CONSULTA_AO_COSMOS_MS, restante), deps.fetch ?? fetch);
+            if (resposta.ok) {
+                const achado = maisRecente(matchResendsOfOrder(resposta.pedidos, busca.id, brand), desde, opcoes.ate);
+                if (achado) return { tipo: 'existe', externalId: achado.external_id, criadoEm: achado.created_at, fonte: 'cosmos' };
+                ultimo = { tipo: 'nenhum' };
+            } else {
+                ultimo = { tipo: 'indefinido', motivo: resposta.motivo };
+                if (!resposta.repetir) break;
+            }
+            const pausa = Math.min(opcoes.intervaloMs ?? 0, prazo - relogio() - MIN_PRAZO_MS);
+            if (pausa <= 0) break;
+            await esperar(pausa);
+        }
+    } catch (erro) {
+        return { tipo: 'indefinido', motivo: `falha inesperada (${erro instanceof Error ? erro.message : String(erro)})`.slice(0, 200) };
+    }
+    return ultimo;
 }
 
 interface PedidoListado {
@@ -188,12 +245,12 @@ function ehPedidoListado(valor: unknown): valor is PedidoListado {
     return typeof o.external_id === 'string' && typeof o.origin === 'string' && typeof o.created_at === 'string';
 }
 
-/** O reenvio não cancelado mais recente criado desde `desde`, ou `null`. */
-function maisRecente(reenvios: PedidoListado[], desde: number): PedidoListado | null {
+/** O reenvio não cancelado mais recente criado desde `desde` e antes de `ate`, ou `null`. */
+function maisRecente(reenvios: PedidoListado[], desde: number, ate = Infinity): PedidoListado | null {
     const vivos = reenvios
         .filter((o) => o.status !== 'cancelled' && !o.canceled_at)
         .map((o) => ({ o, criado: Date.parse(o.created_at) }))
-        .filter(({ criado }) => Number.isFinite(criado) && criado >= desde)
+        .filter(({ criado }) => Number.isFinite(criado) && criado >= desde && criado < ate)
         .sort((a, b) => b.criado - a.criado);
     return vivos[0]?.o ?? null;
 }

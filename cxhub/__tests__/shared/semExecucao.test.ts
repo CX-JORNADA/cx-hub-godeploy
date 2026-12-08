@@ -26,15 +26,15 @@ function marca(campos: AtualizacaoNaFila['campos']): AtualizacaoNaFila {
     return { idAtualizacao: 'a-1', idSolicitacao: 'caso-1', atualizadoEm: '2026-11-27T13:00:01.000Z', campos, situacao: 'pendente' };
 }
 
-function deps(caso: CasoNaFila | null, atualizacoes: AtualizacaoNaFila[]): EstadoDeps {
+function deps(caso: CasoNaFila | null, atualizacoes: AtualizacaoNaFila[], doPedido: CasoNaFila[] = []): EstadoDeps {
     return {
         solicitacaoRecenteNaRaw: vi.fn(),
         reembolsoMaisRecenteNaRaw: vi.fn(),
         casoPorIdNaRaw: vi.fn().mockResolvedValue(null),
-        casosDoPedidoNaFila: vi.fn(),
+        casosDoPedidoNaFila: vi.fn().mockResolvedValue(doPedido),
         casoNaFila: vi.fn().mockResolvedValue(caso),
         atualizacoesNaFila: vi.fn().mockResolvedValue(atualizacoes),
-        agora: () => Date.parse(CRIADO_EM),
+        agora: () => Date.parse(CRIADO_EM) + 3600_000,
     };
 }
 
@@ -70,6 +70,40 @@ describe('tentativaSemExecucao', () => {
         ['caso cancelado por uma pessoa', 'caso-1', CASO, [marca({ status_execucao: 'Cancelado', responsavel_execucao: 'Ana' })], 'SH1753209KS'],
     ])('%s ⇒ null (segue como solicitação nova, com o dedup)', async (_, id, caso, atualizacoes, pedido) => {
         expect(await tentativaSemExecucao(id, 'REENVIO', 'kokeshi', pedido, deps(caso, atualizacoes))).toBeNull();
+    });
+
+    describe('sem o id que vale, pelo pedido (2026-12-07: a agente abria um formulário novo e a linha morta ficava)', () => {
+        const naoRealizado = [marca(execucaoDoSemExecucao('nao_realizado'))];
+
+        it.each([
+            ['sem id', undefined],
+            ['id fora do formato', 'caso 1; drop'],
+            ['id de um caso que não existe', 'outro-caso'],
+        ])('%s, e o caso mais recente do pedido é sem execução ⇒ ele', async (_, id) => {
+            const d = deps(null, naoRealizado, [CASO]);
+
+            const anterior = await tentativaSemExecucao(id, 'REENVIO', 'kokeshi', 'SH1753209KS', d);
+
+            expect(anterior).toEqual({ idSolicitacao: 'caso-1', criadoEm: new Date(CRIADO_EM) });
+            expect(d.casosDoPedidoNaFila).toHaveBeenCalledWith('REENVIO', 'kokeshi', 'SH1753209KS');
+        });
+
+        it('só o mais recente conta: um sem execução mais velho, com um caso que deu certo depois ⇒ null', async () => {
+            const depois: CasoNaFila = { ...CASO, idSolicitacao: 'caso-2', criadoEm: '2026-11-27T13:30:00.000Z' };
+            const d = deps(null, naoRealizado, [depois, CASO]);
+
+            expect(await tentativaSemExecucao(undefined, 'REENVIO', 'kokeshi', 'SH1753209KS', d)).toBeNull();
+            expect(d.atualizacoesNaFila).toHaveBeenCalledWith(['caso-2']);
+        });
+
+        it.each<[string, CasoNaFila, AtualizacaoNaFila[]]>([
+            ['com mais de 24 h', { ...CASO, criadoEm: '2026-11-26T12:59:00.000Z' }, naoRealizado],
+            ['recusado pela DAG', { ...CASO, situacao: 'recusado' }, naoRealizado],
+            ['que deu certo', CASO, []],
+            ['cancelado por uma pessoa', CASO, [marca({ status_execucao: 'Cancelado', responsavel_execucao: 'Ana' })]],
+        ])('o caso do pedido %s ⇒ null', async (_, caso, atualizacoes) => {
+            expect(await tentativaSemExecucao(undefined, 'REENVIO', 'kokeshi', 'SH1753209KS', deps(null, atualizacoes, [caso]))).toBeNull();
+        });
     });
 
     it('erro de leitura sobe (quem chama responde como no dedup)', async () => {

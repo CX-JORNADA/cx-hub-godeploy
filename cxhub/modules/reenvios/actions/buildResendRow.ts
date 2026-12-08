@@ -143,3 +143,23 @@ const BUILDERS: Record<MarcaComPlanilha, (c: Campos) => SheetCell[]> = {
 export function buildResendRow(brand: MarcaComPlanilha, data: ResendSubmissionData, carimbo: string): SheetCell[] {
     return BUILDERS[brand](campos(data, carimbo));
 }
+
+/**
+ * Em que colunas (0-based) a linha da marca tem o status, o código da NFD, a automação e os comentários (que saem duas
+ * vezes em algumas marcas). Tirado do próprio layout, com uma linha de marcadores: é o que o cron reescreve quando
+ * resolve o "a conferir" (`api/conferenciaDoCosmos.ts`). Sem a coluna no layout, `null` (ou lista vazia).
+ */
+export function colunasDaAutomacao(brand: MarcaComPlanilha): {
+    status: number | null;
+    codNfd: number | null;
+    automacao: number | null;
+    comentarios: number[];
+} {
+    const marcador = (campo: string) => `\u0000${campo}`;
+    const linha = buildResendRow(brand, {
+        status: marcador('status'), codNfd: marcador('codNfd'), automacao: marcador('automacao'), comentarios: marcador('comentarios'),
+    } as ResendSubmissionData, '');
+    const onde = (campo: string) => linha.flatMap((valor, i) => (valor === marcador(campo) ? [i] : []));
+    const uma = (campo: string) => onde(campo)[0] ?? null;
+    return { status: uma('status'), codNfd: uma('codNfd'), automacao: uma('automacao'), comentarios: onde('comentarios') };
+}

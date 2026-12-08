@@ -77,7 +77,9 @@ describe('POST /api/sheets/append', () => {
             data: SAMPLE_DATA,
             token: 'token-do-agente',
             testMode: undefined,
-            timeoutMs: 7000,
+            // A tela espera o Cosmos mais que a env (2026-12-07): 40 s e, depois do POST sem resposta, mais 20 s.
+            timeoutMs: 40_000,
+            confirmarNoCosmosMs: 20_000,
             // A tela não manda id nem prazo: o processResend gera o id e usa o prazo padrão da fila.
             idSolicitacao: undefined,
             prazoFila: undefined,
