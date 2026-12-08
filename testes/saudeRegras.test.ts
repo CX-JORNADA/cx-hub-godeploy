@@ -29,9 +29,9 @@ beforeEach(() => {
 });
 
 describe("catálogo", () => {
-  it("17 componentes, ids únicos, e os críticos são as funções (as dependências só informam)", () => {
-    expect(CATALOGO).toHaveLength(17);
-    expect(new Set(CATALOGO.map(c => c.id)).size).toBe(17);
+  it("18 componentes, ids únicos, e os críticos são as funções (as dependências só informam)", () => {
+    expect(CATALOGO).toHaveLength(18);
+    expect(new Set(CATALOGO.map(c => c.id)).size).toBe(18);
     expect(CATALOGO.filter(c => c.critico).map(c => c.id)).toEqual([
       "app", "fila_rodada", "fila_entrega", "reenvio", "reembolso", "cancelamento", "bot_reenvio", "consulta_pedido",
     ]);
@@ -269,7 +269,7 @@ describe("medidor do fetch", () => {
   const env = {
     AIRFLOW_BASE_URL: "http://airflow.exemplo:8080/", COSMOS_API_URL: "https://api.cosmos.exemplo", METABASE_URL: "https://metabase.exemplo",
     FORM_DATA_API_URL: "https://rota-dados.exemplo", SHOPIFY_GATEWAY_URL: "https://api.gateway.exemplo/v1/shopify",
-    INTELIPOST_GATEWAY_URL: "https://intelipost.gateway.exemplo/v1",
+    INTELIPOST_GATEWAY_URL: "https://intelipost.gateway.exemplo/v1", BLING_RESENDER_URL: "https://bling-resender.exemplo/",
   };
 
   it("cada host cadastrado vira a dependência dele; o resto não é medido", () => {
@@ -286,6 +286,9 @@ describe("medidor do fetch", () => {
     expect(dependenciaDaUrl("https://integrations-gateway-prod.rpa-ia.workers.dev/shopify/apice", env)).toBeNull();
     expect(dependenciaDaUrl("https://api.gateway.exemplo/v1/shopify/apice", { ...env, SHOPIFY_GATEWAY_URL: undefined })).toBeNull();
     expect(dependenciaDaUrl("https://rota-dados.exemplo/api/v1/form-data", env)?.componente).toBe("dep_rota_dados");
+    // O reenvio no Bling (08/12/2026): sem padrão, só o host cadastrado é medido.
+    expect(dependenciaDaUrl("https://bling-resender.exemplo/orders/search/denavita?numeroLoja=1", env)?.componente).toBe("dep_bling");
+    expect(dependenciaDaUrl("https://bling-resender.exemplo/orders/search/denavita", { ...env, BLING_RESENDER_URL: undefined })).toBeNull();
     expect(dependenciaDaUrl("https://hooks.slack.exemplo/services/x", env)).toBeNull();
     expect(dependenciaDaUrl("http://fila.cx-hub.interno/api/v1/casos", env)).toBeNull();
   });

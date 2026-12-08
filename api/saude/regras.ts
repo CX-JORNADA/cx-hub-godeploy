@@ -40,7 +40,7 @@ export interface RegraComponente {
 
 /**
  * Os componentes da resposta, na ordem dela. O `id` é estável: o monitor guarda o histórico por ele. Lista fechada
- * com o usuário em 17/11/2026.
+ * com o usuário em 17/11/2026. Em 08/12/2026 entraram o `cotacao_bot` e, com o ok do usuário, o `dep_bling`.
  */
 export const CATALOGO: RegraComponente[] = [
   { id: "app", nome: "Worker e banco do CX Hub", tipo: "app", critico: true },
@@ -74,6 +74,10 @@ export const CATALOGO: RegraComponente[] = [
   // a chave dela (SHOPIFY_GATEWAY_* e INTELIPOST_GATEWAY_*), e as duas contam aqui.
   { id: "dep_gateway", nome: "gateway de integrações (Shopify e Intelipost)", tipo: "dependencia", critico: false, lentaMs: 3000 },
   { id: "dep_rota_dados", nome: "Rota dados (rota-dados-cxhub)", tipo: "dependencia", critico: false, lentaMs: 3000 },
+  // O bling-resender, que cria o reenvio da Denavita e da Gobeaute no Bling (08/12/2026, REENVIO_NO_BLING). A emissão da
+  // NFD passa pelo Bling e pela Sefaz, com teto de 20 s por chamada: só acima de 10 s é lenta. Com o REENVIO_NO_BLING
+  // desligado ninguém o chama, e ele fica em "sem uso registrado".
+  { id: "dep_bling", nome: "Reenvio no Bling (bling-resender)", tipo: "dependencia", critico: false, lentaMs: 10_000 },
 ];
 
 export function regraDe(id: string): RegraComponente | null {

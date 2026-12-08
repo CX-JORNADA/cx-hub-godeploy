@@ -61,6 +61,18 @@ describe('POST /api/sheets/append', () => {
         vi.unstubAllEnvs();
     });
 
+    it('manda o e-mail de quem pediu (o x-usuario-email da Central, senão o do login), para o reenvio no Bling', async () => {
+        processResendMock.mockResolvedValue({ body: { code: 'SUCCESS', message: 'ok', sentToAPI: true }, status: 200 });
+        const comCabecalhos = (headers: Record<string, string>) =>
+            POST(createRequest('http://localhost/api/sheets/append', { method: 'POST', body: { brand: 'denavita', data: SAMPLE_DATA }, headers }));
+
+        await comCabecalhos({ 'x-usuario-email': ' Agente@Exemplo.com ', 'x-godeploy-user-email': 'dono@exemplo.com' });
+        await comCabecalhos({ 'x-godeploy-user-email': 'dono@exemplo.com' });
+        await comCabecalhos({ 'x-usuario-email': 'não é e-mail' });
+
+        expect(processResendMock.mock.calls.map(([input]) => input.emNomeDe)).toEqual(['agente@exemplo.com', 'dono@exemplo.com', undefined]);
+    });
+
     it('entrega o pedido da tela ao processResend e devolve a resposta dele', async () => {
         vi.stubEnv('TIMEOUT', '7000');
         const fetchSpy = vi.spyOn(global, 'fetch');

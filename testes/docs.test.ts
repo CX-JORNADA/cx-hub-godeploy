@@ -82,7 +82,7 @@ describe("especificação dos endpoints (api/docsRotas.ts)", () => {
     expect(documentados.filter((d) => / \/api\/(backoffice|interno)\//.test(d)).sort()).toEqual([...ROTAS_NOVAS].sort());
   });
 
-  it("a saúde está documentada, com os 17 componentes do catálogo, e responde no app", async () => {
+  it("a saúde está documentada, com os 18 componentes do catálogo, e responde no app", async () => {
     expect(documentados.filter((d) => d.includes(" /api/saude"))).toEqual(ROTAS_DA_SAUDE);
     const saude = ENDPOINTS.find((e) => e.path === "/api/saude")!;
     const ids = saude.responses[0].fields?.find((f) => f.name === "componentes[].id")?.enum;

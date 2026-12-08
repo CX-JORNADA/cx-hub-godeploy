@@ -6,8 +6,8 @@
 // desfecho; a chamada segue igual: mesmo argumento, mesma resposta, mesma exceção. Ele nunca lê o corpo.
 //
 // O host é comparado com o que o app tem cadastrado (AIRFLOW_BASE_URL, COSMOS_API_URL, METABASE_URL,
-// SHOPIFY_GATEWAY_URL, INTELIPOST_GATEWAY_URL, FORM_DATA_API_URL), lido do process.env na hora da chamada, como o código
-// do CX Hub lê.
+// SHOPIFY_GATEWAY_URL, INTELIPOST_GATEWAY_URL, FORM_DATA_API_URL, BLING_RESENDER_URL), lido do process.env na hora da
+// chamada, como o código do CX Hub lê.
 
 import type { Busca } from "../../servidor/contexto";
 import { type Ambiente, envDoProcesso } from "../ambiente";
@@ -32,6 +32,9 @@ export const DEPENDENCIAS = {
   datamart: { componente: "dep_datamart", nome: "Data Mart", falha: falhaHttp },
   gateway: { componente: "dep_gateway", nome: "gateway de integrações", falha: falhaHttp },
   rotaDados: { componente: "dep_rota_dados", nome: "Rota dados", falha: falhaHttp },
+  // O 4xx de negócio do bling-resender (o 422 dos SKUs, o pedido que ele não acha) é o serviço de pé respondendo; a
+  // chave do app recusada (401/403), o limite e o 5xx são falha. O 202 da NFD pendente é resposta boa.
+  bling: { componente: "dep_bling", nome: "bling-resender", falha: falhaHttp },
 } satisfies Record<string, Dependencia>;
 
 const MEDIDO = Symbol.for("cx-hub.saude.fetch-medido");
@@ -62,6 +65,8 @@ export function dependenciaDaUrl(url: string, env: Ambiente = envDoProcesso()): 
   // A Shopify e a Intelipost têm URL própria (2026-11-23), e podem estar no mesmo host: as duas contam no dep_gateway.
   if (h === hostDe(env.SHOPIFY_GATEWAY_URL) || h === hostDe(env.INTELIPOST_GATEWAY_URL)) return DEPENDENCIAS.gateway;
   if (h === (hostDe(env.FORM_DATA_API_URL) ?? ROTA_DADOS_PADRAO)) return DEPENDENCIAS.rotaDados;
+  // O reenvio no Bling da Denavita e da Gobeaute (2026-12-08). Sem padrão, como o código: sem a URL, ele nem chama.
+  if (h === hostDe(env.BLING_RESENDER_URL)) return DEPENDENCIAS.bling;
   return null;
 }
 

@@ -458,6 +458,44 @@ quer dizer "registrado, não repita", e o chamador depende disso.
     validada só pela fila. Continuam exigindo o Data Mart: a gestão do reembolso (concluir, cancelar, atualizar,
     sincronizar) e o `GET /api/reenvio/existente`, que lê a lista do registro na raw.
   - **Código:** `cxhub/shared/lib/fila/estado.ts` (`lerARaw`) e `semExecucao.ts`.
+- **O reenvio da Denavita e da Gobeaute criado no Bling (2026-12-08, `REENVIO_NO_BLING=on`, desligado por padrão).**
+  - **O que muda:** antes, essas marcas só registravam, e a operação emitia a NFD de devolução e criava o reenvio à mão. Agora o
+    `/api/sheets/append` e o bot chamam o app bling-resender (`BLING_RESENDER_URL`, `BLING_RESENDER_API_KEY`), que faz
+    as duas coisas. O caminho fica no `processResend`, fora do modo de teste, depois do dedup e da trava do chargeback e
+    antes da fila. O que sai vai como executado (`SUCCESS`, `sentToAPI: true`).
+  - **As escolhas (do usuário, 2026-12-08):**
+    - vão os SKUs do "produto a reenviar" como vieram, com o substituto e o mimo. O bling-resender não recebe
+      quantidade, e o 422 dele leva o caso à operação;
+    - a transportadora do reenvio só vai quando a agente trocou a do pedido;
+    - a NFD sem autorização (o 202) é tentada de novo por até 25 s. Depois disso, a solicitação é registrada pendente,
+      e o cron do lote termina o reenvio;
+    - vale para a tela e para o bot. O `X-On-Behalf-Of` é o `x-usuario-email` ou, sem ele, o
+      `x-godeploy-user-email` do gateway (no bot, o dono da `gdk_`).
+  - **Na dúvida, não cria:**
+    - a busca vem sempre antes. Ela diz se a NFD já existe (e não emite outra) e quantos reenvios o pedido tem;
+    - a contagem de antes do primeiro POST fica no `env.DB`, e o POST sem resposta só é repetido depois de a busca
+      mostrar que ela não subiu;
+    - o pedido que já tem reenvio no Bling antes da primeira tentativa vai para a operação;
+    - a reserva do pedido no `env.DB` (`reenvios_no_bling`) impede duas solicitações juntas: a segunda volta
+      `DUPLICATE_RESEND`. O reenvio criado vale 24 h para outra solicitação do pedido, que registra com ele;
+    - o registro que o bot degradou (o pedido não achado, a Shopify fora) não vai ao Bling.
+  - **O que fica registrado:**
+    - na Denavita, a linha do reenvio criado sai com o Reenvio Feito marcado, a Data de Execução, o Executor, a Data
+      NFD e o Responsável Reenvio "Automação", e um comentário nos Comentários Gerais;
+    - o caso vai à fila Realizado. O pendente vai Pendente com "Automação", com a nota "NÃO crie à mão";
+    - o que não sai leva a nota "faça à mão" e fica para a operação;
+    - a Gobeaute não tem planilha: o desfecho fica no caso e na resposta;
+    - o COD NFD fica vazio, porque o bling-resender devolve o id da NF no Bling, não o número.
+  - **O cron** (`api/reenviosNoBling.ts`, no `waitUntil` do lote, com teto de 25 s): pega até 10 pendentes por rodada,
+    cada um a cada 9 min no máximo.
+    - Para sem escrever nada se alguém já cuidou: outra execução na fila, ou na planilha o Reenvio Feito marcado ou o
+      Status do Reenvio cancelado.
+    - Para também se o caso não está na fila.
+    - Devolve à operação depois de 24 h, com o aviso `BLING_UNAVAILABLE`.
+    - O desfecho é guardado antes da planilha e da fila: se uma delas falhar, a rodada seguinte refaz só a anotação.
+    - A chamada que caiu no meio (`em_andamento` há 10 min) vira manual, com o pedido no log.
+  - **Código:** `cxhub/shared/lib/bling/blingResender.ts` (o cliente), `cxhub/modules/reenvios/actions/reenvioNoBling.ts`
+    (o plano, `levarAoBling`, a chamada e os textos), `api/reenviosNoBling.ts` (a guarda e o cron) e `api/quemChama.ts`.
 - O `COSMOS_RESEND_SIMULADO` não vale aqui: este app é a produção. Para ensaiar, use o `testMode`.
 - Não existe `maxDuration`. O bot continua calculando o orçamento dele para 150 s, então quem chama precisa esperar
   pelo menos isso.
@@ -561,7 +599,7 @@ cerca de 30 s depois da resposta, e os tetos cabem nisso.
 ## Saúde (`GET /api/saude`)
 
 Pedido do Monitor da Black (17/11/2026): saber se cada função está de pé, e não só se o app responde. O contrato é o
-mesmo da `/api/saude` da Central de Tickets: 17 componentes (o `cotacao_bot` entrou em 08/12/2026), cada um com `nivel` (`ok`, `alerta`, `erro`),
+mesmo da `/api/saude` da Central de Tickets: 18 componentes (o `cotacao_bot` e o `dep_bling` entraram em 08/12/2026), cada um com `nivel` (`ok`, `alerta`, `erro`),
 `ultimo_sucesso`, `ultima_tentativa`, `erros_ultima_hora`, `pendentes`, `detalhe`, `critico` e `tipo`. Responde 503
 só quando um componente crítico está em `erro`, em até ~4 s. O `HEAD` responde o mesmo status, sem corpo.
 
@@ -576,7 +614,7 @@ só quando um componente crítico está em `erro`, em até ~4 s. O `HEAD` respon
 | `cache_rota_dados` | não | 30 min sem renovar | 15 min |
 | `backoffice` | não | 3 falhas ao salvar ou desfazer na hora | 1 falha |
 | `cotacao_bot` | não | 3 cotações do bot sem resposta da Intelipost na hora, nenhuma com resposta | 1 sem resposta |
-| `dep_airflow`, `dep_cosmos`, `dep_sheets`, `dep_datamart`, `dep_gateway`, `dep_rota_dados` | não | 2 falhas seguidas | 1 falha, ou resposta lenta |
+| `dep_airflow`, `dep_cosmos`, `dep_sheets`, `dep_datamart`, `dep_gateway`, `dep_rota_dados`, `dep_bling` | não | 2 falhas seguidas | 1 falha, ou resposta lenta |
 
 Como cada desfecho é medido (código em `api/saude/`):
 
@@ -591,9 +629,12 @@ Como cada desfecho é medido (código em `api/saude/`):
   olha só o host e anota o desfecho, sem mudar a chamada. Assim o `cxhub/` não foi editado. O 401/403 do Cosmos é o token
   de quem chama, e não conta. O `dep_gateway` mede os hosts da `SHOPIFY_GATEWAY_URL` e da `INTELIPOST_GATEWAY_URL`
   (desde 2026-11-23; antes, o do integrations-gateway inteiro): a Shopify, desde 2026-11-19 a Intelipost ao vivo e, desde
-  2026-12-08, a cotação do bot; o 400/404 da Intelipost (envio que não existe, transportadora que não atende) não é falha, e a chave recusada (401 ou 403) é. Sem nenhuma chamada há
-  15 min, a rota faz uma sonda só de leitura: a DAG no Airflow (que
-  também diz se ela está pausada) e `select 1` no Data Mart. O Cosmos não tem sonda.
+  2026-12-08, a cotação do bot; o 400/404 da Intelipost (envio que não existe, transportadora que não atende) não é falha, e a chave recusada (401 ou 403) é. O `dep_bling` (2026-12-08) mede o host
+  da `BLING_RESENDER_URL`: o 4xx de negócio do bling-resender (o 422 dos SKUs, o pedido que ele não acha) e o 202 da NFD
+  pendente não são falha; a chave recusada, o 429, o 5xx e o tempo esgotado são, e acima de 10 s é lento (a emissão da
+  NFD passa pela Sefaz). Sem nenhuma chamada há 15 min, a rota faz uma sonda só de leitura: a DAG no Airflow (que
+  também diz se ela está pausada) e `select 1` no Data Mart. O Cosmos e o bling-resender não têm sonda: com o
+  `REENVIO_NO_BLING` desligado, o `dep_bling` fica em `ok`, "sem uso registrado ainda".
 - **Gravação:** `anotarSaude` guarda em memória; o `worker.ts` grava no fim de cada requisição e de cada tarefa do
   `after()`, no `ctx.waitUntil`. A falha do registro só vai ao log (`[saude] registro não gravado`). Tabelas no `env.DB`:
   `saude_estado`, `saude_janela` (blocos de 5 min, apagados depois de 48 h) e `saude_meta`.
@@ -604,7 +645,7 @@ Como cada desfecho é medido (código em `api/saude/`):
 
 | Rota | Agenda | Situação |
 |---|---|---|
-| `POST /api/v1/interno/lote` (a fila e as edições do backoffice e, em segundo plano, o "a conferir" no Cosmos) | `*/10 * * * *` | Existe em `*/20`; passa a `*/10` com a versão da fila única |
+| `POST /api/v1/interno/lote` (a fila e as edições do backoffice e, em segundo plano, o "a conferir" no Cosmos e os reenvios pendentes no Bling) | `*/10 * * * *` | Existe em `*/20`; passa a `*/10` com a versão da fila única |
 | `POST /api/interno/rota-dados` (a cache da rota dados e, em segundo plano, a cópia do catálogo) | `*/5 * * * *` | Existe (v9) |
 
 Sem assinatura conferida, cada rota aceita no máximo uma chamada a cada 30 s. A trava é uma por rota, então os crons

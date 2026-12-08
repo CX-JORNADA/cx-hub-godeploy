@@ -3,6 +3,7 @@ import { MarcaCxHub, ResendSubmissionData, SheetsAppendResponse } from '../../..
 import { VALID_RESEND_BRANDS, postResendWebhook } from '../../../../modules/reenvios/actions/postResendWebhook';
 import { registrarFalhaDaTela } from '../../../../shared/lib/fila/semExecucao';
 import { pedeTravaChargeback } from '../../../../../api/checagemCruzada';
+import { emailDeQuemChama } from '../../../../../api/quemChama';
 
 /**
  * O dedup, o Cosmos, a fila do Metabase (até 16 s, ADR-012) e a linha na planilha (até 25 s, `JANELA_PLANILHA_MS`).
@@ -16,6 +17,9 @@ export const maxDuration = 120;
  * conferir". Agora são 40 s para o dedup, a consulta e o POST e, se o POST ficar sem resposta, mais 20 s perguntando ao
  * Cosmos se o reenvio apareceu. O pior caso da rota: 40 + 20 + 16 da fila + 25 da planilha = 101 s, abaixo dos 120 s e
  * dos 125 s da Central de Tickets. O bot continua com o teto dele.
+ *
+ * O reenvio no Bling (Denavita e Gobeaute, 2026-12-08) usa os mesmos 40 s: as marcas dele não chamam o Cosmos, então o
+ * pior caso continua o mesmo.
  */
 const PRAZO_DO_COSMOS_NA_TELA_MS = 40_000;
 const CONFIRMACAO_NO_COSMOS_NA_TELA_MS = 20_000;
@@ -87,6 +91,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<SheetsApp
             registrarFalha,
             tentativaAnterior: registrarFalha ? idSolicitacao : undefined,
             travaChargeback: pedeTravaChargeback(body),
+            emNomeDe: emailDeQuemChama(request.headers),
         });
         return NextResponse.json(result, { status });
     } catch (error) {

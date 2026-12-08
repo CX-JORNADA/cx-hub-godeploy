@@ -214,6 +214,32 @@ describe('POST /api/reenvio/bot — marca sem Cosmos', () => {
         expect(mFetchOrder).not.toHaveBeenCalled();
     });
 
+    it('para o reenvio no Bling (2026-12-08): o id do pedido na Shopify, o e-mail de quem chama e um prazo de duas postagens', async () => {
+        gateway({ 'name:SH1041GB': [no('SH1041GB')] });
+        const antes = Date.now();
+
+        const res = await POST(createRequest(URL, {
+            method: 'POST',
+            body: corpo('gobeaute', { order: { ecommerceOrderId: '1041' } }),
+            headers: { 'x-bot-secret': BOT_SECRET, 'x-godeploy-user-email': 'Dono.Da.Chave@Exemplo.com' },
+        }));
+
+        expect(res.status).toBe(200);
+        const enviado = mPost.mock.calls[0][0];
+        expect(enviado).toMatchObject({ shopifyOrderId: '9001', emNomeDe: 'dono.da.chave@exemplo.com' });
+        expect(enviado.foraDoBling).toBeUndefined();
+        // A segunda postagem que o orçamento reserva nunca acontece na marca sem Cosmos: o Bling usa esse tempo.
+        expect(enviado.prazoDoBling).toBeGreaterThanOrEqual(antes + 2 * (enviado.timeoutMs as number));
+    });
+
+    it('o registro que degradou (pedido não achado) não vai ao Bling', async () => {
+        gateway({});
+
+        await post(corpo('denavita'));
+
+        expect(mPost.mock.calls[0][0].foraDoBling).toBe('o bot não confirmou o pedido na Shopify');
+    });
+
     it('pedido sem NF de venda no Data Mart ⇒ 422 ORDER_NOT_INVOICED, nada registrado e sem aviso (ADR-018)', async () => {
         gateway({ 'name:SH1724179AP': [no('SH1724179AP')] });
         const recusa = {

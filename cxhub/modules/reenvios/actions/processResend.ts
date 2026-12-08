@@ -23,7 +23,7 @@ import {
     type SemExecucao,
     type TentativaAnterior,
 } from '../../../shared/lib/fila/index';
-import { formatarCarimboSP } from '../../../shared/lib/format';
+import { formatarCarimboSP, formatarDataSP } from '../../../shared/lib/format';
 import { planilhaQueFalta } from '../../../shared/lib/sheets/index';
 import { colunaDoCabecalho } from '../../../shared/lib/sheets/cabecalhos';
 import { gravarNasPlanilhas } from '../../../shared/lib/sheets/gravarLinha';
@@ -41,11 +41,27 @@ import {
     reenvioRecenteNoCosmos,
     type ReenvioNoCosmos,
 } from './reenvioRecenteNoCosmos';
+import {
+    MENSAGEM_DO_EM_ANDAMENTO,
+    criadoNoBling,
+    desistirDaPendenciaNoBling,
+    execucaoDoBling,
+    mensagemDoRegistroNoBling,
+    notaDoBling,
+    reenviaNoBling,
+    reenviarNoBling,
+    textoDaExecucaoNoBling,
+    valoresDaOperacaoNoBling,
+    type ResultadoNoBling,
+} from './reenvioNoBling';
 
 const LOG = '[Resend Direct]';
 
 export interface ProcessResendInput {
-    /** As marcas sem Cosmos (ADR-013) só registram: o Cosmos nunca é chamado para elas, nem com automação no corpo. */
+    /**
+     * As marcas sem Cosmos (ADR-013) nunca chamam o Cosmos, nem com automação no corpo. A Denavita e a Gobeaute, com
+     * `REENVIO_NO_BLING=on`, criam o reenvio no Bling (`reenvioNoBling.ts`); as outras só registram.
+     */
     brand: MarcaCxHub;
     data: ResendSubmissionData;
     /** Token do Cosmos: o do agente (tela) ou o de serviço (bot) — o mesmo que ia no envelope do n8n */
@@ -73,6 +89,20 @@ export interface ProcessResendInput {
     tentativaAnterior?: string;
     /** A trava do chargeback (2026-12-04, `travaDoChargeback`): só quem pede com `"travaChargeback": true`. */
     travaChargeback?: boolean;
+    /**
+     * Reenvio no Bling (Denavita e Gobeaute, 2026-12-08, `reenvioNoBling.ts`): o e-mail de quem pediu, que o
+     * bling-resender exige no `X-On-Behalf-Of`. A tela manda o do `x-usuario-email` ou o do login; o bot, o do dono da chave.
+     */
+    emNomeDe?: string;
+    /** O id do pedido na Shopify, quando quem chama já leu o pedido (o bot): poupa a leitura no gateway. */
+    shopifyOrderId?: string;
+    /** O instante-limite da etapa do Bling; ausente ⇒ o mesmo prazo do dedup (na tela, 40 s do início). */
+    prazoDoBling?: number;
+    /**
+     * Por que esta solicitação da Denavita ou da Gobeaute não vai ao Bling: o bot que degradou para o registro (o pedido
+     * não foi lido, ou a montagem falhou) só registra, pela régua do INV-05. A linha leva a nota para a operação fazer.
+     */
+    foraDoBling?: string;
 }
 
 type Resultado = { body: SheetsAppendResponse; status: number };
@@ -101,6 +131,10 @@ export const A_CONFERIR_NO_COSMOS: SemExecucao = {
  *    é aqui que mora o INV-02). Antes do `POST /resend`, o Cosmos é perguntado se o pedido já tem reenvio das últimas
  *    24 h (`reenvioRecenteNoCosmos`, 2026-11-22, decisão deste app): com um, a solicitação é registrada com ele, sem
  *    criar outro; sem dar para saber, nada é criado nem registrado (`API_ERROR`, e repetir é seguro);
+ * 2b. **reenvio no Bling** (Denavita e Gobeaute, `REENVIO_NO_BLING=on`, 2026-12-08, `reenvioNoBling.ts`), fora do modo
+ *    de teste: a NFD de devolução e o reenvio pelo bling-resender. O que saiu vai como executado (`SUCCESS`); o que ficou
+ *    pendente (a NFD sem autorização) é registrado e o cron do lote termina; o resto é registrado como antes, com a nota
+ *    para a operação fazer à mão. Outra solicitação do mesmo pedido no Bling agora ⇒ `DUPLICATE_RESEND`, sem registro;
  * 3. **fila do Metabase** — o caso vai à fila do app `cx-hub`, e o lote o leva à gold em até 20 min (ADR-012);
  * 4. **linha na planilha** (era o append do n8n) — só depois da fila, e só se a fila não recusou: o dedup lê a fila,
  *    e uma linha na planilha sem ela deixaria o agente repetir e duplicá-la. Com a fila `incerto` a linha vai também
@@ -310,30 +344,63 @@ export async function processResend(input: ProcessResendInput): Promise<{ body: 
         };
     }
 
-    // ─── 3. Fila do Metabase ──────────────────────────────────────────────────────────────────────
     // A nova tentativa de uma solicitação sem execução reescreve o caso dela: o mesmo id e o mesmo `criado_em` (o carimbo
-    // da linha). O caso sai da marca de sem execução: Pendente, com "Automação" de responsável quando o Cosmos tem o
-    // reenvio, como o dbt faz com o caso que nasce com automação (o `automacao` do caso não muda numa atualização).
+    // da linha).
     const id = anterior?.idSolicitacao ?? idSolicitacao;
     const criadoEm = anterior?.criadoEm ?? agora;
-    const caso = casoDoReenvio({ brand, data: dados, automacao: executar, idSolicitacao: id, criadoEm });
+
+    // ─── 2b. Reenvio no Bling (Denavita e Gobeaute, `REENVIO_NO_BLING=on`, 2026-12-08) ───────────
+    // Depois do dedup e do ensaio, antes do registro: o caso e a linha dizem o que o Bling fez. O que não saiu vai como
+    // antes (a operação faz à mão), com a nota; o que ficou pendente (a NFD sem autorização) o cron do lote termina.
+    const bling: ResultadoNoBling | null = !reenviaNoBling(brand)
+        ? null
+        : input.foraDoBling
+            ? { tipo: 'manual', motivo: input.foraDoBling }
+            : await reenviarNoBling({
+                marca: brand, dados, idSolicitacao: id, criadoEm,
+                emNomeDe: input.emNomeDe, shopifyOrderId: input.shopifyOrderId, prazo: input.prazoDoBling ?? prazo,
+            });
+    if (bling?.tipo === 'em_andamento') {
+        return { body: { code: 'DUPLICATE_RESEND', message: MENSAGEM_DO_EM_ANDAMENTO, sentToAPI: false }, status: 200 };
+    }
+    const notaDoReenvioNoBling = bling ? notaDoBling(bling) : null;
+    if (notaDoReenvioNoBling) dados = { ...dados, comentarios: [notaDoReenvioNoBling, dados.comentarios].filter(Boolean).join(' | ') };
+    // O reenvio saiu (no Cosmos ou no Bling): é o `sentToAPI` e a automação do caso.
+    const executado = executar || criadoNoBling(bling);
+    const textoDaExecucao = criadoNoBling(bling) ? textoDaExecucaoNoBling(bling) : noCosmos;
+    const hoje = formatarDataSP(agora);
+
+    // ─── 3. Fila do Metabase ──────────────────────────────────────────────────────────────────────
+    // O caso sai da marca de sem execução: Pendente, com "Automação" de responsável quando o Cosmos tem o reenvio, como o
+    // dbt faz com o caso que nasce com automação (o `automacao` do caso não muda numa atualização). O reenvio do Bling vai
+    // com a execução dele: Realizado com a data de hoje, ou Pendente com "Automação" enquanto o cron o cria.
+    const caso = casoDoReenvio({ brand, data: dados, automacao: executado, idSolicitacao: id, criadoEm });
     const fila = await entregarAFila(
         caso,
-        anterior ? { status_execucao: 'Pendente', responsavel_execucao: executar ? 'Automação' : '' } : null,
+        anterior ? { status_execucao: 'Pendente', responsavel_execucao: executar ? 'Automação' : '' } : execucaoDoBling(bling, hoje),
         anterior,
         input.prazoFila ?? prazoDaFila(),
     );
+    // Sem o caso, o cron não pode criar o reenvio pendente: a nova tentativa da agente começa de novo.
+    if (fila.status === 'recusado' && bling?.tipo === 'pendente') await desistirDaPendenciaNoBling(id, `a fila recusou o caso (${fila.motivo})`);
 
     // Fila recusou: com certeza nada foi guardado, e a planilha também fica de fora (o agente pode repetir). Com a trava,
     // a linha vai assim mesmo e é o único registro (a resposta diz para não repetir, como na fila incerta).
-    if (fila.status === 'recusado' && (!registrarFalha || !comPlanilha)) return respostaDaFilaRecusada(executar, noCosmos, fila.motivo);
+    if (fila.status === 'recusado' && (!registrarFalha || !comPlanilha)) return respostaDaFilaRecusada(executado, textoDaExecucao, fila.motivo);
 
     // Marca sem planilha (ADR-014): o registro termina na fila.
-    if (!comPlanilha) return respostaSemPlanilha(fila as Exclude<ResultadoFila, { status: 'recusado' }>, id);
+    if (!comPlanilha) {
+        return respostaSemPlanilha(fila as Exclude<ResultadoFila, { status: 'recusado' }>, id, { executado, bling, textoDaExecucao });
+    }
 
     // ─── 4. Linha na planilha ─────────────────────────────────────────────────────────────────────
     // Na Ápice e na Yenzah o valor da NF de reenvio é coluna da operação: vai na linha nova junto com as fórmulas (ADR-018).
+    // Na Denavita com o Bling, também o reenvio feito (o checkbox, a data, o executor) ou o comentário da operação.
     const colunaDoValor = valorNaOperacao === null ? null : colunaDoCabecalho('reenvio', brand, 'Valor da NF de reenvio (R$)');
+    const valoresDaOperacao = {
+        ...(colunaDoValor ? { [colunaDoValor]: valorNaOperacao } : {}),
+        ...(bling ? valoresDaOperacaoNoBling(brand, bling, hoje) : {}),
+    };
     const planilha = await gravarNasPlanilhas(
         [{
             fluxo: 'reenvio',
@@ -343,18 +410,18 @@ export async function processResend(input: ProcessResendInput): Promise<{ body: 
             idSolicitacao: id,
             pedido: dados.numeroPedido,
             criadoEm,
-            ...(colunaDoValor ? { valoresDaOperacao: { [colunaDoValor]: valorNaOperacao } } : {}),
+            ...(Object.keys(valoresDaOperacao).length ? { valoresDaOperacao } : {}),
             // A nova tentativa reescreve a linha da anterior, e com ela a célula do status de sem execução.
             ...(anterior ? { sobrescrever: true } : {}),
         }],
         { numeroPedido: dados.numeroPedido, idAtendimento: dados.idAtendimento, statusDaFila: fila.status },
     );
 
-    const feito = executar ? `${noCosmos} e a` : 'A';
+    const feito = executado ? `${textoDaExecucao} e a` : 'A';
 
     if (!planilha.ok) {
-        if (fila.status === 'recusado' && !planilha.linhasGravadas) return respostaDaFilaRecusada(executar, noCosmos, fila.motivo);
-        console.error(`${LOG} ${id}: fila ${fila.status}, planilha não (sentToAPI=${executar}) — ${planilha.motivo}`);
+        if (fila.status === 'recusado' && !planilha.linhasGravadas) return respostaDaFilaRecusada(executado, textoDaExecucao, fila.motivo);
+        console.error(`${LOG} ${id}: fila ${fila.status}, planilha não (sentToAPI=${executado}) — ${planilha.motivo}`);
         const naFila = fila.status === 'enfileirado'
             ? 'entrou na fila do Metabase'
             : fila.status === 'recusado'
@@ -368,7 +435,7 @@ export async function processResend(input: ProcessResendInput): Promise<{ body: 
             body: {
                 code: 'SHEETS_ERROR',
                 message: `${feito} solicitação ${naFila}, mas ${naPlanilha}. NÃO repita a solicitação.`,
-                sentToAPI: executar,
+                sentToAPI: executado,
                 reason: 'SHEET_WRITE_FAILED',
                 idSolicitacao: id,
             },
@@ -379,7 +446,7 @@ export async function processResend(input: ProcessResendInput): Promise<{ body: 
     // Fila incerta (ou recusada, com a trava): a linha está na planilha, então repetir a duplicaria; quem confere a fila é
     // o suporte (o caso inteiro está no log).
     if (fila.status !== 'enfileirado') {
-        console.error(`${LOG} ${id}: planilha gravada, fila ${fila.status} (sentToAPI=${executar}) — ${fila.motivo}`);
+        console.error(`${LOG} ${id}: planilha gravada, fila ${fila.status} (sentToAPI=${executado}) — ${fila.motivo}`);
         const naFila = fila.status === 'recusado'
             ? `a fila do Metabase a recusou (${fila.motivo})`
             : `não deu para confirmar a entrada na fila do Metabase (${fila.motivo})`;
@@ -387,7 +454,7 @@ export async function processResend(input: ProcessResendInput): Promise<{ body: 
             body: {
                 code: 'SHEETS_ERROR',
                 message: `${feito} solicitação foi registrada na planilha, mas ${naFila}. NÃO repita a solicitação: avise o suporte.`,
-                sentToAPI: executar,
+                sentToAPI: executado,
                 reason: 'ROW_UNCERTAIN',
                 idSolicitacao: id,
             },
@@ -397,14 +464,16 @@ export async function processResend(input: ProcessResendInput): Promise<{ body: 
 
     return {
         body: {
-            code: executar ? 'SUCCESS' : 'SUCCESS_SHEETS_ONLY',
-            message: (jaNoCosmos ? `${noCosmos}. ` : '') + 'Reenvio registrado com sucesso. O Metabase recebe no próximo lote (até 20 min).',
-            sentToAPI: executar,
+            code: executado ? 'SUCCESS' : 'SUCCESS_SHEETS_ONLY',
+            message: (jaNoCosmos ? `${noCosmos}. ` : '') + mensagemDoRegistroNoBling(bling, SUCESSO_DO_REGISTRO),
+            sentToAPI: executado,
             idSolicitacao: id,
         },
         status: 200,
     };
 }
+
+const SUCESSO_DO_REGISTRO = 'Reenvio registrado com sucesso. O Metabase recebe no próximo lote (até 20 min).';
 
 /**
  * Entrega à fila o caso da solicitação. Com a tentativa anterior, é uma atualização do caso dela (`atualizacaoDoCaso`).
@@ -420,22 +489,26 @@ async function entregarAFila(
     const fila = await enfileirarCasos([caso], prazo);
     if (fila.status === 'enfileirado' && execucao) {
         const marcado = await enfileirarAtualizacao(caso.id_solicitacao, execucao, prazo);
-        // O caso entrou sem a marca e parece um caso comum sem automação: a linha leva o status, e o log da fila, a atualização.
-        if (marcado.status !== 'enfileirado') console.error(`${LOG} ${caso.id_solicitacao}: o caso entrou na fila sem a marca de sem execução`);
+        // O caso entrou sem a execução (a marca de sem execução, ou o reenvio do Bling) e parece um caso comum sem automação:
+        // a linha leva o status, e o log da fila, a atualização.
+        if (marcado.status !== 'enfileirado') console.error(`${LOG} ${caso.id_solicitacao}: o caso entrou na fila sem a atualização da execução`);
     }
     return fila;
 }
 
-/** A fila recusou e nada foi gravado: o agente pode repetir. */
-function respostaDaFilaRecusada(executar: boolean, noCosmos: string, motivo: string): Resultado {
-    console.error(`${LOG} fila recusou (sentToAPI=${executar}) — ${motivo}`);
+/**
+ * A fila recusou e nada foi gravado: o agente pode repetir. Com o reenvio já feito (no Cosmos ou no Bling), a repetição
+ * não cria outro: o Cosmos é perguntado antes, e o Bling acha o reenvio que a reserva guardou (`ja_criado`).
+ */
+function respostaDaFilaRecusada(executado: boolean, textoDaExecucao: string, motivo: string): Resultado {
+    console.error(`${LOG} fila recusou (sentToAPI=${executado}) — ${motivo}`);
     return {
         body: {
             code: 'SHEETS_ERROR',
-            message: executar
-                ? `${noCosmos}, porém houve um erro ao registrar a solicitação (${motivo}).`
+            message: executado
+                ? `${textoDaExecucao}, porém houve um erro ao registrar a solicitação (${motivo}).`
                 : `Houve um erro ao registrar o reenvio (${motivo}). Tente novamente.`,
-            sentToAPI: executar,
+            sentToAPI: executado,
             reason: 'RECORD_UNAVAILABLE',
         },
         status: 200,
@@ -497,22 +570,24 @@ async function registrarSemExecucao(p: {
 }
 
 /**
- * O fim do registro da marca sem planilha (ADR-014), que nunca executa no Cosmos: a fila aceitou ⇒ registrado; ficou
- * incerta ⇒ `ROW_UNCERTAIN`, como nas outras marcas — a tela trata como enviado e acompanha pela tag do Metabase, e o
- * caso inteiro está no log da fila para o suporte repor.
+ * O fim do registro da marca sem planilha (ADR-014), que nunca executa no Cosmos (desde 2026-12-08, a Gobeaute pode criar
+ * o reenvio no Bling): a fila aceitou ⇒ registrado; ficou incerta ⇒ `ROW_UNCERTAIN`, como nas outras marcas — a tela
+ * trata como enviado e acompanha pela tag do Metabase, e o caso inteiro está no log da fila para o suporte repor.
  */
 function respostaSemPlanilha(
     fila: Exclude<ResultadoFila, { status: 'recusado' }>,
     idSolicitacao: string,
+    execucao: { executado: boolean; bling: ResultadoNoBling | null; textoDaExecucao: string },
 ): { body: SheetsAppendResponse; status: number } {
+    const { executado, bling, textoDaExecucao } = execucao;
     if (fila.status === 'incerto') {
-        console.error(`${LOG} ${idSolicitacao}: fila incerta, marca sem planilha — ${fila.motivo}`);
+        console.error(`${LOG} ${idSolicitacao}: fila incerta, marca sem planilha (sentToAPI=${executado}) — ${fila.motivo}`);
         return {
             body: {
                 code: 'SHEETS_ERROR',
-                message: `Não deu para confirmar a entrada da solicitação na fila do Metabase (${fila.motivo}). `
+                message: `${executado ? `${textoDaExecucao}, mas não` : 'Não'} deu para confirmar a entrada da solicitação na fila do Metabase (${fila.motivo}). `
                     + 'NÃO repita a solicitação: confira na lista de reenvios em alguns minutos ou avise o suporte.',
-                sentToAPI: false,
+                sentToAPI: executado,
                 reason: 'ROW_UNCERTAIN',
                 idSolicitacao,
             },
@@ -521,9 +596,9 @@ function respostaSemPlanilha(
     }
     return {
         body: {
-            code: 'SUCCESS_SHEETS_ONLY',
-            message: 'Reenvio registrado com sucesso. O Metabase recebe no próximo lote (até 20 min).',
-            sentToAPI: false,
+            code: executado ? 'SUCCESS' : 'SUCCESS_SHEETS_ONLY',
+            message: mensagemDoRegistroNoBling(bling, SUCESSO_DO_REGISTRO),
+            sentToAPI: executado,
             idSolicitacao,
         },
         status: 200,

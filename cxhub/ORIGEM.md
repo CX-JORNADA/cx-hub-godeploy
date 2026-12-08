@@ -519,6 +519,35 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
   - **Testes:** novos `shared/cotacao.test.ts` (27 casos) e `integration/api-reenvio-bot-cotacao.test.ts` (15 casos: a
     rota com a Intelipost falsa no `fetch`, nos 6 casos pedidos e no log sem o CEP inteiro nem a chave); fora do
     `cxhub/`, `testes/cacheDaCotacao.test.ts` (12 casos: a guarda no `env.DB` e a memória de 6 h e de 3 dias).
+- **O reenvio da Denavita e da Gobeaute criado no Bling (2026-12-08, pedido do usuário):** com `REENVIO_NO_BLING=on`,
+  o reenvio dessas marcas é criado pelo app bling-resender, que emite a NFD de devolução e cria o pedido de reenvio, em
+  vez de só registrado para a operação fazer à mão. As escolhas do usuário foram quatro: os SKUs como vieram (com troca
+  e mimo), a transportadora só quando a agente trocou, a NFD pendente esperada 25 s e depois terminada pelo cron, e a
+  tela e o bot. O resto está em `docs/api.md`.
+  - **Arquivos novos:** `shared/lib/bling/blingResender.ts` (o cliente: busca, NFD e reenvio, com o desfecho em
+    `recusado`, `sem_resposta` ou o sucesso) e `modules/reenvios/actions/reenvioNoBling.ts`. Este segundo tem o plano,
+    `levarAoBling` (a etapa comum à chamada e ao cron), `reenviarNoBling`, a interface da guarda no `env.DB`
+    (`GuardaDoBling`, injetada pelo `worker.ts`) e os textos da linha e da resposta.
+  - **O que mudou em `modules/reenvios/actions/processResend.ts`:**
+    - a etapa 2b, depois do dedup e do ensaio e antes da fila;
+    - o reenvio criado vale como executado (`automacao` do caso, `sentToAPI`, `SUCCESS`) e vai à fila com a execução
+      (Realizado, ou Pendente com "Automação" no pendente);
+    - na Denavita, as colunas da operação entram na linha nova pelo `valoresDaOperacao`;
+    - outra solicitação do pedido no Bling agora ⇒ `DUPLICATE_RESEND`, sem registro;
+    - a fila que recusa o caso pendente encerra a pendência;
+    - a resposta da fila recusada passou a `respostaDaFilaRecusada(executado, textoDaExecucao, motivo)`.
+  - **O que mudou em `postResendWebhook.ts`:** repassa `emNomeDe`, `shopifyOrderId`, `prazoDoBling` e `foraDoBling`.
+  - **O que mudou em `app/api/sheets/append/route.ts`:** manda o e-mail de quem chama (`api/quemChama.ts`).
+  - **O que mudou em `app/api/reenvio/bot/route.ts`:**
+    - na marca sem Cosmos, manda o id do pedido na Shopify, o e-mail e um prazo de duas postagens, porque essa marca
+      nunca faz a segunda;
+    - o registro degradado manda `foraDoBling`: não vai ao Bling (INV-05).
+  - **O que mudou em `shared/lib/alerts/types.ts` e `policy.ts`:** a causa `BLING_UNAVAILABLE` (sem configuração, chave
+    recusada ou pendente há 24 h).
+  - **Fora do `cxhub/`:** `api/reenviosNoBling.ts` (a guarda na tabela `reenvios_no_bling` e o cron, no `waitUntil` do
+    lote), `api/quemChama.ts` e o componente `dep_bling` da saúde (`api/saude/`, o host da `BLING_RESENDER_URL`).
+  - **Testes:** `shared/blingResender`, `reenvios/reenvioNoBling` e `reenvios/processResendNoBling` (novos), e
+    `testes/reenviosNoBling`.
 
 ## Testes
 

@@ -35,6 +35,17 @@ export const ALERT_POLICY: Record<AlertReason, AlertPolicy> = {
             + 'As solicitações deste período foram registradas SEM automação — precisam de reenvio manual.',
         agrupar: true,
     },
+    // Só a configuração e a chave (o 401 e o 403): o bling-resender lento ou fora deixa o reenvio pendente, e o cron do
+    // lote tenta de novo. O aviso dele sai só quando a pendência vence (24 h) sem nenhuma resposta.
+    BLING_UNAVAILABLE: {
+        severidade: 'alta',
+        titulo: '🔴 O reenvio no Bling não está saindo — reenvios da Denavita e da Gobeaute indo para a mão',
+        acao: 'Se o motivo é a configuração ou a chave recusada, confira no console do GoDeploy a BLING_RESENDER_URL e a '
+            + 'BLING_RESENDER_API_KEY do app cx-hub (a chave é a do bling-resender, não uma gdk_). Se é o reenvio parado há '
+            + '24 h, confira a NFD de devolução no Bling e o /health do bling-resender. Enquanto isso, os reenvios são só '
+            + 'registrados, com a nota "faça à mão" na planilha. Para parar de tentar sem deploy, troque REENVIO_NO_BLING para off.',
+        agrupar: true,
+    },
     SHOPIFY_UNAVAILABLE: {
         severidade: 'alta',
         titulo: '🔴 O gateway da Shopify não devolveu o pedido',

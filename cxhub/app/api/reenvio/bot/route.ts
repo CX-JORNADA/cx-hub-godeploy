@@ -1,5 +1,6 @@
 import { after, NextRequest, NextResponse } from '../../../../../api/next-server';
 import { checarOutroTipo, pedeChecagemCruzada, pedeTravaChargeback } from '../../../../../api/checagemCruzada';
+import { emailDeQuemChama } from '../../../../../api/quemChama';
 import { anotarSaude } from '../../../../../api/saude/registro';
 import type { NormalizedOrder } from '../../../../shared/types/index';
 import { modoDaCotacao, type ModoDaCotacao } from '../../../../shared/lib/intelipost/cotacao';
@@ -12,6 +13,7 @@ import {
     previaDaCotacao,
     semCobertura,
 } from '../../../../modules/reenvios/actions/cotacaoDoBot';
+import { idDaShopify } from '../../../../modules/reenvios/actions/reenvioNoBling';
 import type { MarcaCxHub, ResendSubmissionData, SheetsAppendResponse, SupportedBrand } from '../../../../modules/reenvios/types/index';
 import type { MarcaSemCosmos } from '../../../../shared/lib/constants';
 import { ehMarcaSemCosmos } from '../../../../shared/lib/constants';
@@ -379,6 +381,8 @@ async function postarSemAutomacao(input: {
         // O `requestId` é o id do caso: casa o caso da fila com o card do Chat e o log da Vercel.
         idSolicitacao: requestId,
         prazoFila: prazoDaFila(),
+        // Na Denavita e na Gobeaute, o registro sem automação também não vai ao Bling (INV-05): a operação faz.
+        foraDoBling: 'o bot não confirmou o pedido na Shopify',
     });
     // Marca sem Cosmos cujo pedido o Data Mart diz que não tem NF de venda (ADR-018), ou pedido com chargeback (a trava,
     // 2026-12-04): nada foi gravado, e a recusa responde sozinha — prefixar a causa da degradação ("registrado com o que
@@ -566,6 +570,8 @@ async function registrarMarcaSemCosmos(input: {
     travaChargeback?: boolean;
     parcial: boolean;
     requestId: string;
+    /** O e-mail de quem chama (o dono da `gdk_`), para o reenvio no Bling da Denavita e da Gobeaute */
+    emNomeDe?: string;
 }): Promise<NextResponse<SheetsAppendResponse>> {
     const { marca, data, body, testMode, travaChargeback, parcial, requestId } = input;
 
@@ -635,7 +641,9 @@ async function registrarMarcaSemCosmos(input: {
         });
     }
 
-    // `stripAutomation` por garantia: o `processResend` já não executa marca sem Cosmos (INV-07).
+    // `stripAutomation` por garantia: o `processResend` não chama o Cosmos em marca sem Cosmos (INV-07). Na Denavita e na
+    // Gobeaute, com `REENVIO_NO_BLING=on`, ele cria o reenvio no Bling (2026-12-08). Essa etapa usa a parte do orçamento
+    // que o handler reserva para a segunda postagem, que uma marca sem Cosmos nunca faz: por isso o prazo é de duas.
     const { body: result, status } = await postResendWebhook({
         brand: marca,
         data: stripAutomation(submissionData),
@@ -644,6 +652,9 @@ async function registrarMarcaSemCosmos(input: {
         timeoutMs: tetoWebhookBot(),
         idSolicitacao: requestId,
         prazoFila: prazoDaFila(),
+        emNomeDe: input.emNomeDe,
+        shopifyOrderId: idDaShopify(busca.pedido.id),
+        prazoDoBling: Date.now() + 2 * tetoWebhookBot(),
     });
     // O pedido com chargeback (a trava, 2026-12-04): nada foi gravado, e a resposta é só ela.
     if (result.code === 'CHARGEBACK_EXISTS') return NextResponse.json(result, { status });
@@ -787,7 +798,9 @@ export async function POST(request: NextRequest): Promise<NextResponse<SheetsApp
         // Marca sem Cosmos (ADR-015): só registro, com o pedido da Shopify. Antes do interruptor G8, que existe para
         // poupar o Cosmos — aqui não há Cosmos nem automação a desligar.
         if (ehMarcaSemCosmos(brand)) {
-            return await registrarMarcaSemCosmos({ marca: brand, data, body, testMode, travaChargeback, parcial, requestId });
+            return await registrarMarcaSemCosmos({
+                marca: brand, data, body, testMode, travaChargeback, parcial, requestId, emNomeDe: emailDeQuemChama(request.headers),
+            });
         }
         const marca = brand as SupportedBrand;
 

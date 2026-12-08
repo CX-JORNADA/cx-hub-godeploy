@@ -58,6 +58,11 @@ export interface PostResendWebhookInput {
     tentativaAnterior?: string;
     /** A trava do chargeback (`ProcessResendInput`): o bot e a tela, quando o corpo pede. */
     travaChargeback?: boolean;
+    /** Reenvio no Bling (Denavita e Gobeaute): ver `ProcessResendInput`. */
+    emNomeDe?: string;
+    shopifyOrderId?: string;
+    prazoDoBling?: number;
+    foraDoBling?: string;
 }
 
 export interface PostResendWebhookResult {
@@ -89,6 +94,10 @@ export async function postResendWebhook(
         registrarFalha: input.registrarFalha,
         tentativaAnterior: input.tentativaAnterior,
         travaChargeback: input.travaChargeback,
+        emNomeDe: input.emNomeDe,
+        shopifyOrderId: input.shopifyOrderId,
+        prazoDoBling: input.prazoDoBling,
+        foraDoBling: input.foraDoBling,
     });
     return violacaoDoModoTeste(testMode, resultado.body.code, resultado.body.sentToAPI, brand, resultado.body)
         ?? resultado;

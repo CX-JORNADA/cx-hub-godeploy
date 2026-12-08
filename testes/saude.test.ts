@@ -67,7 +67,7 @@ const postJson = (corpo: unknown): RequestInit => ({ method: "POST", headers: { 
 const duasHorasAtras = () => new Date(Date.now() - 2 * 60 * 60_000).toISOString();
 
 describe("GET /api/saude: o contrato", () => {
-  it("os 17 componentes do catálogo, cada um com os 10 campos; o app recém-medido responde 200", async () => {
+  it("os 18 componentes do catálogo, cada um com os 10 campos; o app recém-medido responde 200", async () => {
     rede();
     const r = await pedir(envDoApp(), "/api/saude");
     expect(r.status).toBe(200);
