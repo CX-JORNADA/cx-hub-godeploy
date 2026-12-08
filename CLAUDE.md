@@ -261,10 +261,10 @@ cron só para o catálogo sem o usuário pedir.
 
 ### A saúde (`/api/saude`)
 
-Pedido do Monitor da Black (17/11/2026), no mesmo contrato da `/api/saude` da Central de Tickets. São 17 componentes,
+Pedido do Monitor da Black (17/11/2026), no mesmo contrato da `/api/saude` da Central de Tickets. São 18 componentes,
 fechados com o usuário: 8 críticos (`app`, `fila_rodada`, `fila_entrega`, `reenvio`, `reembolso`, `cancelamento`,
-`bot_reenvio`, `consulta_pedido`) e 9 que só informam (`cache_rota_dados`, `backoffice`, `cotacao_bot`, desde
-2026-12-08, e as 6 dependências `dep_*`). A
+`bot_reenvio`, `consulta_pedido`) e 10 que só informam (`cache_rota_dados`, `backoffice`, `cotacao_bot`, desde
+2026-12-08, e as 7 dependências `dep_*`, com o `dep_bling` desde 2026-12-08). A
 rota responde 503 só com um crítico em `erro`. O leitor de fora chama com a `gdk_` do app. Regras e limites em
 `api/saude/regras.ts` e `docs/api.md`.
 
