@@ -42,6 +42,17 @@ export type AlertReason =
     | 'NOT_ELIGIBLE'
     /** Nome de transportadora fora do `CARRIER_MAP` **e** pedido sem identificador do Cosmos */
     | 'CARRIER_UNRESOLVED'
+    /**
+     * A cotação do bot (`COTACAO_NO_BOT=ligado`, 2026-12-08): nenhuma transportadora do cadastro da conta na Intelipost
+     * atende o CEP de entrega. Registrado sem automação; é dado do endereço, sem aviso.
+     */
+    | 'CARRIER_NO_COVERAGE'
+    /**
+     * A cotação do bot (`COTACAO_NO_BOT=ligado`, 2026-12-08) ficou sem resposta da Intelipost (chave sem escrita, limite,
+     * queda, tempo): o reenvio é recusado com 424 e **nada é gravado**. Repetir é seguro, e a próxima tentativa reaproveita
+     * o que já foi respondido.
+     */
+    | 'CARRIER_QUOTE_UNAVAILABLE'
     /** O `apiData` não foi montado a partir do pedido */
     | 'AUTOMATION_DATA_MISSING'
     /** `carrierId` ausente no corpo que iria ao ERP */

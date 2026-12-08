@@ -434,6 +434,15 @@ const GUIA_HTML = `
         resposta do Cosmos em duas tentativas, vale a Intelipost do Data Mart, que só recebe o reenvio cerca de 1 h depois;
         sem ele lá, nada é criado nem registrado (<code>API_ERROR</code>), e repetir é seguro. Assim, repetir depois de
         "o reenvio PODE ter sido criado" não cria uma segunda caixa. Na Vercel, a repetição criava outro reenvio.</td></tr>
+      <tr><td>Transportadora do reenvio do bot (<code>COTACAO_NO_BOT</code>, desde 08/12/2026)</td><td>Antes do Cosmos, o
+        servidor cota na <strong>Intelipost</strong> cada transportadora do cadastro da conta da marca para o CEP de
+        entrega, a original primeiro. Em <code>ligado</code>: a original que atende segue; a que não atende é trocada pela
+        <strong>de menor custo</strong> que atende, com a anotação nos comentários; nenhuma atendendo, o caso é registrado
+        sem automação (<code>reason: CARRIER_NO_COVERAGE</code>); a Intelipost sem resposta devolve
+        <span class="status s4xx">424</span> <code>CARRIER_QUOTE_UNAVAILABLE</code>, sem gravar nada, e repetir é seguro.
+        Em <code>simular</code>, nada muda: a decisão só vai ao log e, no <code>testMode</code>, ao
+        <code>apiPreview.cotacao</code>. Cada resposta da Intelipost vale 3 dias para o mesmo CEP, também em outro pedido.
+        Na Vercel, o reenvio ia sempre pela transportadora do pedido.</td></tr>
       <tr><td>Pedido da Gocreators (<code>GC104306BB</code>) em toda rota que recebe o pedido</td><td>Mande o
         <strong>GC inteiro</strong>. Os dígitos dele são os de outro pedido da mesma loja (o <code>#104306</code> da Barbour's
         é de 2024), então o GC é sempre o pedido inteiro: na Shopify (<code>name:GC…</code>), no Cosmos (o
@@ -614,6 +623,10 @@ const GUIA_HTML = `
       <tr><td><code>503 { "message": "Endpoint não configurado." }</code> no bot</td>
         <td>O <code>BOT_RESEND_SECRET</code> não está cadastrado no app</td><td>Cadastre o segredo no GoDeploy</td></tr>
       <tr><td>O bot estoura o tempo</td><td>O timeout do cliente é menor que 150 s</td><td>Aumente para pelo menos 160 s</td></tr>
+      <tr><td><code>424 { "code": "CARRIER_QUOTE_UNAVAILABLE" }</code> no bot</td><td>Com o <code>COTACAO_NO_BOT</code>
+        ligado, a Intelipost não respondeu à cotação do frete (chave sem escrita no GoAccess, limite de consultas, serviço
+        fora)</td><td>Repita: nada foi gravado, e o que a Intelipost já respondeu fica guardado. Se continuar, o time põe o
+        <code>COTACAO_NO_BOT</code> em <code>simular</code></td></tr>
       <tr><td><code>404 { "code": "NOT_FOUND" }</code></td><td>Caminho digitado errado</td><td>Confira na lista de endpoints ao lado</td></tr>
       <tr><td>Pedido não encontrado no <code>/api/shopify/orders</code></td><td>Não está na Shopify (60 dias) nem no Data
         Mart: número errado, pedido de outra marca, ou pedido de agora com o gateway fora do ar (o Data Mart leva horas

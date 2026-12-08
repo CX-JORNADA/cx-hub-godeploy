@@ -123,6 +123,8 @@ export type WebhookResponseCode =
     | 'OUT_OF_STOCK'
     /** Reenvio parcial recusado pela rota do bot: itens não conferem com o pedido (nada foi gravado) */
     | 'INVALID_ITEMS'
+    /** Só na rota do bot com `COTACAO_NO_BOT=ligado` (2026-12-08): a Intelipost não respondeu à cotação (424, nada gravado) */
+    | 'CARRIER_QUOTE_UNAVAILABLE'
     | 'UNKNOWN_ERROR';
 
 /**
@@ -153,6 +155,8 @@ export interface ResendApiPreview {
         state: string;
         postal_code: string;
     };
+    /** Só com `COTACAO_NO_BOT` em `simular` ou `ligado` (2026-12-08): a decisão da cotação na Intelipost (`previaDaCotacao`) */
+    cotacao?: Record<string, unknown>;
 }
 
 /**
@@ -166,6 +170,11 @@ export interface SheetsAppendResponse {
     apiPreview?: ResendApiPreview;
     /** Reenvio parcial (rota do bot): os itens que foram no reenvio, para o portal conferir */
     items?: Array<{ sku: string; quantity: number }>;
+    /**
+     * Rota do bot em modo de teste, quando a cotação decidiu não executar (nenhuma transportadora atende, ou a Intelipost
+     * não respondeu): a decisão da cotação. Quando executa, ela vem no `apiPreview.cotacao`.
+     */
+    cotacao?: Record<string, unknown>;
     /**
      * Por que não executou, em forma que **máquina** consegue ramificar (ADR-005).
      *

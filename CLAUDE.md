@@ -33,6 +33,8 @@ publicado no GoDeploy.
 - `api/cacheDaRotaDados.ts`: a cache das listas da rota dados no `env.DB` e a rota do cron que a renova.
 - `api/cacheDoCatalogo.ts`: a cópia do catálogo das marcas sem Cosmos no `env.DB` (a guarda que o `catalogoServer` usa)
   e a rodada que a renova, no `waitUntil` do cron da rota dados.
+- `api/cacheDaCotacao.ts`: a memória da cotação do bot no `env.DB` (o cadastro de cada conta na Intelipost, 6 h, e o
+  veredito de cada transportadora por conta, origem e CEP, 3 dias), a guarda que o `cotacaoServer` usa.
 - `api/conferenciaDoCosmos.ts`: o "a conferir" dos reenvios da tela resolvido no Cosmos, no `waitUntil` do cron do lote.
 - `api/saude/`: a `/api/saude`. `regras.ts` (puro: o catálogo, os desfechos e os níveis), `registro.ts` (anotar e
   gravar), `medidor.ts` (o envoltório do `fetch`), `pontos.ts` (os pontos de registro das rotas) e `rota.ts`.
@@ -109,7 +111,13 @@ O contrato é o da Vercel: os mesmos caminhos, métodos, corpos e respostas de s
   - falha fechada: sem `BOT_RESEND_SECRET` cadastrado, responde 503 para tudo;
   - os valores do `reason` são contrato com o Typebot, que decide a resposta à cliente por eles. Não renomeie;
   - organiza o trabalho para caber em 150 s;
-  - `BOT_RESEND_EXECUTE=off` desliga a execução no Cosmos sem deploy, e a linha continua sendo registrada.
+  - `BOT_RESEND_EXECUTE=off` desliga a execução no Cosmos sem deploy, e a linha continua sendo registrada;
+  - **a cotação na Intelipost (`COTACAO_NO_BOT`, decisão de 2026-12-08):** antes do Cosmos, cada transportadora do
+    cadastro da conta é cotada para o CEP de entrega pelo GoAccess (10 a cada 10 s). Em `simular` só vai ao log; em
+    `ligado`, a original que não atende é trocada pela de menor custo (com a anotação nos comentários), nenhuma
+    atendendo registra sem automação (`CARRIER_NO_COVERAGE`) e sem resposta volta `424 CARRIER_QUOTE_UNAVAILABLE`, sem
+    gravar nada. Cada resposta vale 3 dias para o mesmo CEP no `env.DB` (`api/cacheDaCotacao.ts`); o "sem resposta"
+    nunca é guardado. A chave precisa de escrita no GoAccess. Não ligue antes de saber como o Typebot trata o 424.
 - **A falha da tela registrada (`REGISTRAR_FALHA_DA_TELA=on`, decisões de 2026-11-27 e 2026-12-07):**
   - só nas 6 marcas do Cosmos no reenvio, e fora da Ápice no reembolso: nas outras, a falha volta sem registro;
   - a nova tentativa reaproveita o caso e a linha da que falhou, pelo `idSolicitacao` ou, sem ele, pelo pedido (o caso
@@ -238,9 +246,10 @@ cron só para o catálogo sem o usuário pedir.
 
 ### A saúde (`/api/saude`)
 
-Pedido do Monitor da Black (17/11/2026), no mesmo contrato da `/api/saude` da Central de Tickets. São 16 componentes,
+Pedido do Monitor da Black (17/11/2026), no mesmo contrato da `/api/saude` da Central de Tickets. São 17 componentes,
 fechados com o usuário: 8 críticos (`app`, `fila_rodada`, `fila_entrega`, `reenvio`, `reembolso`, `cancelamento`,
-`bot_reenvio`, `consulta_pedido`) e 8 que só informam (`cache_rota_dados`, `backoffice` e as 6 dependências `dep_*`). A
+`bot_reenvio`, `consulta_pedido`) e 9 que só informam (`cache_rota_dados`, `backoffice`, `cotacao_bot`, desde
+2026-12-08, e as 6 dependências `dep_*`). A
 rota responde 503 só com um crítico em `erro`. O leitor de fora chama com a `gdk_` do app. Regras e limites em
 `api/saude/regras.ts` e `docs/api.md`.
 

@@ -498,6 +498,27 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
     "J&T Express" em pedidos da Loggi. Sem o serviço do pedido no mapa (DiasLog RJ, Rede Sul), segue como antes.
   - **Testes:** `reenvios/buildBotResendData` (o exemplo de nome fora do mapa passou da Anjun Express à Rede Sul, e um
     teste confere que nenhum id se repete entre marcas).
+- **A cotação do reenvio do bot na Intelipost (2026-12-08, pedido do usuário, `COTACAO_NO_BOT`):** antes do Cosmos, a
+  transportadora do reenvio é cotada para o CEP de entrega, como a Central de Tickets faz. Em `simular` só vai ao log;
+  em `ligado`, a original que não atende é trocada pela de menor custo, nenhuma atendendo registra sem automação e a
+  Intelipost sem resposta volta 424 sem gravar nada. As regras estão em `docs/api.md`.
+  - **Arquivos novos:** `shared/lib/intelipost/cotacao.ts` (as regras puras: o cadastro, a leitura de cada resposta, a
+    fila de 10 a cada 10 s do GoAccess e a decisão), `shared/lib/intelipost/cotacaoServer.ts` (as chamadas, a remessa no
+    Data Mart e a memória, pela guarda `usarGuardaDaCotacao`, que o `worker.ts` instala com `api/cacheDaCotacao.ts`) e
+    `modules/reenvios/actions/cotacaoDoBot.ts` (o pedido para cotar, a troca no `apiData`, a prévia e a linha do log).
+  - **O que mudou em `app/api/reenvio/bot/route.ts`:** `cotarNoBot` (o modo, o segundo plano do `simular` pelo
+    `after()`, o log e a saúde) e `recusarSemCotacao` (o 424 com o aviso); a chamada vem depois das guardas e antes do
+    `postResendWebhook`; o `postarSemAutomacao` aceita a prévia da cotação; o `apiPreview` do `testMode` leva a
+    `cotacao`. A rota passou a importar `anotarSaude` de `api/saude/registro` (código de fora do `cxhub/`, como o
+    `api/next-server` e o `api/checagemCruzada`): a cotação não é um `fetch` que o medidor veja inteiro, e o
+    `anotarSaude` não lança nem espera.
+  - **O que mudou em `shared/lib/alerts/types.ts` e `policy.ts`:** `CARRIER_NO_COVERAGE` (sem aviso: é dado do
+    endereço) e `CARRIER_QUOTE_UNAVAILABLE` (alta, agrupado).
+  - **O que mudou em `modules/reenvios/types/sheets.ts`:** `CARRIER_QUOTE_UNAVAILABLE` no `WebhookResponseCode`, e a
+    `cotacao` no `ResendApiPreview` e no `SheetsAppendResponse`.
+  - **Testes:** novos `shared/cotacao.test.ts` (27 casos) e `integration/api-reenvio-bot-cotacao.test.ts` (15 casos: a
+    rota com a Intelipost falsa no `fetch`, nos 6 casos pedidos e no log sem o CEP inteiro nem a chave); fora do
+    `cxhub/`, `testes/cacheDaCotacao.test.ts` (12 casos: a guarda no `env.DB` e a memória de 6 h e de 3 dias).
 
 ## Testes
 

@@ -16,6 +16,7 @@
 
 // Primeiro import de propósito: o process.env que o código do CX Hub lê precisa existir antes de ele ser avaliado.
 import { atualizarAmbiente } from "./api/ambiente";
+import { guardaDaCotacaoNoBanco } from "./api/cacheDaCotacao";
 import { CAMINHO_DA_CACHE, leitorComCache, rotaDaCacheDaRotaDados } from "./api/cacheDaRotaDados";
 import { guardaNoBanco, rodadaDosCatalogos } from "./api/cacheDoCatalogo";
 import { dependenciasDaConferencia, rodadaDaConferenciaDoCosmos } from "./api/conferenciaDoCosmos";
@@ -36,6 +37,7 @@ import { usarFonteDaRotaDados } from "./backoffice/servidor/rotaDados";
 import { usarGuardaDoCatalogo } from "./cxhub/shared/lib/datamart/catalogoServer";
 import { usarTransporteDaFila } from "./cxhub/shared/lib/fila/client";
 import { buscarDadosDoFormulario, buscarDadosDoFormularioAoVivo, usarLeitorDaRotaDados } from "./cxhub/shared/lib/formDataApi";
+import { usarGuardaDaCotacao } from "./cxhub/shared/lib/intelipost/cotacaoServer";
 import { tratar } from "./servidor/app";
 import { type Banco, banco, type BancoBruto } from "./servidor/banco";
 import { lerConfig, type Segredos } from "./servidor/config";
@@ -88,6 +90,8 @@ usarLeitorDaRotaDados(leitorComCache(() => depsDoIsolate().db, () => relogioDoSi
 usarFonteDaRotaDados(origem => buscarDadosDoFormulario(origem, 8_000));
 // O catálogo das marcas sem Cosmos pela cópia do env.DB, que o cron renova: a tela não espera o Data Mart.
 usarGuardaDoCatalogo(guardaNoBanco(() => depsDoIsolate().db));
+// A memória da cotação do bot (o cadastro da conta e os vereditos por CEP): a próxima tentativa só pergunta o que faltou.
+usarGuardaDaCotacao(guardaDaCotacaoNoBanco(() => depsDoIsolate().db, () => relogioDoSistema.agora()));
 
 const TEMPO_DA_ROTA_DADOS_NO_CRON_MS = 10_000;
 const CAMINHO_DA_RODADA = "/api/v1/interno/lote";

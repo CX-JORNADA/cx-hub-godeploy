@@ -29,9 +29,9 @@ beforeEach(() => {
 });
 
 describe("catálogo", () => {
-  it("16 componentes, ids únicos, e os críticos são as funções (as dependências só informam)", () => {
-    expect(CATALOGO).toHaveLength(16);
-    expect(new Set(CATALOGO.map(c => c.id)).size).toBe(16);
+  it("17 componentes, ids únicos, e os críticos são as funções (as dependências só informam)", () => {
+    expect(CATALOGO).toHaveLength(17);
+    expect(new Set(CATALOGO.map(c => c.id)).size).toBe(17);
     expect(CATALOGO.filter(c => c.critico).map(c => c.id)).toEqual([
       "app", "fila_rodada", "fila_entrega", "reenvio", "reembolso", "cancelamento", "bot_reenvio", "consulta_pedido",
     ]);

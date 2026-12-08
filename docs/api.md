@@ -393,6 +393,54 @@ quer dizer "registrado, não repita", e o chamador depende disso.
   - **O mapa:** ganhou DiasLog Standard, Anjun Express e Log Serviços nas 6 marcas. A Rituária passou aos ids da
     organização 9 (até a v36 eram os da Barbour's, e o Cosmos gravava o reenvio com o carrier do pedido original).
   - **Código:** `cxhub/modules/reenvios/actions/carrierMap.ts` e `buildBotResendData.ts`.
+- **A cotação do reenvio do bot na Intelipost (`COTACAO_NO_BOT`, 2026-12-08).**
+  - **O problema:** o reenvio saía pela transportadora do pedido sem saber se ela atende o CEP de entrega (o endereço
+    novo do bot pode ser de outra região). A Central de Tickets já cota assim.
+  - **O secret:** `COTACAO_NO_BOT` = `desligado` (ou ausente: nada muda, nenhuma chamada), `simular` ou `ligado`. Outro
+    valor vale desligado, com a linha no log. Comece em `simular`.
+  - **Quando:** só no reenvio que iria ao Cosmos, depois das guardas e antes do dedup do registro. Em `simular`, roda
+    depois da resposta (`after()`, teto de 25 s), sem atrasar o bot; no `testMode`, roda antes e a decisão vem no
+    `apiPreview.cotacao`. Em `ligado`, roda antes do Cosmos com o que sobra da fase do Cosmos (até 60 s), sem tocar na
+    reserva das postagens.
+  - **A pergunta:** pelo GoAccess, com a `INTELIPOST_COTACAO_KEY` ou, sem ela, a `INTELIPOST_GATEWAY_KEY` (a que for
+    usada precisa da escrita liberada: é um POST). O cadastro da conta é o `GET {base}/{marca}/info`
+    (`content.delivery_methods`); a transportadora fora dele conta como "não atende" e não é perguntada. Cada uma do
+    cadastro é um `POST {base}/{marca}/quote_by_product` com `delivery_method_ids: [id]`, a original primeiro, 4 de cada
+    vez, numa fila de 10 a cada 10 s (o limite do GoAccess). O 429 espera o `Retry-After` (até 3 s) e volta à fila; a
+    falha de rede, de tempo ou 5xx tem uma nova tentativa; cada chamada tem teto de 8 s.
+  - **O corpo:** o da Central. A origem, o peso, o valor e o canal saem da remessa mais recente do pedido com peso em
+    `gold.fct_intelipost_orders` (teto de 4 s); sem ela, o CEP do CD do pedido (ES 29170-740, RJ 21535-501) e 1 kg. O
+    destino é o CEP do reenvio (o endereço novo do bot ou o do pedido). Os itens são os do reenvio, com SKU,
+    quantidade e preço.
+  - **A leitura:** "atende" é o 200 com o id em `delivery_options` (com o custo da transportadora e o prazo em dias
+    úteis); "não atende" é o 400 `quote.no.delivery.options` ou o 200 sem o id; o resto é "sem resposta" (401, 403
+    `write_not_allowed`, 429 além do prazo, 5xx, tempo).
+  - **A decisão:**
+    - a original atende: segue com ela;
+    - não atende, ou está fora do cadastro: troca pela de menor custo que atende e tem chave no `CARRIER_MAP` da marca
+      (empate: o menor prazo, depois a ordem do cadastro). A troca vai ao `carrierId` e ao `carrierServiceName`, à
+      coluna da transportadora do reenvio e aos comentários: `[CXHub] Original X não atende o CEP 01310-xxx na
+      Intelipost; reenvio por Y (cotação: R$ 12,30, 6 dias úteis)` (pedido do usuário em 07/12);
+    - nenhuma atende: registro sem automação, `reason: CARRIER_NO_COVERAGE`, sem aviso (é dado do endereço);
+    - sem resposta da original, do cadastro ou, sem nenhuma que atenda, de outra: `424 CARRIER_QUOTE_UNAVAILABLE`, nada
+      gravado, com aviso ao Slack. Exceção deliberada à garantia da linha: reenviar sem saber se a transportadora
+      atende é o que a cotação evita, e a nova tentativa resolve.
+  - **A memória (`env.DB`, `api/cacheDaCotacao.ts`):** o cadastro de cada conta vale 6 h (`cache_cotacao_cadastro`); se a
+    `/info` falhar, vale o guardado, mesmo velho. O veredito de cada transportadora (atende, com custo e prazo, ou não
+    atende) vale 3 dias por conta, origem, CEP e transportadora (`cache_cotacao_veredito`): o mesmo CEP em outro pedido
+    não pergunta de novo (pedido do usuário em 07/12). O "sem resposta" nunca é guardado. A poda apaga o veredito de
+    mais de 3 dias, no máximo uma vez por hora. A guarda fora do ar vale como sem memória.
+  - **Log e saúde:** uma linha por cotação, `[Cotação no bot] <marca> <pedido> (<modo>): original … ; N atendem, …;
+    [faria: ]<decisão>; CEP 01310-xxx; …`, sem o CEP inteiro (o CEP que a Intelipost repetir na mensagem de erro também
+    sai mascarado) e sem a chave. O componente `cotacao_bot` (não crítico) conta a cotação sem resposta como erro, fora
+    do `testMode`; o `dep_gateway` mede as chamadas.
+  - **Achado da Central (08/12):** desde 06/12, a Intelipost não cota nenhuma transportadora do CD ES para a Zona Sul de
+    São Paulo, São Caetano, São Bernardo, Diadema, Cotia e Taubaté (contas lescent e beautyhub). Em `ligado`, esses
+    casos viram "nenhuma atende" (registro sem automação). A Central somou a cotação do site da Gobeaute como reserva;
+    aqui ela não existe. Os logs do `simular` mostram quantos casos isso pega antes de ligar.
+  - **Código:** `cxhub/shared/lib/intelipost/cotacao.ts` (as regras puras), `cotacaoServer.ts` (as chamadas e a
+    memória), `cxhub/modules/reenvios/actions/cotacaoDoBot.ts` (a ligação com o reenvio), `cotarNoBot` e
+    `recusarSemCotacao` na rota do bot, e `api/cacheDaCotacao.ts`.
 - **O dedup de 24 h com o Data Mart fora decide só pela fila (2026-12-01).**
   - **O problema:** o dedup lê a fila (o `env.DB`) e a raw (o Data Mart, pelo Metabase). Com a réplica do Data Mart
     saturada, a raw não respondia em 5 s, e o reenvio e o reembolso eram recusados: `503` na checagem cruzada, linha
@@ -513,7 +561,7 @@ cerca de 30 s depois da resposta, e os tetos cabem nisso.
 ## Saúde (`GET /api/saude`)
 
 Pedido do Monitor da Black (17/11/2026): saber se cada função está de pé, e não só se o app responde. O contrato é o
-mesmo da `/api/saude` da Central de Tickets: 16 componentes, cada um com `nivel` (`ok`, `alerta`, `erro`),
+mesmo da `/api/saude` da Central de Tickets: 17 componentes (o `cotacao_bot` entrou em 08/12/2026), cada um com `nivel` (`ok`, `alerta`, `erro`),
 `ultimo_sucesso`, `ultima_tentativa`, `erros_ultima_hora`, `pendentes`, `detalhe`, `critico` e `tipo`. Responde 503
 só quando um componente crítico está em `erro`, em até ~4 s. O `HEAD` responde o mesmo status, sem corpo.
 
@@ -527,6 +575,7 @@ só quando um componente crítico está em `erro`, em até ~4 s. O `HEAD` respon
 | `consulta_pedido` | sim | 5 buscas na hora sem achar nenhum pedido | 1 falha na hora |
 | `cache_rota_dados` | não | 30 min sem renovar | 15 min |
 | `backoffice` | não | 3 falhas ao salvar ou desfazer na hora | 1 falha |
+| `cotacao_bot` | não | 3 cotações do bot sem resposta da Intelipost na hora, nenhuma com resposta | 1 sem resposta |
 | `dep_airflow`, `dep_cosmos`, `dep_sheets`, `dep_datamart`, `dep_gateway`, `dep_rota_dados` | não | 2 falhas seguidas | 1 falha, ou resposta lenta |
 
 Como cada desfecho é medido (código em `api/saude/`):
@@ -541,8 +590,8 @@ Como cada desfecho é medido (código em `api/saude/`):
 - **As dependências pelo `fetch` global:** o `worker.ts` põe um envoltório na frente dele (`api/saude/medidor.ts`), que
   olha só o host e anota o desfecho, sem mudar a chamada. Assim o `cxhub/` não foi editado. O 401/403 do Cosmos é o token
   de quem chama, e não conta. O `dep_gateway` mede os hosts da `SHOPIFY_GATEWAY_URL` e da `INTELIPOST_GATEWAY_URL`
-  (desde 2026-11-23; antes, o do integrations-gateway inteiro): a Shopify e, desde 2026-11-19, a Intelipost ao vivo; o
-  400/404 da Intelipost (envio que não existe) não é falha, e a chave recusada (401 ou 403) é. Sem nenhuma chamada há
+  (desde 2026-11-23; antes, o do integrations-gateway inteiro): a Shopify, desde 2026-11-19 a Intelipost ao vivo e, desde
+  2026-12-08, a cotação do bot; o 400/404 da Intelipost (envio que não existe, transportadora que não atende) não é falha, e a chave recusada (401 ou 403) é. Sem nenhuma chamada há
   15 min, a rota faz uma sonda só de leitura: a DAG no Airflow (que
   também diz se ela está pausada) e `select 1` no Data Mart. O Cosmos não tem sonda.
 - **Gravação:** `anotarSaude` guarda em memória; o `worker.ts` grava no fim de cada requisição e de cada tarefa do

@@ -61,6 +61,10 @@ export const CATALOGO: RegraComponente[] = [
   // Com a rota dados fora, quem lê usa a última resposta boa por até 24 h: a cache parada não para o app.
   { id: "cache_rota_dados", nome: "Cache da rota dados (cron a cada 5 min)", tipo: "cron", critico: false, erroMin: 30, alertaMin: 15 },
   { id: "backoffice", nome: "Edições do backoffice (salvar e desfazer)", tipo: "demanda", critico: false },
+  // A cotação do bot na Intelipost (08/12/2026, COTACAO_NO_BOT em simular ou ligado): erro é a cotação sem resposta (chave
+  // sem escrita, limite, Intelipost fora). Não é crítico: em simular nada depende dela, e em ligado o bot recebe 424 e o
+  // aviso vai ao Slack.
+  { id: "cotacao_bot", nome: "Cotação de frete do bot na Intelipost (COTACAO_NO_BOT)", tipo: "demanda", critico: false },
   { id: "dep_airflow", nome: "Airflow", tipo: "dependencia", critico: false, lentaMs: 5000 },
   { id: "dep_cosmos", nome: "Cosmos", tipo: "dependencia", critico: false, lentaMs: 3000 },
   { id: "dep_sheets", nome: "Google Planilhas", tipo: "dependencia", critico: false, lentaMs: 4000 },

@@ -1,5 +1,17 @@
-import { NextRequest, NextResponse } from '../../../../../api/next-server';
+import { after, NextRequest, NextResponse } from '../../../../../api/next-server';
 import { checarOutroTipo, pedeChecagemCruzada, pedeTravaChargeback } from '../../../../../api/checagemCruzada';
+import { anotarSaude } from '../../../../../api/saude/registro';
+import type { NormalizedOrder } from '../../../../shared/types/index';
+import { modoDaCotacao, type ModoDaCotacao } from '../../../../shared/lib/intelipost/cotacao';
+import { cotarReenvio, PRAZO_DA_COTACAO_MS, type CotacaoDoReenvio } from '../../../../shared/lib/intelipost/cotacaoServer';
+import {
+    aplicarTroca,
+    linhaDaCotacao,
+    pedidoParaCotar,
+    podeUsarNoMapa,
+    previaDaCotacao,
+    semCobertura,
+} from '../../../../modules/reenvios/actions/cotacaoDoBot';
 import type { MarcaCxHub, ResendSubmissionData, SheetsAppendResponse, SupportedBrand } from '../../../../modules/reenvios/types/index';
 import type { MarcaSemCosmos } from '../../../../shared/lib/constants';
 import { ehMarcaSemCosmos } from '../../../../shared/lib/constants';
@@ -351,8 +363,10 @@ async function postarSemAutomacao(input: {
     travaChargeback?: boolean;
     reprovacao: Reprovacao;
     requestId: string;
+    /** Só no modo de teste: a decisão da cotação que levou ao registro sem automação. */
+    cotacao?: Record<string, unknown>;
 }): Promise<NextResponse<SheetsAppendResponse>> {
-    const { brand, data, testMode, travaChargeback, reprovacao, requestId } = input;
+    const { brand, data, testMode, travaChargeback, reprovacao, requestId, cotacao } = input;
     console.warn('[Reenvio Bot API] Degradando para registro sem automação:', reprovacao.motivo);
 
     const enviado = stripAutomation(anotarCausa(data, reprovacao));
@@ -391,8 +405,111 @@ async function postarSemAutomacao(input: {
     });
 
     return NextResponse.json(
-        { ...result, message: [reprovacao.motivo, result.message].filter(Boolean).join(' — '), reason },
+        { ...result, message: [reprovacao.motivo, result.message].filter(Boolean).join(' — '), reason, ...(cotacao ? { cotacao } : {}) },
         { status }
+    );
+}
+
+// ─── A cotação na Intelipost (2026-12-08, decisão deste app) ───────────────────────────────────────
+// Antes de o reenvio ir ao Cosmos, a transportadora é cotada para o CEP de entrega (regras em
+// `shared/lib/intelipost/cotacao.ts`). O secret `COTACAO_NO_BOT` decide o que acontece com a decisão:
+// - `desligado` (ou ausente): nada muda, nenhuma chamada;
+// - `simular`: cota depois da resposta (o bot não espera) e só registra no log o que faria; no modo de teste, cota antes e
+//   devolve a decisão no `apiPreview.cotacao`, sem aplicar;
+// - `ligado`: cota antes do Cosmos e aplica: a original atende ⇒ segue; não atende ⇒ troca pela de menor custo, com a
+//   anotação; nenhuma atende ⇒ registro sem automação (`CARRIER_NO_COVERAGE`); sem resposta ⇒ 424
+//   `CARRIER_QUOTE_UNAVAILABLE`, sem gravar nada.
+
+/** O teto da cotação em segundo plano: o Worker segura o `waitUntil` até ~30 s depois da resposta. */
+const PRAZO_EM_SEGUNDO_PLANO_MS = 25_000;
+
+interface CotacaoNoBot {
+    cotacao: CotacaoDoReenvio;
+    modo: ModoDaCotacao;
+    /** Só no modo de teste. */
+    previa?: Record<string, unknown>;
+}
+
+/**
+ * Roda a cotação conforme o `COTACAO_NO_BOT`, com o log de uma linha e a saúde (`cotacao_bot`, fora do modo de teste).
+ * null: desligada, sem `apiData` para cotar, ou rodando em segundo plano (simular fora do teste). Nunca lança: a cotação
+ * devolve "sem resposta" no lugar do erro.
+ */
+async function cotarNoBot(input: {
+    marca: SupportedBrand;
+    orderData: NormalizedOrder;
+    data: ResendSubmissionData;
+    testMode: boolean;
+    /** O fim da fase Cosmos: a cotação usa o que sobrou dela, e não mexe na reserva das postagens. */
+    deadline: number;
+}): Promise<CotacaoNoBot | null> {
+    const { marca, orderData, data, testMode, deadline } = input;
+    const { modo, invalido } = modoDaCotacao(process.env.COTACAO_NO_BOT);
+    if (invalido) console.warn(`[Reenvio Bot API] COTACAO_NO_BOT="${invalido}" não é desligado, simular nem ligado: a cotação fica desligada`);
+    if (modo === 'desligado') return null;
+
+    const emSegundoPlano = modo === 'simular' && !testMode;
+    const agora = Date.now();
+    const prazo = emSegundoPlano ? agora + PRAZO_EM_SEGUNDO_PLANO_MS : Math.min(agora + PRAZO_DA_COTACAO_MS, deadline);
+    const pedido = pedidoParaCotar(marca, orderData, data, prazo);
+    if (!pedido) return null;
+
+    const rodar = async (): Promise<CotacaoDoReenvio> => {
+        const cotacao = await cotarReenvio(pedido, podeUsarNoMapa(marca));
+        console.log(`[Cotação no bot] ${linhaDaCotacao(marca, pedido.numeroPedido, pedido.destino, cotacao, modo)}`);
+        if (!testMode) {
+            const d = cotacao.decisao;
+            anotarSaude('cotacao_bot', d.tipo === 'sem_resposta' ? 'erro' : 'ok', {
+                erro: d.tipo === 'sem_resposta' ? d.motivo : undefined,
+                duracaoMs: cotacao.ms,
+            });
+        }
+        return cotacao;
+    };
+    if (emSegundoPlano) {
+        after(rodar);
+        return null;
+    }
+    const cotacao = await rodar();
+    return { cotacao, modo, ...(testMode ? { previa: previaDaCotacao(marca, cotacao, modo) } : {}) };
+}
+
+/**
+ * A cotação ficou sem resposta com `COTACAO_NO_BOT=ligado`: recusa **sem gravar nada** (pedido do usuário em 07/12/2026).
+ * Exceção deliberada ao INV-05, como a dos itens: reenviar pela original sem saber se ela atende o CEP é o que a cotação
+ * existe para evitar, e registrar sem automação jogaria na fila humana um caso que a próxima tentativa resolve. O que já
+ * foi respondido fica na memória por 3 dias: a nova tentativa só pergunta o que faltou. Avisa, porque é sistema quebrado.
+ */
+async function recusarSemCotacao(input: {
+    motivo: string;
+    requestId: string;
+    brand: SupportedBrand;
+    data: ResendSubmissionData;
+    testMode: boolean;
+    cotacao?: Record<string, unknown>;
+}): Promise<NextResponse<SheetsAppendResponse>> {
+    const { motivo, requestId, brand, data, testMode, cotacao } = input;
+    console.warn('[Reenvio Bot API] Cotação sem resposta — reenvio recusado sem gravar:', motivo);
+    await avisar({
+        reason: 'CARRIER_QUOTE_UNAVAILABLE',
+        motivo: 'A cotação de frete na Intelipost ficou sem resposta — o reenvio foi recusado (424) e nada foi gravado',
+        requestId,
+        brand,
+        numeroPedido: data.numeroPedido || undefined,
+        cosmosId: data.cosmosId || undefined,
+        idAtendimento: data.idAtendimento || undefined,
+        testMode,
+        detalhe: motivo,
+    });
+    return NextResponse.json(
+        {
+            code: 'CARRIER_QUOTE_UNAVAILABLE',
+            message: 'Não foi possível cotar o frete na Intelipost — nada foi registrado nem reenviado. Repetir é seguro.',
+            sentToAPI: false,
+            reason: 'CARRIER_QUOTE_UNAVAILABLE',
+            ...(cotacao ? { cotacao } : {}),
+        },
+        { status: 424 }
     );
 }
 
@@ -768,6 +885,32 @@ export async function POST(request: NextRequest): Promise<NextResponse<SheetsApp
             return await postarSemAutomacao({ brand: marca, data: submissionData, testMode, travaChargeback, reprovacao, requestId });
         }
 
+        // ─── Cotação na Intelipost (`COTACAO_NO_BOT`, 2026-12-08) ──────────────────────────────
+        // Depois das guardas: só cota o que iria ao Cosmos. Aplica a decisão só com `ligado`.
+        const cotada = await cotarNoBot({ marca, orderData, data: submissionData, testMode: testMode === true, deadline: deadlineCosmos });
+        const previaCotacao = cotada?.previa;
+        if (cotada && cotada.modo === 'ligado') {
+            const decisao = cotada.cotacao.decisao;
+            if (decisao.tipo === 'troca') {
+                submissionData = aplicarTroca(marca, submissionData, decisao);
+            } else if (decisao.tipo === 'nenhuma_atende') {
+                const { motivo, detalhe } = semCobertura(cotada.cotacao, submissionData.apiData?.shippingAddress.postal_code || '');
+                return await postarSemAutomacao({
+                    brand: marca,
+                    data: submissionData,
+                    testMode,
+                    travaChargeback,
+                    reprovacao: { reason: 'CARRIER_NO_COVERAGE', motivo, detalhe },
+                    requestId,
+                    cotacao: previaCotacao,
+                });
+            } else if (decisao.tipo === 'sem_resposta') {
+                return await recusarSemCotacao({
+                    motivo: decisao.motivo, requestId, brand: marca, data: submissionData, testMode: testMode === true, cotacao: previaCotacao,
+                });
+            }
+        }
+
         // ─── Caminho executando ──────────────────────────────────────────────────────────────
         const { body: result, status } = await postResendWebhook({
             brand: marca,
@@ -825,7 +968,15 @@ export async function POST(request: NextRequest): Promise<NextResponse<SheetsApp
         // primeira remessa real. Só em modo de teste, e só quando havia automação a prever.
         if (testMode === true && submissionData.apiData) {
             return NextResponse.json(
-                { ...result, ...itensParciais, apiPreview: { ...submissionData.apiData, valorReenvio: submissionData.valorReenvio } },
+                {
+                    ...result,
+                    ...itensParciais,
+                    apiPreview: {
+                        ...submissionData.apiData,
+                        valorReenvio: submissionData.valorReenvio,
+                        ...(previaCotacao ? { cotacao: previaCotacao } : {}),
+                    },
+                },
                 { status }
             );
         }
