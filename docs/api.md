@@ -57,7 +57,7 @@ não é `gdk_`.
 | GET | `/api/datamart/order-context?brand=apice\|yenzah\|denavita&order=` | O que o servidor vai gravar para o pedido (ADR-018): `nf` e `nfStatus` (`achada`, com o `nfOrigem`: `datamart`, `shopify` ou `intelipost`; `ausente`; ou `desconhecida`, com o `nfMotivo`: `sem_resposta`, `nf_fora_do_data_mart` ou `pedido_cancelado_no_tiny`), `cd`, `statusSugerido`, `avisos`, a composição dos `kits` e o que ficou em `naoConferidos`. Data Mart fora dá 200 com `desconhecida`, não erro. Sem cache |
 | GET | `/api/resend/data?origin=reenvio\|reembolso\|logistica` | Os dropdowns do formulário (app `rota-dados-cxhub`) |
 | POST | `/api/sheets/append` | Registra um reenvio da tela: dedup de 24 h (com a conferência no Data Mart junto, nas três sem Cosmos com planilha), Cosmos (`POST /resend`), fila e planilha. `testMode: true` não grava. O `data.fotoAvaria` (booleano, opcional) vai à fila como `foto_avaria`. `travaChargeback: true` barra o pedido com chargeback (`CHARGEBACK_EXISTS`, veja abaixo) |
-| POST | `/api/reenvio/bot` | O reenvio do Typebot: busca o pedido, aplica as guardas e registra; toda dúvida vira registro sem automação. `testMode: true` não grava. `crossDedup: true` barra o pedido com reembolso (`REFUND_EXISTS`, veja abaixo). `travaChargeback: true` barra o pedido com chargeback (`CHARGEBACK_EXISTS`) |
+| POST | `/api/reenvio/bot` | O reenvio do Typebot: busca o pedido, aplica as guardas e registra; toda dúvida vira registro sem automação. `testMode: true` não grava. `crossDedup: true` barra o pedido com reembolso (`REFUND_EXISTS`, veja abaixo). `travaChargeback: true` barra o pedido com chargeback (`CHARGEBACK_EXISTS`). Com a cotação ligada, `retryNoCoverage: true` faz o "nenhuma transportadora atende" responder `CARRIER_NO_COVERAGE` sem gravar nada, e a decisão da cotação volta no `cotacao` (veja "A cotação do reenvio do bot") |
 | POST | `/api/refund/submit` | Registra um reembolso: chave Pix gravada como veio (toda marca com planilha), dedup de 24 h com a conferência no Data Mart junto, fila e planilha. O `data.damagePhotoSent` (booleano, opcional) vai à fila como `foto_avaria`. `crossDedup: true` barra o pedido com reenvio (`RESEND_EXISTS`, veja abaixo). `travaChargeback: true` barra o pedido com chargeback (`CHARGEBACK_EXISTS`) |
 | POST | `/api/cancellation/submit` | Registra um cancelamento junto do reenvio ou do reembolso: fila e planilha |
 | POST | `/api/refund/cancel` | Cancela o reembolso mais recente do pedido (fila, depois planilha) |
@@ -399,9 +399,9 @@ quer dizer "registrado, não repita", e o chamador depende disso.
   - **O secret:** `COTACAO_NO_BOT` = `desligado` (ou ausente: nada muda, nenhuma chamada), `simular` ou `ligado`. Outro
     valor vale desligado, com a linha no log. Comece em `simular`.
   - **Quando:** só no reenvio que iria ao Cosmos, depois das guardas e antes do dedup do registro. Em `simular`, roda
-    depois da resposta (`after()`, teto de 25 s), sem atrasar o bot; no `testMode`, roda antes e a decisão vem no
-    `apiPreview.cotacao`. Em `ligado`, roda antes do Cosmos com o que sobra da fase do Cosmos (até 60 s), sem tocar na
-    reserva das postagens.
+    depois da resposta (`after()`, teto de 25 s), sem atrasar o bot; no `testMode`, roda antes e a decisão vem na
+    resposta (veja "A decisão na resposta"). Em `ligado`, roda antes do Cosmos com o que sobra da fase do Cosmos (até
+    60 s), sem tocar na reserva das postagens.
   - **A pergunta:** pelo GoAccess, com a `INTELIPOST_COTACAO_KEY` ou, sem ela, a `INTELIPOST_GATEWAY_KEY` (a que for
     usada precisa da escrita liberada: é um POST). O cadastro da conta é o `GET {base}/{marca}/info`
     (`content.delivery_methods`); a transportadora fora dele conta como "não atende" e não é perguntada. Cada uma do
@@ -421,10 +421,29 @@ quer dizer "registrado, não repita", e o chamador depende disso.
       (empate: o menor prazo, depois a ordem do cadastro). A troca vai ao `carrierId` e ao `carrierServiceName`, à
       coluna da transportadora do reenvio e aos comentários: `[CXHub] Original X não atende o CEP 01310-xxx na
       Intelipost; reenvio por Y (cotação: R$ 12,30, 6 dias úteis)` (pedido do usuário em 07/12);
-    - nenhuma atende: registro sem automação, `reason: CARRIER_NO_COVERAGE`, sem aviso (é dado do endereço);
+    - nenhuma atende: registro sem automação, `reason: CARRIER_NO_COVERAGE`, sem aviso (é dado do endereço). Com
+      `"retryNoCoverage": true` no corpo (só o booleano `true`; a string `"true"` não vale, como no `crossDedup`), nada
+      é gravado: `200 { code: "CARRIER_NO_COVERAGE", reason: "CARRIER_NO_COVERAGE", sentToAPI: false, message, cotacao }`,
+      com a mensagem `Nenhuma transportadora atende o CEP na Intelipost — nada foi registrado nem reenviado (<detalhe>)`
+      (o detalhe é o da linha do registro: o CEP mascarado, a original e as que não atendem). Sem aviso ao Slack e
+      neutro na saúde. A resposta sai antes do registro, então o dedup de 24 h e a trava do chargeback não chegam a
+      rodar (o `crossDedup` roda antes da cotação e vale). Quem manda o campo é o extravios-gobeaute (pedido de
+      08/12/2026), que tenta de novo depois: o "não atende" fica na memória por 3 dias, então a nova tentativa antes
+      disso recebe a mesma resposta sem perguntar à Intelipost. O Typebot e a tela não mandam o campo, e para eles nada
+      muda;
     - sem resposta da original, do cadastro ou, sem nenhuma que atenda, de outra: `424 CARRIER_QUOTE_UNAVAILABLE`, nada
       gravado, com aviso ao Slack. Exceção deliberada à garantia da linha: reenviar sem saber se a transportadora
       atende é o que a cotação evita, e a nova tentativa resolve.
+  - **A decisão na resposta (`cotacao`, 2026-12-08, pedido do extravios-gobeaute):** sempre que a cotação roda antes da
+    resposta (`ligado`, ou o `testMode` em `simular` ou `ligado`), a resposta traz `cotacao`: `modo`, `decisao`
+    (`original_atende`, `troca`, `nenhuma_atende` ou `sem_resposta`), `original`, `transportadora` e `porque` (na
+    troca), `porque` (em `nenhuma_atende`), `motivo` (em `sem_resposta`), `atendem` (`nome`, `preco`, `prazoDias`),
+    `naoAtendem`, `semResposta`, `cadastro`, `origemEstimada` e `pesoEstimado`. Vem em toda resposta que sai depois da
+    cotação: o sucesso, o registro sem automação (o `CARRIER_NO_COVERAGE`, com ou sem o `retryNoCoverage`, e também o
+    `ERP_REFUSED` depois de uma troca), o `DUPLICATE_RESEND` e o 424. No `testMode` vem também no `apiPreview.cotacao`,
+    como antes. Só a recusa do chargeback (`CHARGEBACK_EXISTS`) volta sozinha, sem ela. Nunca leva o CEP nem a chave (a
+    mensagem da Intelipost que repetir o CEP sai mascarada). Em `simular` fora do `testMode` não vem, porque a cotação
+    roda depois da resposta; nas marcas sem Cosmos também não, porque não há cotação.
   - **A memória (`env.DB`, `api/cacheDaCotacao.ts`):** o cadastro de cada conta vale 6 h (`cache_cotacao_cadastro`); se a
     `/info` falhar, vale o guardado, mesmo velho. O veredito de cada transportadora (atende, com custo e prazo, ou não
     atende) vale 3 dias por conta, origem, CEP e transportadora (`cache_cotacao_veredito`): o mesmo CEP em outro pedido
@@ -439,8 +458,9 @@ quer dizer "registrado, não repita", e o chamador depende disso.
     casos viram "nenhuma atende" (registro sem automação). A Central somou a cotação do site da Gobeaute como reserva;
     aqui ela não existe. Os logs do `simular` mostram quantos casos isso pega antes de ligar.
   - **Código:** `cxhub/shared/lib/intelipost/cotacao.ts` (as regras puras), `cotacaoServer.ts` (as chamadas e a
-    memória), `cxhub/modules/reenvios/actions/cotacaoDoBot.ts` (a ligação com o reenvio), `cotarNoBot` e
-    `recusarSemCotacao` na rota do bot, e `api/cacheDaCotacao.ts`.
+    memória), `cxhub/modules/reenvios/actions/cotacaoDoBot.ts` (a ligação com o reenvio e a `previaDaCotacao`),
+    `cotarNoBot` e `recusarSemCotacao` na rota do bot, `pedeRetentarSemCobertura` em `api/checagemCruzada.ts` e
+    `api/cacheDaCotacao.ts`.
 - **A DiasLog SP desativada (2026-12-08).**
   - **O problema:** o CD SP fechou em 03/2026, e a DiasLog SP (`EXPRESSO_DIASLOG_SP`, id 21196 na Intelipost) saiu do
     cadastro das contas (o `GET /info` de 04/12). Mesmo assim, o CX Hub criou cerca de 169 reenvios por ela desde 13/11:
@@ -659,7 +679,7 @@ Como cada desfecho é medido (código em `api/saude/`):
 
 - **Onde a função termina, nunca pelo HTTP da rota.** Os envios e o bot pelo `code` do corpo, com a mesma régua do
   `desfechoEnvioCxHub` da Central (`SHEET_WRITE_FAILED` é registro, porque a fila guardou). O que é dado de quem chama
-  (400, 409, 422, duplicado, estoque, os `*_EXISTS` e o `CHARGEBACK_EXISTS`) é neutro, e o ensaio (`testMode`) não conta. A busca pelo pedido achado. A rodada
+  (400, 409, 422, duplicado, estoque, os `*_EXISTS`, o `CHARGEBACK_EXISTS` e o `CARRIER_NO_COVERAGE` do bot) é neutro, e o ensaio (`testMode`) não conta. A busca pelo pedido achado. A rodada
   do lote e a da cache pelo resumo que devolvem. O backoffice pelo status (o 4xx é a regra de edição).
 - **A `fila_entrega` não grava nada:** é lida de `casos`, `atualizacoes`, `lotes` e `controle.ultima_rodada` a cada
   chamada. O item mais antigo esperando pega qualquer causa de fila parada, inclusive a rodada que "dá certo" sem

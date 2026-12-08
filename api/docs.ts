@@ -444,10 +444,12 @@ const GUIA_HTML = `
         servidor cota na <strong>Intelipost</strong> cada transportadora do cadastro da conta da marca para o CEP de
         entrega, a original primeiro. Em <code>ligado</code>: a original que atende segue; a que não atende é trocada pela
         <strong>de menor custo</strong> que atende, com a anotação nos comentários; nenhuma atendendo, o caso é registrado
-        sem automação (<code>reason: CARRIER_NO_COVERAGE</code>); a Intelipost sem resposta devolve
-        <span class="status s4xx">424</span> <code>CARRIER_QUOTE_UNAVAILABLE</code>, sem gravar nada, e repetir é seguro.
-        Em <code>simular</code>, nada muda: a decisão só vai ao log e, no <code>testMode</code>, ao
-        <code>apiPreview.cotacao</code>. Cada resposta da Intelipost vale 3 dias para o mesmo CEP, também em outro pedido.
+        sem automação (<code>reason: CARRIER_NO_COVERAGE</code>) ou, com <code>"retryNoCoverage": true</code> no corpo,
+        responde <code>CARRIER_NO_COVERAGE</code> sem gravar nada, para quem chama tentar de novo depois; a Intelipost sem
+        resposta devolve <span class="status s4xx">424</span> <code>CARRIER_QUOTE_UNAVAILABLE</code>, sem gravar nada, e
+        repetir é seguro. A decisão volta no campo <code>cotacao</code> da resposta. Em <code>simular</code>, nada muda: a
+        decisão só vai ao log e, no <code>testMode</code>, à resposta. Cada resposta da Intelipost vale 3 dias para o mesmo
+        CEP, também em outro pedido.
         Na Vercel, o reenvio ia sempre pela transportadora do pedido.</td></tr>
       <tr><td>Reenvio pela DiasLog SP (<code>/api/sheets/append</code> e o bot, desde 08/12/2026)</td><td>A DiasLog SP
         (<code>EXPRESSO_DIASLOG_SP</code> e <code>NORMAL_DIASLOG_SP</code>) está <strong>desativada</strong>: o CD SP fechou

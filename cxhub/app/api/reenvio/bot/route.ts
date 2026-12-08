@@ -1,5 +1,5 @@
 import { after, NextRequest, NextResponse } from '../../../../../api/next-server';
-import { checarOutroTipo, pedeChecagemCruzada, pedeTravaChargeback } from '../../../../../api/checagemCruzada';
+import { checarOutroTipo, pedeChecagemCruzada, pedeRetentarSemCobertura, pedeTravaChargeback } from '../../../../../api/checagemCruzada';
 import { emailDeQuemChama } from '../../../../../api/quemChama';
 import { anotarSaude } from '../../../../../api/saude/registro';
 import type { NormalizedOrder } from '../../../../shared/types/index';
@@ -366,7 +366,7 @@ async function postarSemAutomacao(input: {
     travaChargeback?: boolean;
     reprovacao: Reprovacao;
     requestId: string;
-    /** Só no modo de teste: a decisão da cotação que levou ao registro sem automação. */
+    /** A decisão da cotação que levou ao registro sem automação. */
     cotacao?: Record<string, unknown>;
 }): Promise<NextResponse<SheetsAppendResponse>> {
     const { brand, data, testMode, travaChargeback, reprovacao, requestId, cotacao } = input;
@@ -420,12 +420,14 @@ async function postarSemAutomacao(input: {
 // `shared/lib/intelipost/cotacao.ts`). O secret `COTACAO_NO_BOT` decide o que acontece com a decisão:
 // - `desligado` (ou ausente): nada muda, nenhuma chamada;
 // - `simular`: cota depois da resposta (o bot não espera) e só registra no log o que faria; no modo de teste, cota antes e
-//   devolve a decisão no `apiPreview.cotacao`, sem aplicar;
+//   devolve a decisão, sem aplicar;
 // - `ligado`: cota antes do Cosmos e aplica: a original atende ⇒ segue; não atende ⇒ troca pela de menor custo, com a
-//   anotação; nenhuma atende ⇒ registro sem automação (`CARRIER_NO_COVERAGE`); sem resposta ⇒ 424
-//   `CARRIER_QUOTE_UNAVAILABLE`, sem gravar nada.
+//   anotação; nenhuma atende ⇒ registro sem automação (`CARRIER_NO_COVERAGE`) ou, com `retryNoCoverage: true` no corpo,
+//   `CARRIER_NO_COVERAGE` sem gravar nada; sem resposta ⇒ 424 `CARRIER_QUOTE_UNAVAILABLE`, sem gravar nada.
 // A original de um serviço desativado (`shared/lib/servicosDesativados.ts`, 2026-12-08: a DiasLog SP) conta como "não
 // atende", sem ser perguntada, e nunca é escolhida. Sem a cotação ligada, o `processResend` a barra na porta do Cosmos.
+// Quando a cotação roda antes da resposta (`ligado`, ou o modo de teste), a decisão volta no `cotacao` da resposta (e, no
+// modo de teste, também no `apiPreview.cotacao`), sem o CEP e sem a chave (pedido do extravios-gobeaute, 08/12).
 
 /** O teto da cotação em segundo plano: o Worker segura o `waitUntil` até ~30 s depois da resposta. */
 const PRAZO_EM_SEGUNDO_PLANO_MS = 25_000;
@@ -441,8 +443,8 @@ function destinoDaCotacao(d: DecisaoDaCotacao): string {
 interface CotacaoNoBot {
     cotacao: CotacaoDoReenvio;
     modo: ModoDaCotacao;
-    /** Só no modo de teste. */
-    previa?: Record<string, unknown>;
+    /** A decisão na resposta (`cotacao`, e no `apiPreview.cotacao` do modo de teste): sem o CEP e sem a chave. */
+    previa: Record<string, unknown>;
 }
 
 /**
@@ -486,7 +488,7 @@ async function cotarNoBot(input: {
         return null;
     }
     const cotacao = await rodar();
-    return { cotacao, modo, ...(testMode ? { previa: previaDaCotacao(marca, cotacao, modo) } : {}) };
+    return { cotacao, modo, previa: previaDaCotacao(marca, cotacao, modo) };
 }
 
 /**
@@ -927,6 +929,17 @@ export async function POST(request: NextRequest): Promise<NextResponse<SheetsApp
                 submissionData = aplicarTroca(marca, submissionData, decisao);
             } else if (decisao.tipo === 'nenhuma_atende') {
                 const { motivo, detalhe } = semCobertura(cotada.cotacao, submissionData.apiData?.shippingAddress.postal_code || '');
+                // Quem pede `retryNoCoverage` (o extravios-gobeaute) tenta de novo depois: nada gravado, sem aviso (é dado
+                // do endereço). Volta antes do registro, então o dedup de 24 h e a trava do chargeback não chegam a rodar.
+                if (pedeRetentarSemCobertura(body)) {
+                    return NextResponse.json({
+                        code: 'CARRIER_NO_COVERAGE',
+                        message: `Nenhuma transportadora atende o CEP na Intelipost — nada foi registrado nem reenviado (${detalhe})`,
+                        sentToAPI: false,
+                        reason: 'CARRIER_NO_COVERAGE',
+                        cotacao: previaCotacao,
+                    }, { status: 200 });
+                }
                 return await postarSemAutomacao({
                     brand: marca,
                     data: submissionData,
@@ -975,6 +988,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<SheetsApp
                     detalhe: result.message || undefined,
                 },
                 requestId,
+                cotacao: previaCotacao,
             });
         }
 
@@ -1003,6 +1017,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<SheetsApp
                 {
                     ...result,
                     ...itensParciais,
+                    ...(previaCotacao ? { cotacao: previaCotacao } : {}),
                     apiPreview: {
                         ...submissionData.apiData,
                         valorReenvio: submissionData.valorReenvio,
@@ -1013,7 +1028,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<SheetsApp
             );
         }
 
-        return NextResponse.json({ ...result, ...itensParciais }, { status });
+        return NextResponse.json({ ...result, ...itensParciais, ...(previaCotacao ? { cotacao: previaCotacao } : {}) }, { status });
     } catch (error) {
         // Rede de segurança final. Depois da degradação da OQ-06 acima, chegar aqui significa falha
         // ANTES de haver marca/pedido para registrar (ex.: `adaptBotPayload` explodindo) — não há linha

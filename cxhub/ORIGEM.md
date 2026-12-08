@@ -516,6 +516,13 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
     endereço) e `CARRIER_QUOTE_UNAVAILABLE` (alta, agrupado).
   - **O que mudou em `modules/reenvios/types/sheets.ts`:** `CARRIER_QUOTE_UNAVAILABLE` no `WebhookResponseCode`, e a
     `cotacao` no `ResendApiPreview` e no `SheetsAppendResponse`.
+  - **O pedido do extravios-gobeaute (2026-12-08, mesma decisão):** com `"retryNoCoverage": true` no corpo
+    (`pedeRetentarSemCobertura`, em `api/checagemCruzada.ts`), o "nenhuma atende" do `ligado` responde
+    `200 CARRIER_NO_COVERAGE` sem chamar o `postResendWebhook` nem avisar; e o `cotarNoBot` passou a montar a prévia
+    sempre, para a rota devolvê-la no `cotacao` da resposta quando a cotação roda antes dela (o sucesso, o
+    `postarSemAutomacao` da cotação e o do `ERP_REFUSED`, o 424 e, no `testMode`, ao lado do `apiPreview.cotacao`). O
+    `WebhookResponseCode` ganhou o `CARRIER_NO_COVERAGE`, e o comentário da `previaDaCotacao` deixou de dizer "só no
+    `testMode`". Fora do `cxhub/`, a saúde conta o `code: CARRIER_NO_COVERAGE` como neutro (`api/saude/regras.ts`).
   - **Testes:** novos `shared/cotacao.test.ts` (27 casos) e `integration/api-reenvio-bot-cotacao.test.ts` (15 casos: a
     rota com a Intelipost falsa no `fetch`, nos 6 casos pedidos e no log sem o CEP inteiro nem a chave); fora do
     `cxhub/`, `testes/cacheDaCotacao.test.ts` (12 casos: a guarda no `env.DB` e a memória de 6 h e de 3 dias).

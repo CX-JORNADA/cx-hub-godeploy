@@ -239,6 +239,10 @@ describe('POST /api/reenvio/bot — a cotação na Intelipost (COTACAO_NO_BOT)',
         expect(arg.data.comentarios).toBe('relato da cliente | [CXHub] Original DiasLog Standard não atende o CEP 01310-xxx na '
             + 'Intelipost; reenvio por J&T Express (cotação: R$ 11,00, 6 dias úteis)');
         expect(retirarPendentes()).toContainEqual(expect.objectContaining({ componente: 'cotacao_bot', resultado: 'ok' }));
+        // A troca volta na resposta de verdade (pedido do extravios-gobeaute, 08/12): a transportadora que saiu e o porquê.
+        expect((await res.json()).cotacao).toMatchObject({
+            modo: 'ligado', decisao: 'troca', original: 'DiasLog Standard', transportadora: 'J&T Express', porque: 'nao_atende',
+        });
     });
 
     it('nenhuma atende: registra sem automação, com o motivo na linha e sem aviso ao time', async () => {
@@ -254,7 +258,27 @@ describe('POST /api/reenvio/bot — a cotação na Intelipost (COTACAO_NO_BOT)',
         expect(arg.data.comentarios).toContain('CEP 01310-xxx; original DiasLog Standard não atende; não atendem:');
         const corpo = await res.json();
         expect(corpo.reason).toBe('CARRIER_NO_COVERAGE');
+        expect(corpo.cotacao).toMatchObject({ decisao: 'nenhuma_atende', original: 'DiasLog Standard' });
         expect(mAlert).not.toHaveBeenCalled();
+    });
+
+    it('nenhuma atende com retryNoCoverage: nada gravado, CARRIER_NO_COVERAGE com o motivo e a cotação, sem aviso', async () => {
+        intelipost(() => NAO_ATENDE);
+        const res = await post({ ...CORPO, retryNoCoverage: true });
+
+        expect(res.status).toBe(200);
+        expect(mPost).not.toHaveBeenCalled();
+        const corpo = await res.json();
+        expect(corpo).toMatchObject({ code: 'CARRIER_NO_COVERAGE', reason: 'CARRIER_NO_COVERAGE', sentToAPI: false });
+        expect(corpo.message).toContain('nada foi registrado');
+        expect(corpo.message).toContain('CEP 01310-xxx; original DiasLog Standard não atende');
+        expect(corpo.cotacao).toMatchObject({ decisao: 'nenhuma_atende' });
+        expect(JSON.stringify(corpo)).not.toContain('01310-100');
+        expect(mAlert).not.toHaveBeenCalled();
+
+        // Só o `true` de verdade: a string registra sem automação, como sem o campo.
+        await post({ ...CORPO, retryNoCoverage: 'true' });
+        expect(postado().data.apiData).toBeUndefined();
     });
 
     it('sem resposta (a chave sem escrita): 424, nada gravado, aviso ao time e a saúde em erro', async () => {
@@ -264,6 +288,10 @@ describe('POST /api/reenvio/bot — a cotação na Intelipost (COTACAO_NO_BOT)',
         expect(res.status).toBe(424);
         const corpo = await res.json();
         expect(corpo).toMatchObject({ code: 'CARRIER_QUOTE_UNAVAILABLE', reason: 'CARRIER_QUOTE_UNAVAILABLE', sentToAPI: false });
+        // A decisão vem também fora do modo de teste, sem o CEP inteiro nem a chave.
+        expect(corpo.cotacao).toMatchObject({ modo: 'ligado', decisao: 'sem_resposta', original: 'DiasLog Standard' });
+        expect(JSON.stringify(corpo)).not.toContain('01310-100');
+        expect(JSON.stringify(corpo)).not.toContain(CHAVE);
         expect(mPost).not.toHaveBeenCalled();
         // A chave recusada vale para todas: depois das 4 que já estavam abertas (a concorrência), ninguém mais é perguntado.
         expect(f.perguntas[0]).toBe(4682);
@@ -334,6 +362,7 @@ describe('POST /api/reenvio/bot — a cotação na Intelipost (COTACAO_NO_BOT)',
             const res = await post();
 
             expect(res.status).toBe(200);
+            expect((await res.json()).cotacao).toBeUndefined();
             const arg = postado();
             expect(arg.data.apiData).toMatchObject({ carrierId: 37, carrierServiceName: 'EXPRESSO_DIASLOG_STANDARD' });
             expect(arg.data.comentarios).toBe('relato da cliente');
@@ -365,6 +394,7 @@ describe('POST /api/reenvio/bot — a cotação na Intelipost (COTACAO_NO_BOT)',
                 modo: 'simular', decisao: 'troca', original: 'DiasLog Standard', transportadora: 'J&T Express', porque: 'nao_atende',
                 atendem: [{ nome: 'J&T Express', preco: 11, prazoDias: 6 }],
             });
+            expect(corpo.cotacao).toEqual(corpo.apiPreview.cotacao);
             expect(JSON.stringify(corpo)).not.toContain(CHAVE);
             // O ensaio não conta na saúde.
             expect(retirarPendentes().filter(o => o.componente === 'cotacao_bot')).toEqual([]);
@@ -377,6 +407,21 @@ describe('POST /api/reenvio/bot — a cotação na Intelipost (COTACAO_NO_BOT)',
         const corpo = await (await post({ ...CORPO, testMode: true })).json();
         expect(corpo.apiPreview).toMatchObject({ carrierId: 29, carrierServiceName: 'EXPRESSO_J&T' });
         expect(corpo.apiPreview.cotacao).toMatchObject({ modo: 'ligado', decisao: 'troca' });
+        // No ensaio, a decisão vem nos dois lugares.
+        expect(corpo.cotacao).toEqual(corpo.apiPreview.cotacao);
+    });
+
+    it('o ERP recusa depois da troca: o registro sem automação também traz a cotação', async () => {
+        mPost
+            .mockResolvedValueOnce({ body: { code: 'API_ERROR', message: 'transportadora inválida', sentToAPI: false }, status: 200 })
+            .mockResolvedValueOnce({ body: { code: 'SUCCESS_SHEETS_ONLY', message: 'registrado', sentToAPI: false }, status: 200 });
+        intelipost(id => (id === 17867 ? atende(17867, 11, 6) : NAO_ATENDE));
+        const corpo = await (await post()).json();
+
+        expect(mPost).toHaveBeenCalledTimes(2);
+        expect(mPost.mock.calls[1][0].data.apiData).toBeUndefined();
+        expect(corpo.reason).toBe('ERP_REFUSED');
+        expect(corpo.cotacao).toMatchObject({ modo: 'ligado', decisao: 'troca', transportadora: 'J&T Express' });
     });
 
     it('ligado no modo de teste, sem resposta: o 424 traz a cotação', async () => {

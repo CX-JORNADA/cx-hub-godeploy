@@ -104,7 +104,10 @@ export function semCobertura(c: CotacaoDoReenvio, cep: string): { motivo: string
     };
 }
 
-/** O que o `testMode` devolve da cotação, para conferir a decisão antes de ligar. Sem o CEP e sem a chave. */
+/**
+ * A decisão da cotação na resposta do bot (o `cotacao`, e o `apiPreview.cotacao` do `testMode`), sempre que ela roda antes
+ * da resposta: quem chama vê a transportadora que saiu e o porquê. Sem o CEP e sem a chave.
+ */
 export function previaDaCotacao(marca: SupportedBrand, c: CotacaoDoReenvio, modo: ModoDaCotacao): Record<string, unknown> {
     const d = c.decisao;
     return {

@@ -117,7 +117,12 @@ O contrato é o da Vercel: os mesmos caminhos, métodos, corpos e respostas de s
     `ligado`, a original que não atende é trocada pela de menor custo (com a anotação nos comentários), nenhuma
     atendendo registra sem automação (`CARRIER_NO_COVERAGE`) e sem resposta volta `424 CARRIER_QUOTE_UNAVAILABLE`, sem
     gravar nada. Cada resposta vale 3 dias para o mesmo CEP no `env.DB` (`api/cacheDaCotacao.ts`); o "sem resposta"
-    nunca é guardado. A chave precisa de escrita no GoAccess. Não ligue antes de saber como o Typebot trata o 424.
+    nunca é guardado. A chave precisa de escrita no GoAccess. Não ligue antes de saber como o Typebot trata o 424;
+  - **o extravios-gobeaute na cotação (decisão de 2026-12-08):** com `"retryNoCoverage": true` no corpo (só o booleano,
+    como o `crossDedup`), o "nenhuma atende" responde `200 CARRIER_NO_COVERAGE` sem gravar nada, sem aviso e neutro na
+    saúde, e quem chama tenta de novo depois. Sempre que a cotação roda antes da resposta (`ligado`, ou o `testMode`),
+    a decisão volta no `cotacao` da resposta (no sucesso, no registro sem automação e no 424; no `testMode`, também no
+    `apiPreview.cotacao`), sem o CEP nem a chave. O Typebot e a tela não mandam o campo: para eles nada muda.
 - **Transportadora desativada (`SERVICOS_DESATIVADOS`, decisão de 2026-12-08):** a DiasLog SP (`EXPRESSO_DIASLOG_SP` e
   `NORMAL_DIASLOG_SP`, id 21196) não leva mais reenvio, porque o CD SP fechou em 03/2026. A lista mora em
   `cxhub/shared/lib/servicosDesativados.ts`, e serviço novo a desativar entra ali, com a data e o motivo:

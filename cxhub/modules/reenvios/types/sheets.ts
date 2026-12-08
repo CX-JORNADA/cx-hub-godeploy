@@ -125,6 +125,11 @@ export type WebhookResponseCode =
     | 'INVALID_ITEMS'
     /** Só na rota do bot com `COTACAO_NO_BOT=ligado` (2026-12-08): a Intelipost não respondeu à cotação (424, nada gravado) */
     | 'CARRIER_QUOTE_UNAVAILABLE'
+    /**
+     * Só na rota do bot com `COTACAO_NO_BOT=ligado` e `"retryNoCoverage": true` no corpo (2026-12-08): nenhuma
+     * transportadora atende o CEP na Intelipost (200, nada gravado). Sem o campo, o mesmo caso é `reason` de um registro.
+     */
+    | 'CARRIER_NO_COVERAGE'
     | 'UNKNOWN_ERROR';
 
 /**
@@ -171,8 +176,9 @@ export interface SheetsAppendResponse {
     /** Reenvio parcial (rota do bot): os itens que foram no reenvio, para o portal conferir */
     items?: Array<{ sku: string; quantity: number }>;
     /**
-     * Rota do bot em modo de teste, quando a cotação decidiu não executar (nenhuma transportadora atende, ou a Intelipost
-     * não respondeu): a decisão da cotação. Quando executa, ela vem no `apiPreview.cotacao`.
+     * Rota do bot, sempre que a cotação na Intelipost rodou antes da resposta (`COTACAO_NO_BOT=ligado`, ou o modo de
+     * teste): a decisão (`previaDaCotacao`), sem o CEP e sem a chave. Vem no sucesso, no registro sem automação e no 424;
+     * no modo de teste, também no `apiPreview.cotacao`. Em `simular` fora do teste, a cotação roda depois e não vem.
      */
     cotacao?: Record<string, unknown>;
     /**

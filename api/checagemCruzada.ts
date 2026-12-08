@@ -26,6 +26,14 @@ export const pedeChecagemCruzada = (corpo: unknown): boolean =>
 export const pedeTravaChargeback = (corpo: unknown): boolean =>
   (corpo as { travaChargeback?: unknown } | null)?.travaChargeback === true;
 
+/**
+ * O corpo pede para não registrar o reenvio sem cobertura (2026-12-08, pedido do extravios-gobeaute): com a cotação
+ * ligada e nenhuma transportadora atendendo o CEP, a rota do bot responde `CARRIER_NO_COVERAGE` sem gravar nada, e quem
+ * pediu tenta de novo quando a memória da cotação (3 dias) vencer. Só o `true` de verdade, como o `crossDedup`.
+ */
+export const pedeRetentarSemCobertura = (corpo: unknown): boolean =>
+  (corpo as { retryNoCoverage?: unknown } | null)?.retryNoCoverage === true;
+
 /** A operação que está sendo pedida; a checagem procura a outra. */
 export type OperacaoCruzada = "REENVIO" | "REEMBOLSO";
 
