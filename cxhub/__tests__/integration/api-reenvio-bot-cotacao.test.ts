@@ -132,8 +132,14 @@ interface Falsa {
     infos: number;
 }
 
-/** Instala a Intelipost (e, com `remessa`, o Data Mart) no fetch. O resto do mundo responde 404. */
-function intelipost(responder: (id: number) => Resposta, opcoes: { remessa?: unknown[] } = {}): Falsa {
+/**
+ * Instala a Intelipost (e, com `remessa`, o Data Mart) no fetch. O resto do mundo responde 404. `cadastro` troca o da
+ * conta (o padrão é o de 04/12/2026).
+ */
+function intelipost(
+    responder: (id: number) => Resposta,
+    opcoes: { remessa?: unknown[]; cadastro?: Array<{ id: number; name: string }> } = {},
+): Falsa {
     const f: Falsa = { perguntas: [], corpos: [], autorizacoes: [], infos: 0 };
     const json = (status: number, corpo: unknown) =>
         new Response(JSON.stringify(corpo), { status, headers: { 'content-type': 'application/json' } });
@@ -143,7 +149,7 @@ function intelipost(responder: (id: number) => Resposta, opcoes: { remessa?: unk
         if (url === `${INTELIPOST}/info`) {
             f.infos++;
             f.autorizacoes.push(auth || '');
-            return json(200, { status: 'OK', content: { delivery_methods: CADASTRO } });
+            return json(200, { status: 'OK', content: { delivery_methods: opcoes.cadastro ?? CADASTRO } });
         }
         if (url === `${INTELIPOST}/quote_by_product`) {
             const corpo = JSON.parse(String(init?.body));
@@ -399,5 +405,70 @@ describe('POST /api/reenvio/bot — a cotação na Intelipost (COTACAO_NO_BOT)',
         expect(res.status).toBe(424);
         expect(f.infos).toBe(0);
         expect(mAlert.mock.calls[0][0]).toMatchObject({ detalhe: 'sem a INTELIPOST_GATEWAY_KEY' });
+    });
+
+    // 2026-12-08: a DiasLog SP (21196) está desativada (CD SP fechado em 03/2026). Os testes usam um cadastro COM ela e uma
+    // resposta em que ela atende e é a mais barata: até a v38, a original cadastrada que atende ficava, e o reenvio saía por
+    // ela. Agora ela conta como "não atende", nunca é perguntada nem escolhida.
+    describe('a DiasLog SP desativada', () => {
+        const COM_A_SP = [...CADASTRO, { id: 21196, name: 'DiasLog SP' }];
+        const SP_MAIS_BARATA = (id: number) => (id === 21196 ? atende(21196, 5, 3) : id === 17867 ? atende(17867, 11, 6) : NAO_ATENDE);
+        const DIASLOG_SP = () => submissao('Diaslog', 31, 'EXPRESSO_DIASLOG_SP');
+
+        function linhaDoServicoDesativado(): string {
+            return oQueFoiAoLog().split('\n').find(l => l.startsWith('[Serviço desativado]')) ?? '';
+        }
+
+        it('o nome "Diaslog" (a chave da SP): troca pela de menor custo, sem perguntar pela SP, com o porquê na linha', async () => {
+            mBuild.mockReturnValue({ brand: 'lescent', submissionData: DIASLOG_SP(), shouldSend: true });
+            const f = intelipost(SP_MAIS_BARATA, { cadastro: COM_A_SP });
+            const res = await post();
+
+            expect(res.status).toBe(200);
+            expect(f.perguntas).not.toContain(21196);
+            const arg = postado();
+            expect(arg.data.apiData).toMatchObject({ carrierId: 29, carrierServiceName: 'EXPRESSO_J&T' });
+            expect(arg.data.transportadoraReenvio).toBe('J&T Express');
+            expect(arg.data.comentarios).toBe('relato da cliente | [CXHub] Original Diaslog: DiasLog SP desativada (CD SP fechado '
+                + 'em 03/2026); reenvio por J&T Express (cotação: R$ 11,00, 6 dias úteis)');
+            expect(linhaDaCotacao()).toContain('original Diaslog desativada (não perguntada)');
+            expect(linhaDoServicoDesativado()).toBe('[Serviço desativado] lescent SH220183LC: EXPRESSO_DIASLOG_SP barrado → '
+                + 'troca por J&T Express (R$ 11,00, 6 dias úteis) (cotação)');
+            expect(oQueFoiAoLog()).not.toContain('01310-100');
+        });
+
+        it('o pedido NORMAL_DIASLOG_SP (o par cru do pedido): troca também, nunca a SP', async () => {
+            mBuild.mockReturnValue({ brand: 'lescent', submissionData: submissao('Dias Log SP', 30, 'NORMAL_DIASLOG_SP'), shouldSend: true });
+            const f = intelipost(SP_MAIS_BARATA, { cadastro: COM_A_SP });
+            await post();
+
+            expect(f.perguntas).not.toContain(21196);
+            expect(postado().data.apiData).toMatchObject({ carrierId: 29, carrierServiceName: 'EXPRESSO_J&T' });
+            expect(linhaDoServicoDesativado()).toContain('NORMAL_DIASLOG_SP barrado → troca por J&T Express');
+        });
+
+        it('nenhuma outra atende: registro sem automação, e o motivo diz que a original está desativada', async () => {
+            mBuild.mockReturnValue({ brand: 'lescent', submissionData: DIASLOG_SP(), shouldSend: true });
+            intelipost(id => (id === 21196 ? atende(21196, 5, 3) : NAO_ATENDE), { cadastro: COM_A_SP });
+            const res = await post();
+
+            const arg = postado();
+            expect(arg.data.apiData).toBeUndefined();
+            expect(arg.data.comentarios).toContain('original Diaslog: DiasLog SP desativada (CD SP fechado em 03/2026)');
+            expect((await res.json()).reason).toBe('CARRIER_NO_COVERAGE');
+            expect(linhaDoServicoDesativado()).toContain('→ nenhuma atende o CEP: registro sem automação (cotação)');
+            expect(mAlert).not.toHaveBeenCalled();
+        });
+
+        it('a prévia diz o porquê: desativada', async () => {
+            mBuild.mockReturnValue({ brand: 'lescent', submissionData: DIASLOG_SP(), shouldSend: true });
+            mPost.mockResolvedValue({ body: { code: 'SUCCESS_TEST_MODE', message: 'teste', sentToAPI: false }, status: 200 });
+            intelipost(SP_MAIS_BARATA, { cadastro: COM_A_SP });
+            const corpo = await (await post({ ...CORPO, testMode: true })).json();
+
+            expect(corpo.apiPreview).toMatchObject({ carrierId: 29, carrierServiceName: 'EXPRESSO_J&T' });
+            expect(corpo.apiPreview.cotacao).toMatchObject({ decisao: 'troca', original: 'Diaslog', transportadora: 'J&T Express', porque: 'desativada' });
+            expect(linhaDoServicoDesativado()).toContain('(ensaio)');
+        });
     });
 });

@@ -58,6 +58,12 @@ export type AlertReason =
      * o que já foi respondido.
      */
     | 'CARRIER_QUOTE_UNAVAILABLE'
+    /**
+     * A transportadora do reenvio é de um serviço desativado (2026-12-08, `shared/lib/servicosDesativados.ts`: a DiasLog
+     * SP). O reenvio foi registrado sem automação, com o motivo na linha; o Cosmos não o recebeu. Sem aviso: quem trata a
+     * linha escolhe outra transportadora. No bot com a cotação ligada, a cotação troca antes e este `reason` não vem.
+     */
+    | 'CARRIER_DISABLED'
     /** O `apiData` não foi montado a partir do pedido */
     | 'AUTOMATION_DATA_MISSING'
     /** `carrierId` ausente no corpo que iria ao ERP */

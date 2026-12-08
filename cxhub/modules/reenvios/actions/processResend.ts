@@ -24,6 +24,7 @@ import {
     type TentativaAnterior,
 } from '../../../shared/lib/fila/index';
 import { formatarCarimboSP, formatarDataSP } from '../../../shared/lib/format';
+import { linhaDoServicoDesativado, servicoDesativado, type ServicoDesativado } from '../../../shared/lib/servicosDesativados';
 import { planilhaQueFalta } from '../../../shared/lib/sheets/index';
 import { colunaDoCabecalho } from '../../../shared/lib/sheets/cabecalhos';
 import { gravarNasPlanilhas } from '../../../shared/lib/sheets/gravarLinha';
@@ -123,6 +124,9 @@ export const A_CONFERIR_NO_COSMOS: SemExecucao = {
  * O que o workflow `[PROD] - Webhook CXHub` (`/cxhub/resend`) fazia, dentro do CXHub, com o registro na fila do
  * Metabase e **junto dele** na planilha da marca (ADR-007, ADR-010, ADR-012):
  *
+ * -. **serviço desativado** (2026-12-08, `shared/lib/servicosDesativados.ts`) — o reenvio com a transportadora num serviço
+ *    desativado (a DiasLog SP) perde a automação aqui, antes de tudo: segue como registro sem automação, com o motivo na
+ *    linha e `reason: CARRIER_DISABLED` na resposta, e o Cosmos nunca o recebe;
  * 0. **configuração** — fila e planilha, antes de tudo: sem uma das duas nada é registrado nem reenviado;
  * 1. **dedup de 24h** — na fila e na raw de eventos (era a aba da marca, pelo `[AUX] Consulta Pedidos`). Na Ápice, na
  *    Yenzah e na Denavita, junto dele, a **conferência do pedido no Data Mart** (ADR-018): pedido sem NF de venda é
@@ -156,8 +160,25 @@ export const A_CONFERIR_NO_COSMOS: SemExecucao = {
  * ⚠️ Server-only — fora do barrel de `modules/reenvios/actions`. Importe pelo caminho completo.
  */
 export async function processResend(input: ProcessResendInput): Promise<{ body: SheetsAppendResponse; status: number }> {
-    const { brand, data, token } = input;
+    const { brand, token } = input;
     const testMode = input.testMode === true;
+    // ─── A transportadora desativada (2026-12-08): a porta única do reenvio para o Cosmos ─────────
+    // A tela, o bot e quem mais chegar passam por aqui. O reenvio com um serviço desativado (`servicosDesativados.ts`) é
+    // registrado sem automação, com o motivo na linha e na resposta; o Cosmos nunca o recebe. No bot com a cotação ligada
+    // ele nem chega aqui: a cotação já trocou a transportadora.
+    const desativado = Boolean(input.data.automacao) && temOrganizacaoNoCosmos(brand)
+        ? servicoDesativado(input.data.apiData?.carrierServiceName)
+        : null;
+    const data = desativado ? semAutomacaoPeloServico(input.data, desativado) : input.data;
+    if (desativado) {
+        console.warn(linhaDoServicoDesativado({
+            marca: brand,
+            pedido: input.data.numeroPedido,
+            serviceName: input.data.apiData?.carrierServiceName || desativado.servico,
+            destino: 'registro sem automação',
+            testMode,
+        }));
+    }
     const prazo = prazoDaRequisicao(input.timeoutMs);
     const agora = input.agora ?? new Date();
     const idSolicitacao = input.idSolicitacao ?? crypto.randomUUID();
@@ -337,8 +358,10 @@ export async function processResend(input: ProcessResendInput): Promise<{ body: 
         return {
             body: {
                 code: 'SUCCESS_TEST_MODE',
-                message: 'Solicitação de TESTE: nada foi registrado e nenhum reenvio foi executado.',
+                message: (desativado ? `${desativado.motivo} — seria registrado sem automação. ` : '')
+                    + 'Solicitação de TESTE: nada foi registrado e nenhum reenvio foi executado.',
                 sentToAPI: false,
+                ...(desativado ? { reason: 'CARRIER_DISABLED' as const } : {}),
             },
             status: 200,
         };
@@ -465,15 +488,27 @@ export async function processResend(input: ProcessResendInput): Promise<{ body: 
     return {
         body: {
             code: executado ? 'SUCCESS' : 'SUCCESS_SHEETS_ONLY',
-            message: (jaNoCosmos ? `${noCosmos}. ` : '') + mensagemDoRegistroNoBling(bling, SUCESSO_DO_REGISTRO),
+            message: (desativado ? `${desativado.motivo} — registrado sem automação. ` : '')
+                + (jaNoCosmos ? `${noCosmos}. ` : '') + mensagemDoRegistroNoBling(bling, SUCESSO_DO_REGISTRO),
             sentToAPI: executado,
             idSolicitacao: id,
+            ...(desativado ? { reason: 'CARRIER_DISABLED' as const } : {}),
         },
         status: 200,
     };
 }
 
 const SUCESSO_DO_REGISTRO = 'Reenvio registrado com sucesso. O Metabase recebe no próximo lote (até 20 min).';
+
+/**
+ * O reenvio com um serviço desativado, sem automação (`stripAutomation`) e com o motivo nos comentários da linha, no
+ * formato das outras causas que o CX Hub anota (`[CXHub] …`): quem trata a linha à mão escolhe outra transportadora.
+ */
+function semAutomacaoPeloServico(data: ResendSubmissionData, desativado: ServicoDesativado): ResendSubmissionData {
+    const barrado = data.apiData?.carrierServiceName || desativado.servico;
+    const nota = `[CXHub] ${desativado.motivo} (${barrado} barrado)`;
+    return stripAutomation({ ...data, comentarios: [data.comentarios, nota].filter(Boolean).join(' | ') });
+}
 
 /**
  * Entrega à fila o caso da solicitação. Com a tentativa anterior, é uma atualização do caso dela (`atualizacaoDoCaso`).

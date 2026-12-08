@@ -1,3 +1,4 @@
+import { servicoDesativado } from '../servicosDesativados';
 import { pausaDepoisDoLimite } from '../shopify/gateway';
 
 /**
@@ -124,9 +125,13 @@ export interface Candidata {
 /** Quantas uma rodada pergunta no máximo (o da Central): segura a espera, a 10 consultas a cada 10 s. */
 export const MAXIMO_DE_PERGUNTAS = 20;
 
-/** As perguntadas: todo o cadastro, a do reenvio primeiro quando está nele. Fora do cadastro, ela não entra. */
+/**
+ * As perguntadas: todo o cadastro, a do reenvio primeiro quando está nele. Fora do cadastro, ela não entra. O serviço
+ * desativado (`servicosDesativados.ts`, 2026-12-08) nunca é perguntado, nem quando é a original: ele não pode ser usado.
+ */
 export function candidatosDoCadastro(cadastro: MetodoDoCadastro[], originalId: number): Candidata[] {
-    const ordem = [...cadastro.filter(m => m.id === originalId), ...cadastro.filter(m => m.id !== originalId)];
+    const ativos = cadastro.filter(m => !servicoDesativado(servicoDoMetodo(m.id)));
+    const ordem = [...ativos.filter(m => m.id === originalId), ...ativos.filter(m => m.id !== originalId)];
     return ordem.slice(0, MAXIMO_DE_PERGUNTAS).map(m => ({ servico: servicoDoMetodo(m.id), id: m.id, nome: m.nome }));
 }
 
@@ -386,15 +391,21 @@ export interface OriginalDaCotacao {
     nome: string;
 }
 
+/** Por que a original não fica: não atende o CEP, está fora do cadastro da conta, ou é de um serviço desativado. */
+export type PorqueDaOriginal = 'nao_atende' | 'fora_do_cadastro' | 'desativada';
+
 export type DecisaoDaCotacao =
     | { tipo: 'original_atende'; prazoDias: number | null; preco: number | null }
     | {
         tipo: 'troca';
-        /** A original não atende o CEP, ou nem está no cadastro da conta (não foi perguntada). */
-        porque: 'nao_atende' | 'fora_do_cadastro';
+        /**
+         * A original não atende o CEP, nem está no cadastro da conta (não foi perguntada), ou é de um serviço desativado
+         * (`servicosDesativados.ts`, 2026-12-08: nem perguntada).
+         */
+        porque: PorqueDaOriginal;
         nova: Candidata & { prazoDias: number | null; preco: number | null };
     }
-    | { tipo: 'nenhuma_atende'; porque: 'nao_atende' | 'fora_do_cadastro'; atendemForaDoMapa: string[] }
+    | { tipo: 'nenhuma_atende'; porque: PorqueDaOriginal; atendemForaDoMapa: string[] }
     | { tipo: 'sem_resposta'; motivo: string };
 
 /**
@@ -405,6 +416,9 @@ export type DecisaoDaCotacao =
  *   marca conhece (`podeUsar`); no empate, o menor prazo; depois, a ordem do cadastro. A sem custo fica por último;
  * - nenhuma atende: com alguma sem resposta, sem resposta (a que não respondeu pode atender); senão, nenhuma atende.
  * A troca não espera as que não responderam: entre as que atendem, escolhe a mais barata que se conhece.
+ *
+ * O serviço desativado (`servicosDesativados.ts`, 2026-12-08: a DiasLog SP) conta como "não atende" e nunca é escolhido:
+ * a original desativada vai direto para a troca (`porque: 'desativada'`), mesmo que alguma conta volte a cadastrá-la.
  */
 export function decidirCotacao(e: {
     original: OriginalDaCotacao;
@@ -415,7 +429,8 @@ export function decidirCotacao(e: {
     const { original, cadastro, vereditos, podeUsar } = e;
     if (!cadastro) return { tipo: 'sem_resposta', motivo: 'sem o cadastro de transportadoras da conta na Intelipost' };
 
-    const noCadastro = original.id > 0 && cadastro.some(m => m.id === original.id);
+    const desativada = servicoDesativado(original.servico) !== null;
+    const noCadastro = !desativada && original.id > 0 && cadastro.some(m => m.id === original.id);
     const daOriginal = noCadastro ? vereditos.find(v => v.id === original.id) : undefined;
     if (noCadastro) {
         if (daOriginal?.resultado === 'atende') return { tipo: 'original_atende', prazoDias: daOriginal.prazoDias, preco: daOriginal.preco };
@@ -424,10 +439,12 @@ export function decidirCotacao(e: {
             return { tipo: 'sem_resposta', motivo: `a Intelipost não respondeu pela ${original.nome} (${porque})` };
         }
     }
-    const porque = noCadastro ? 'nao_atende' as const : 'fora_do_cadastro' as const;
+    const porque: PorqueDaOriginal = desativada ? 'desativada' : noCadastro ? 'nao_atende' : 'fora_do_cadastro';
 
     const outras = vereditos.filter(v => v.id !== original.id);
-    const atendem = outras.filter((v): v is Extract<Veredito, { resultado: 'atende' }> => v.resultado === 'atende');
+    // A desativada que atende não conta, nem como "atende, mas fora do mapa" no motivo do registro sem automação.
+    const atendem = outras.filter((v): v is Extract<Veredito, { resultado: 'atende' }> =>
+        v.resultado === 'atende' && !servicoDesativado(v.servico));
     const usaveis = atendem.filter(v => v.servico && podeUsar(v.servico));
     if (usaveis.length) {
         const chave = (n: number | null) => (n == null ? Number.POSITIVE_INFINITY : n);
@@ -462,15 +479,21 @@ export function custoEPrazo(o: { preco: number | null; prazoDias: number | null 
 /**
  * A anotação da troca nos comentários da linha (o formato pedido pelo usuário em 07/12/2026): "Original DiasLog SP não
  * atende o CEP 01310-xxx na Intelipost; reenvio por J&T Express (cotação)". `nomeDaNova` é a chave do `CARRIER_MAP`,
- * a mesma da coluna da transportadora do reenvio.
+ * a mesma da coluna da transportadora do reenvio. A original desativada (2026-12-08) diz o porquê dela, sem o CEP: "Original
+ * Diaslog: DiasLog SP desativada (CD SP fechado em 03/2026); reenvio por J&T Express (cotação)".
  */
 export function anotacaoDaTroca(
     decisao: Extract<DecisaoDaCotacao, { tipo: 'troca' }>, nomeDaOriginal: string, nomeDaNova: string, cep: string,
+    serviceNameDaOriginal?: string,
 ): string {
-    const fora = decisao.porque === 'fora_do_cadastro' ? ' (fora do cadastro da conta)' : '';
     const detalhe = custoEPrazo(decisao.nova);
-    return `Original ${nomeDaOriginal || '(sem nome)'} não atende o CEP ${cepMascarado(cep)} na Intelipost${fora}; `
-        + `reenvio por ${nomeDaNova} (cotação${detalhe ? `: ${detalhe}` : ''})`;
+    const nova = `reenvio por ${nomeDaNova} (cotação${detalhe ? `: ${detalhe}` : ''})`;
+    if (decisao.porque === 'desativada') {
+        const resumo = servicoDesativado(serviceNameDaOriginal)?.resumo || 'serviço desativado no CX Hub';
+        return `Original ${nomeDaOriginal || '(sem nome)'}: ${resumo}; ${nova}`;
+    }
+    const fora = decisao.porque === 'fora_do_cadastro' ? ' (fora do cadastro da conta)' : '';
+    return `Original ${nomeDaOriginal || '(sem nome)'} não atende o CEP ${cepMascarado(cep)} na Intelipost${fora}; ${nova}`;
 }
 
 // ─── O interruptor ───────────────────────────────────────────────────────────

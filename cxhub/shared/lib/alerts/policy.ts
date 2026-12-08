@@ -251,6 +251,14 @@ export const ALERT_POLICY: Record<AlertReason, AlertPolicy> = {
             + 'perguntado).',
         agrupar: true,
     },
+    // A transportadora pedida é de um serviço desativado (a DiasLog SP, 2026-12-08): o reenvio foi registrado sem
+    // automação, com o motivo na linha. Não é sistema quebrado; a linha `[Serviço desativado]` do log conta quantos.
+    CARRIER_DISABLED: {
+        severidade: 'nenhuma',
+        titulo: 'Transportadora desativada — reenvio registrado sem automação',
+        acao: 'Tratativa manual: crie o reenvio por outra transportadora (os comentários da linha dizem qual foi barrada).',
+        agrupar: true,
+    },
     // O pedido ainda não foi faturado: é dado do pedido, não sistema quebrado (ADR-005 §3, ADR-018).
     ORDER_NOT_INVOICED: {
         severidade: 'nenhuma',

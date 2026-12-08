@@ -449,6 +449,13 @@ const GUIA_HTML = `
         Em <code>simular</code>, nada muda: a decisão só vai ao log e, no <code>testMode</code>, ao
         <code>apiPreview.cotacao</code>. Cada resposta da Intelipost vale 3 dias para o mesmo CEP, também em outro pedido.
         Na Vercel, o reenvio ia sempre pela transportadora do pedido.</td></tr>
+      <tr><td>Reenvio pela DiasLog SP (<code>/api/sheets/append</code> e o bot, desde 08/12/2026)</td><td>A DiasLog SP
+        (<code>EXPRESSO_DIASLOG_SP</code> e <code>NORMAL_DIASLOG_SP</code>) está <strong>desativada</strong>: o CD SP fechou
+        em 03/2026. Nas 6 marcas do Cosmos, o reenvio com ela nunca chega ao Cosmos: é registrado sem automação, com
+        <code>SUCCESS_SHEETS_ONLY</code>, <code>reason: CARRIER_DISABLED</code> e o motivo na mensagem e nos comentários da
+        linha, e quem trata a linha escolhe outra transportadora. No bot com a cotação ligada, ela conta como "não atende" e
+        é trocada pela de menor custo antes disso. No bot, "Diaslog", "Dias Log" e "DiasLog SP" nunca viram a SP: com o
+        serviço do pedido, vale o dele; sem ele, a cotação decide. Na Vercel, o reenvio saía pela SP.</td></tr>
       <tr><td>Pedido da Gocreators (<code>GC104306BB</code>) em toda rota que recebe o pedido</td><td>Mande o
         <strong>GC inteiro</strong>. Os dígitos dele são os de outro pedido da mesma loja (o <code>#104306</code> da Barbour's
         é de 2024), então o GC é sempre o pedido inteiro: na Shopify (<code>name:GC…</code>), no Cosmos (o

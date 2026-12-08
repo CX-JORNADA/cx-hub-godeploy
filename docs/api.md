@@ -441,6 +441,45 @@ quer dizer "registrado, não repita", e o chamador depende disso.
   - **Código:** `cxhub/shared/lib/intelipost/cotacao.ts` (as regras puras), `cotacaoServer.ts` (as chamadas e a
     memória), `cxhub/modules/reenvios/actions/cotacaoDoBot.ts` (a ligação com o reenvio), `cotarNoBot` e
     `recusarSemCotacao` na rota do bot, e `api/cacheDaCotacao.ts`.
+- **A DiasLog SP desativada (2026-12-08).**
+  - **O problema:** o CD SP fechou em 03/2026, e a DiasLog SP (`EXPRESSO_DIASLOG_SP`, id 21196 na Intelipost) saiu do
+    cadastro das contas (o `GET /info` de 04/12). Mesmo assim, o CX Hub criou cerca de 169 reenvios por ela desde 13/11:
+    91 ficaram em "Etiqueta criada" e 76 em "Falha ao criar pedido". Eles entravam por três caminhos:
+    - no bot, um nome que não batia caía no `resolveCarrierLoose`, e a chave `'Diaslog'` do `CARRIER_MAP` é a SP;
+    - o pedido antigo `NORMAL_DIASLOG_SP` virava `EXPRESSO_DIASLOG_SP`;
+    - o formulário da Central mandava `EXPRESSO_DIASLOG_SP`.
+  - **A lista:** `SERVICOS_DESATIVADOS`, em `cxhub/shared/lib/servicosDesativados.ts`, guarda cada serviço sem o
+    `NORMAL_`/`EXPRESSO_`, com a data, o motivo e os nomes da família. Um serviço novo a desativar entra ali.
+  - **A porta (`processResend`):** a tela, o bot e quem mais chegar passam por ela. O reenvio que vem com automação,
+    numa das 6 marcas do Cosmos e com um `carrierServiceName` desativado, não vai ao Cosmos:
+    - perde a automação (`stripAutomation`);
+    - os comentários ganham `[CXHub] DiasLog SP desativada (CD SP fechado em 03/2026): escolha outra transportadora
+      (EXPRESSO_DIASLOG_SP barrado)`;
+    - a resposta é `SUCCESS_SHEETS_ONLY` com `reason: CARRIER_DISABLED`, e a mensagem começa pelo motivo;
+    - no `testMode`, o `SUCCESS_TEST_MODE` traz o mesmo motivo e o mesmo `reason`;
+    - não há aviso no Slack (severidade `nenhuma`), porque nenhum sistema quebrou.
+  - **A cotação:** a desativada nunca é perguntada nem escolhida. Quando ela é a original, conta como "não atende" e vai à
+    troca com `porque: 'desativada'`. A anotação não leva o CEP: `Original Diaslog: DiasLog SP desativada (CD SP fechado
+    em 03/2026); reenvio por J&T Express (cotação: …)`. Se nenhuma outra atende, a resposta é `CARRIER_NO_COVERAGE`, e o
+    detalhe diz que a original está desativada.
+  - **Os nomes no bot:** "Diaslog", "Dias Log" e "DiasLog SP" são comparados sem acento, espaço nem pontuação.
+    - Se o pedido tem serviço, vale o dele, a menos que seja a SP.
+    - Se não tem, a chave da SP segue para a cotação, que a troca (decisão do usuário em 08/12).
+    - Com a cotação desligada, a porta registra o reenvio sem automação.
+  - **O log:** cada reenvio barrado gera uma linha `[Serviço desativado] <marca> <pedido>[ (ensaio)]: <serviço> barrado →
+    <destino>`, sem CEP e sem dado da cliente. O destino é um destes:
+    - `registro sem automação` (a porta);
+    - `troca por X (R$ …, N dias úteis) (cotação)`;
+    - `nenhuma atende o CEP: registro sem automação (cotação)`;
+    - `cotação sem resposta: 424, nada gravado`.
+  - **O formulário e a chave `'Diaslog'`:** a lista de transportadoras de reenvio do `form-data` do rota-dados-cxhub,
+    lida em 08/12 sem mudar nada, só tem J&T Express, PAC e Sedex nos três CDs. A chave `'Diaslog'` do `CARRIER_MAP`
+    fica só para reconhecer o nome no histórico e no bot. Tire-a quando o log passar alguns dias sem
+    `[Serviço desativado]`. A Central monta o serviço com o `CX_CARRIER_MAP` dela e terá a mesma trava num PR próprio.
+    Até lá, a porta daqui barra o que ela mandar.
+  - **Código:** `cxhub/shared/lib/servicosDesativados.ts`, a porta em `processResend.ts`, `decidirCotacao` e
+    `anotacaoDaTroca` em `cotacao.ts`, `chaveDoNomeDesativado` em `carrierMap.ts` e `escolherTransportadora` em
+    `buildBotResendData.ts`.
 - **O dedup de 24 h com o Data Mart fora decide só pela fila (2026-12-01).**
   - **O problema:** o dedup lê a fila (o `env.DB`) e a raw (o Data Mart, pelo Metabase). Com a réplica do Data Mart
     saturada, a raw não respondia em 5 s, e o reenvio e o reembolso eram recusados: `503` na checagem cruzada, linha

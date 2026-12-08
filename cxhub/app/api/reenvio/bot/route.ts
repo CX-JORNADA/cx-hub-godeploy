@@ -3,7 +3,8 @@ import { checarOutroTipo, pedeChecagemCruzada, pedeTravaChargeback } from '../..
 import { emailDeQuemChama } from '../../../../../api/quemChama';
 import { anotarSaude } from '../../../../../api/saude/registro';
 import type { NormalizedOrder } from '../../../../shared/types/index';
-import { modoDaCotacao, type ModoDaCotacao } from '../../../../shared/lib/intelipost/cotacao';
+import { custoEPrazo, modoDaCotacao, type DecisaoDaCotacao, type ModoDaCotacao } from '../../../../shared/lib/intelipost/cotacao';
+import { linhaDoServicoDesativado, servicoDesativado } from '../../../../shared/lib/servicosDesativados';
 import { cotarReenvio, PRAZO_DA_COTACAO_MS, type CotacaoDoReenvio } from '../../../../shared/lib/intelipost/cotacaoServer';
 import {
     aplicarTroca,
@@ -423,9 +424,19 @@ async function postarSemAutomacao(input: {
 // - `ligado`: cota antes do Cosmos e aplica: a original atende ⇒ segue; não atende ⇒ troca pela de menor custo, com a
 //   anotação; nenhuma atende ⇒ registro sem automação (`CARRIER_NO_COVERAGE`); sem resposta ⇒ 424
 //   `CARRIER_QUOTE_UNAVAILABLE`, sem gravar nada.
+// A original de um serviço desativado (`shared/lib/servicosDesativados.ts`, 2026-12-08: a DiasLog SP) conta como "não
+// atende", sem ser perguntada, e nunca é escolhida. Sem a cotação ligada, o `processResend` a barra na porta do Cosmos.
 
 /** O teto da cotação em segundo plano: o Worker segura o `waitUntil` até ~30 s depois da resposta. */
 const PRAZO_EM_SEGUNDO_PLANO_MS = 25_000;
+
+/** Para onde o reenvio da original desativada foi, na linha `[Serviço desativado]` do log. */
+function destinoDaCotacao(d: DecisaoDaCotacao): string {
+    if (d.tipo === 'troca') return `troca por ${d.nova.nome}${custoEPrazo(d.nova) ? ` (${custoEPrazo(d.nova)})` : ''} (cotação)`;
+    if (d.tipo === 'nenhuma_atende') return 'nenhuma atende o CEP: registro sem automação (cotação)';
+    if (d.tipo === 'sem_resposta') return 'cotação sem resposta: 424, nada gravado';
+    return 'segue com a original (cotação)';
+}
 
 interface CotacaoNoBot {
     cotacao: CotacaoDoReenvio;
@@ -904,6 +915,14 @@ export async function POST(request: NextRequest): Promise<NextResponse<SheetsApp
         const previaCotacao = cotada?.previa;
         if (cotada && cotada.modo === 'ligado') {
             const decisao = cotada.cotacao.decisao;
+            // A original de um serviço desativado (a DiasLog SP, 2026-12-08): a cotação já a contou como "não atende", e
+            // a linha do log diz para onde o reenvio foi. Sem a cotação ligada, quem barra é o `processResend`.
+            const barrado = submissionData.apiData?.carrierServiceName;
+            if (servicoDesativado(barrado)) {
+                console.warn(linhaDoServicoDesativado({
+                    marca, pedido: submissionData.numeroPedido, serviceName: barrado || '', destino: destinoDaCotacao(decisao), testMode: testMode === true,
+                }));
+            }
             if (decisao.tipo === 'troca') {
                 submissionData = aplicarTroca(marca, submissionData, decisao);
             } else if (decisao.tipo === 'nenhuma_atende') {

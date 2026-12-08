@@ -10,7 +10,14 @@
  *   Intelipost (9 reenvios do Typebot em 06 e 07/12);
  * - a Rituária (organização 9) tinha os ids da Barbour's (organização 8). O Cosmos não recusa o id de outra organização:
  *   grava o reenvio com o carrier do pedido original e o service_name pedido, um par trocado.
+ *
+ * A chave 'Diaslog' (EXPRESSO_DIASLOG_SP) fica só para reconhecer o nome (2026-12-08, decisão do usuário): a DiasLog SP
+ * está desativada (`shared/lib/servicosDesativados.ts`), e um reenvio por ela nunca chega ao Cosmos. A chave leva o
+ * reenvio do bot à cotação com a original desativada, que a troca. Tirar quando o log não mostrar mais
+ * `[Serviço desativado]` por alguns dias.
  */
+
+import { desativadoPeloNome } from '../../../shared/lib/servicosDesativados';
 
 type CarrierInfo = [serviceName: string, carrierId: number];
 
@@ -214,6 +221,16 @@ export function chaveDoServico(brand: string, serviceName: string | null | undef
     const alvo = `EXPRESSO_${servico}`;
     const chave = Object.keys(brandMap).find(key => brandMap[key][0] === alvo);
     return chave ? toMatch(chave, brandMap[chave]) : null;
+}
+
+/**
+ * A chave do mapa da marca para o serviço desativado que o nome só pode querer dizer ('Dias Log', 'DiasLog SP' → a chave
+ * 'Diaslog', EXPRESSO_DIASLOG_SP), ou null. Só reconhece o nome: quem decide o que fazer com ele é o
+ * `escolherTransportadora`, e quem barra é a cotação ou o `processResend`.
+ */
+export function chaveDoNomeDesativado(brand: string, nome: string | null | undefined): CarrierLooseMatch | null {
+    const desativado = desativadoPeloNome(nome);
+    return desativado ? chaveDoServico(brand, `EXPRESSO_${desativado.servico}`) : null;
 }
 
 /**

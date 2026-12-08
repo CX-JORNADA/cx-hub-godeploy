@@ -4,7 +4,8 @@ import type { Step1FormData, Step2Data } from '../types/resend';
 import { BRAND_API_TO_DISPLAY } from '../../../shared/lib/constants';
 import { adaptBotPayload, type BotResendPayload } from './adaptBotPayload';
 import { buildSubmissionData, type BuildSubmissionDataResult } from './buildSubmissionData';
-import { chaveDoServico, nomeCabeNoServico, resolveCarrierLoose, type CarrierLooseMatch } from './carrierMap';
+import { servicoDesativado } from '../../../shared/lib/servicosDesativados';
+import { chaveDoNomeDesativado, chaveDoServico, nomeCabeNoServico, resolveCarrierLoose, type CarrierLooseMatch } from './carrierMap';
 
 /**
  * Monta o reenvio COMPLETO a partir do pedido real, para o caminho do bot — o que a UI monta com um
@@ -150,6 +151,13 @@ export function buildBotResendData(input: BuildBotResendDataInput): BuildSubmiss
  *    (07/12) pediu J&T em pedidos que tinham ido pela Loggi;
  * 3. sem nome do bot e sem o serviço do pedido no mapa da marca, o nome do pedido no casamento tolerante, como antes.
  * `null`: nenhuma chave do mapa; quem decide é o par do pedido (`carrierFallback`) ou a degradação.
+ *
+ * O serviço desativado (`shared/lib/servicosDesativados.ts`, 2026-12-08: a DiasLog SP):
+ * - o nome que só leva a ele ('DiasLog SP', 'Dias Log') não vale como escolha do bot: com o serviço do pedido ativo, fica o
+ *   do pedido ('DiasLog SP' num pedido NORMAL_DIASLOG_STANDARD sai pela Standard);
+ * - sem o serviço do pedido, ou com o pedido no próprio serviço desativado (NORMAL_DIASLOG_SP), a escolha fica com a chave
+ *   dele, de propósito (decisão do usuário: não chutar outra). Ela nunca chega ao Cosmos: a cotação ligada a conta como
+ *   "não atende" e troca pela de menor custo; sem a cotação, o `processResend` registra sem automação.
  */
 export function escolherTransportadora(
     brand: string,
@@ -159,11 +167,14 @@ export function escolherTransportadora(
     const doPedido = chaveDoServico(brand, orderData.carrierServiceName);
     if (!nomeDoBot) return doPedido ?? resolveCarrierLoose(brand, orderData.transportadora || '');
 
-    const doBot = resolveCarrierLoose(brand, nomeDoBot);
+    // 'Dias Log' e 'Dias Log SP' não casam com a chave 'Diaslog' (são duas palavras): sem isto, caíam como transportadora
+    // não reconhecida e o reenvio não ia à cotação.
+    const doBot = resolveCarrierLoose(brand, nomeDoBot) ?? chaveDoNomeDesativado(brand, nomeDoBot);
     if (!doPedido) return doBot;
     const mesmaTransportadora = !doBot
         || doBot.carrierName === doPedido.carrierName
-        || nomeCabeNoServico(nomeDoBot, orderData.carrierServiceName);
+        || nomeCabeNoServico(nomeDoBot, orderData.carrierServiceName)
+        || (servicoDesativado(doBot.serviceName) !== null && servicoDesativado(doPedido.serviceName) === null);
     return mesmaTransportadora ? doPedido : doBot;
 }
 

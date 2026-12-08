@@ -312,11 +312,50 @@ describe('buildBotResendData — serviço do pedido', () => {
         expect(result.submissionData.apiData!.carrierId).toBe(40);
     });
 
-    it('o bot pedindo a DiasLog SP por extenso → DiasLog SP (escolha explícita, não a família)', () => {
-        const result = buildBotResendData({ brand: 'kokeshi', orderData: pedidoDiasLog(), botPayload: comTransportadora('DiasLog SP') });
+    // 2026-12-08: a DiasLog SP está desativada (CD SP fechado em 03/2026). Até a v38, o nome por extenso era "escolha
+    // explícita" e o reenvio saía por ela; a rotina dos Insucessos mandou "DiasLog SP" assim.
+    it.each(['DiasLog SP', 'Dias Log SP', 'diaslog-sp'])('o bot pedindo "%s" num pedido DiasLog Standard → DiasLog Standard, nunca a SP', (nome) => {
+        const result = buildBotResendData({ brand: 'kokeshi', orderData: pedidoDiasLog(), botPayload: comTransportadora(nome) });
 
+        expect(result.submissionData.apiData!.carrierServiceName).toBe('EXPRESSO_DIASLOG_STANDARD');
+        expect(result.submissionData.apiData!.carrierId).toBe(40);
+        expect(result.submissionData.transportadoraReenvio).toBe('DiasLog Standard');
+    });
+
+    it('o bot pedindo a DiasLog SP num pedido de outra transportadora → o serviço do pedido (a SP não vale como escolha)', () => {
+        const result = buildBotResendData({
+            brand: 'barbours',
+            orderData: makeOrder({ transportadora: 'Loggi', carrierId: 153, carrierServiceName: 'NORMAL_LOGGI_STANDARD' }),
+            botPayload: comTransportadora('DiasLog SP'),
+        });
+
+        expect(result.submissionData.apiData!.carrierServiceName).toBe('EXPRESSO_LOGGI_STANDARD');
+    });
+
+    // Decisão do usuário (08/12): sem o serviço do pedido, ou com o pedido na própria SP, não chutar outra. O reenvio fica
+    // com a chave da SP e vai à cotação, que a troca; sem a cotação, o `processResend` o registra sem automação. Os dois
+    // lados têm testes próprios (`api-reenvio-bot-cotacao.test.ts` e `processResend.test.ts`).
+    it('pedido NORMAL_DIASLOG_SP sem nome do bot → a chave da SP, que a cotação ou a porta do Cosmos barram', () => {
+        const result = buildBotResendData({
+            brand: 'kokeshi',
+            orderData: makeOrder({ transportadora: 'Dias Log SP', carrierId: 60, carrierServiceName: 'NORMAL_DIASLOG_SP' }),
+            botPayload: makeBotPayload(),
+        });
+
+        expect(result.shouldSend).toBe(true);
         expect(result.submissionData.apiData!.carrierServiceName).toBe('EXPRESSO_DIASLOG_SP');
-        expect(result.submissionData.apiData!.carrierId).toBe(68);
+        expect(result.submissionData.transportadoraReenvio).toBe('Diaslog');
+    });
+
+    it.each(['Diaslog', 'Dias Log', 'DiasLog SP'])('"%s" num pedido sem o serviço → a chave da SP (vai à cotação), não "não reconhecida"', (nome) => {
+        const result = buildBotResendData({
+            brand: 'kokeshi',
+            orderData: makeOrder({ transportadora: 'Dias Log' }),
+            botPayload: comTransportadora(nome),
+        });
+
+        expect(result.reason).toBeUndefined();
+        expect(result.submissionData.apiData!.carrierServiceName).toBe('EXPRESSO_DIASLOG_SP');
     });
 
     // O reenvio em massa do Norte (07/12/2026) pediu J&T em pedidos que tinham ido pela Loggi.

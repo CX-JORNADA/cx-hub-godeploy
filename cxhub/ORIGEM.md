@@ -548,6 +548,34 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
     lote), `api/quemChama.ts` e o componente `dep_bling` da saúde (`api/saude/`, o host da `BLING_RESENDER_URL`).
   - **Testes:** `shared/blingResender`, `reenvios/reenvioNoBling` e `reenvios/processResendNoBling` (novos), e
     `testes/reenviosNoBling`.
+- **A DiasLog SP desativada (2026-12-08, pedido do usuário):** o CD SP fechou em 03/2026, e o reenvio pela DiasLog SP
+  (`EXPRESSO_DIASLOG_SP` e `NORMAL_DIASLOG_SP`) nunca chega ao Cosmos. Na porta do Cosmos, ele vira registro sem
+  automação, com o motivo e `reason: CARRIER_DISABLED`; na cotação, conta como "não atende" e nunca é escolhido. Os
+  nomes "Diaslog", "Dias Log" e "DiasLog SP" do bot nunca resolvem para ela. As regras estão em `docs/api.md`.
+  - **Arquivo novo:** `shared/lib/servicosDesativados.ts`, puro: a lista `SERVICOS_DESATIVADOS` (o serviço, a data, o
+    motivo e os nomes), `servicoDesativado`, `desativadoPeloNome` e a linha do log `[Serviço desativado]`.
+  - **O que mudou em `modules/reenvios/actions/processResend.ts`:** no começo, o reenvio com automação numa marca do
+    Cosmos e com o serviço desativado passa por `semAutomacaoPeloServico` (o `stripAutomation` e a nota nos
+    comentários) e escreve a linha do log. A resposta de sucesso e a do ensaio ganham o motivo no começo da mensagem e
+    o `reason: CARRIER_DISABLED`.
+  - **O que mudou em `shared/lib/intelipost/cotacao.ts`:**
+    - `candidatosDoCadastro` tira os desativados;
+    - `decidirCotacao` trata a original desativada como "não atende" (`PorqueDaOriginal` ganhou `desativada`) e nunca
+      a escolhe, nem como "atende, fora do mapa";
+    - `anotacaoDaTroca` recebe o `carrierServiceName` da original e, quando ela está desativada, diz o motivo sem o CEP.
+  - **O que mudou em `modules/reenvios/actions/cotacaoDoBot.ts`:** a troca passa o serviço da original à anotação; o
+    detalhe do `semCobertura` e o estado da original no log dizem "desativada".
+  - **O que mudou em `app/api/reenvio/bot/route.ts`:** com a cotação ligada e a original desativada, escreve a linha
+    `[Serviço desativado]` com o destino da cotação (`destinoDaCotacao`).
+  - **O que mudou em `modules/reenvios/actions/carrierMap.ts`:** `chaveDoNomeDesativado` (o nome da família vira a
+    chave da SP, que a cotação ou a porta tratam). A chave `'Diaslog'` fica só para reconhecer o nome.
+  - **O que mudou em `modules/reenvios/actions/buildBotResendData.ts` (`escolherTransportadora`):** o nome da família
+    passa por `chaveDoNomeDesativado` quando o `resolveCarrierLoose` não o acha; com o serviço do pedido, o nome do bot
+    que aponta para um serviço desativado vale como "a mesma transportadora", e fica o serviço do pedido.
+  - **O que mudou em `shared/lib/alerts/types.ts` e `policy.ts`:** a causa `CARRIER_DISABLED`, sem aviso.
+  - **Testes:** `shared/cotacao` (5 casos novos, e a SP como original passou de `fora_do_cadastro` a `desativada`),
+    `reenvios/processResend` (a porta), `reenvios/buildBotResendData` (o "DiasLog SP" por extenso passou da SP à
+    Standard, mais os nomes da família) e `integration/api-reenvio-bot-cotacao` (4 casos com a SP no cadastro).
 
 ## Testes
 

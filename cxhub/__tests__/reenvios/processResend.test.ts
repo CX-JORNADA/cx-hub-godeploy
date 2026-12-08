@@ -285,6 +285,63 @@ describe('processResend (registro na fila do Metabase e na planilha)', () => {
         });
     });
 
+    // A DiasLog SP desativada (2026-12-08): de 13/11 a 07/12, 169 reenvios saíram por ela e nunca foram despachados. A
+    // Central monta o reenvio do "Diaslog" do formulário como EXPRESSO_DIASLOG_SP; o bot pode chegar com o par cru de um
+    // pedido do CD SP (NORMAL_DIASLOG_SP). Até a v38, os dois iam ao Cosmos.
+    describe('o serviço desativado (a DiasLog SP): a porta do Cosmos', () => {
+        const MOTIVO = 'DiasLog SP desativada (CD SP fechado em 03/2026): escolha outra transportadora';
+        const comServico = (carrierServiceName: string): ResendSubmissionData =>
+            ({ ...RESEND_DATA, transportadoraReenvio: 'Diaslog', apiData: { ...RESEND_DATA.apiData!, carrierId: 68, carrierServiceName } });
+
+        it.each([
+            ['EXPRESSO_DIASLOG_SP', 'o formulário da Central com "Diaslog"'],
+            ['NORMAL_DIASLOG_SP', 'o par cru de um pedido do CD SP'],
+        ])('%s (%s): o Cosmos não é chamado, e o reenvio é registrado sem automação, com o motivo', async (servico) => {
+            const { body, status } = await processResend({ ...base, data: comServico(servico), idSolicitacao: 'req-sp' });
+
+            expect(status).toBe(200);
+            expect(body).toEqual({
+                code: 'SUCCESS_SHEETS_ONLY',
+                message: `${MOTIVO} — registrado sem automação. ${SUCESSO}`,
+                sentToAPI: false,
+                idSolicitacao: 'req-sp',
+                reason: 'CARRIER_DISABLED',
+            });
+            expect(cosmos).not.toHaveBeenCalled();
+            expect(recente).not.toHaveBeenCalled();
+            expect(casoEnfileirado().automacao).toBe(false);
+            const semAutomacao = stripAutomation({ ...comServico(servico), comentarios: `COMENT | [CXHub] ${MOTIVO} (${servico} barrado)` });
+            expect(planilhas.mock.calls[0][0][0].linha).toEqual(buildResendRow('kokeshi', semAutomacao, CARIMBO));
+            expect(console.warn).toHaveBeenCalledWith(
+                `[Serviço desativado] kokeshi #SHOPIFY220183: ${servico} barrado → registro sem automação`,
+            );
+        });
+
+        it('no modo de teste: o motivo e o reason na resposta, sem Cosmos e sem registro', async () => {
+            const { body } = await processResend({ ...base, data: comServico('EXPRESSO_DIASLOG_SP'), testMode: true });
+
+            expect(body).toEqual({
+                code: 'SUCCESS_TEST_MODE',
+                message: `${MOTIVO} — seria registrado sem automação. Solicitação de TESTE: nada foi registrado e nenhum reenvio foi executado.`,
+                sentToAPI: false,
+                reason: 'CARRIER_DISABLED',
+            });
+            expect(cosmos).not.toHaveBeenCalled();
+            expect(enfileirar).not.toHaveBeenCalled();
+            expect(console.warn).toHaveBeenCalledWith(
+                '[Serviço desativado] kokeshi #SHOPIFY220183 (ensaio): EXPRESSO_DIASLOG_SP barrado → registro sem automação',
+            );
+        });
+
+        it('a DiasLog Standard não é barrada: o Cosmos recebe o reenvio', async () => {
+            const { body } = await processResend({ ...base, data: comServico('EXPRESSO_DIASLOG_STANDARD'), idSolicitacao: 'req-std' });
+
+            expect(body).toEqual({ code: 'SUCCESS', message: SUCESSO, sentToAPI: true, idSolicitacao: 'req-std' });
+            expect(cosmos).toHaveBeenCalledTimes(1);
+            expect(JSON.parse(String(cosmos.mock.calls[0][1]?.body)).order.shipping_address.service_name).toBe('EXPRESSO_DIASLOG_STANDARD');
+        });
+    });
+
     describe('recusa ou silêncio do Cosmos: volta como o Cosmos respondeu, sem registro (paridade com o n8n)', () => {
         it('422 "sem saldo" ⇒ OUT_OF_STOCK com o SKU', async () => {
             cosmosResponde(422, { error: 'SKU sem saldo: KS03010' });

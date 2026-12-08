@@ -118,6 +118,16 @@ O contrato é o da Vercel: os mesmos caminhos, métodos, corpos e respostas de s
     atendendo registra sem automação (`CARRIER_NO_COVERAGE`) e sem resposta volta `424 CARRIER_QUOTE_UNAVAILABLE`, sem
     gravar nada. Cada resposta vale 3 dias para o mesmo CEP no `env.DB` (`api/cacheDaCotacao.ts`); o "sem resposta"
     nunca é guardado. A chave precisa de escrita no GoAccess. Não ligue antes de saber como o Typebot trata o 424.
+- **Transportadora desativada (`SERVICOS_DESATIVADOS`, decisão de 2026-12-08):** a DiasLog SP (`EXPRESSO_DIASLOG_SP` e
+  `NORMAL_DIASLOG_SP`, id 21196) não leva mais reenvio, porque o CD SP fechou em 03/2026. A lista mora em
+  `cxhub/shared/lib/servicosDesativados.ts`, e serviço novo a desativar entra ali, com a data e o motivo:
+  - **na porta do Cosmos (`processResend`)**, das 6 marcas do Cosmos, o reenvio com ela é registrado sem automação,
+    com o motivo nos comentários e `reason: CARRIER_DISABLED` (sem aviso), e o Cosmos nunca o recebe;
+  - **na cotação**, ela nunca é perguntada nem escolhida: a original desativada vai à troca (`porque: 'desativada'`);
+  - **no bot**, "Diaslog", "Dias Log" e "DiasLog SP" nunca viram a SP. Com o serviço do pedido, vale o dele; sem ele,
+    a cotação decide (decisão do usuário: "vai para a cotação");
+  - cada reenvio barrado escreve no log `[Serviço desativado] <marca> <pedido>: <serviço> barrado → <destino>`, sem
+    CEP. A chave `'Diaslog'` do `CARRIER_MAP` fica só para reconhecer o nome: tire-a quando a linha sumir do log.
 - **A falha da tela registrada (`REGISTRAR_FALHA_DA_TELA=on`, decisões de 2026-11-27 e 2026-12-07):**
   - só nas 6 marcas do Cosmos no reenvio, e fora da Ápice no reembolso: nas outras, a falha volta sem registro;
   - a nova tentativa reaproveita o caso e a linha da que falhou, pelo `idSolicitacao` ou, sem ele, pelo pedido (o caso

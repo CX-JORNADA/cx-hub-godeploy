@@ -155,10 +155,50 @@ describe('decidirCotacao — os casos pedidos', () => {
     it('a original DiasLog Standard (o serviço exato, não a DiasLog SP) é a primeira perguntada e decide', () => {
         expect(candidatosDoCadastro(CADASTRO, DIASLOG_STANDARD.id)[0].id).toBe(4682);
         expect(decidir(DIASLOG_STANDARD, [atende(4682, 18)]).tipo).toBe('original_atende');
-        // A DiasLog SP não está no cadastro: a mesma família não a põe na rodada.
+        // A DiasLog SP não entra na rodada: está desativada (2026-12-08), e a família não a põe lá.
         expect(decidir(original('EXPRESSO_DIASLOG_SP', 'Diaslog'), [atende(4682, 18)])).toMatchObject({
-            tipo: 'troca', porque: 'fora_do_cadastro', nova: { id: 4682 },
+            tipo: 'troca', porque: 'desativada', nova: { id: 4682 },
         });
+    });
+});
+
+// 2026-12-08: a DiasLog SP (21196) está desativada. Até a v38 a regra dependia de ela estar fora do cadastro das contas:
+// uma conta que a cadastrasse a teria de volta, como original que atende ou como a troca mais barata.
+describe('decidirCotacao — o serviço desativado (a DiasLog SP)', () => {
+    const COM_A_SP: MetodoDoCadastro[] = [...CADASTRO, { id: 21196, nome: 'DiasLog SP' }];
+    const sp = (preco: number): Veredito => ({ servico: 'DIASLOG_SP', id: 21196, nome: 'DiasLog SP', resultado: 'atende', preco, prazoDias: 3 });
+    const SP = original('EXPRESSO_DIASLOG_SP', 'Diaslog');
+
+    it('nunca é perguntada, nem cadastrada, nem quando é a original', () => {
+        expect(candidatosDoCadastro(COM_A_SP, 21196).map(x => x.id)).toEqual(CADASTRO.map(m => m.id));
+        expect(candidatosDoCadastro(COM_A_SP, 4682).map(x => x.id)).not.toContain(21196);
+    });
+
+    it('a original desativada, cadastrada e atendendo: troca pela de menor custo, porque desativada', () => {
+        const d = decidirCotacao({ original: SP, cadastro: COM_A_SP, vereditos: [sp(5), atende(17867, 11, 6), atende(2, 30)], podeUsar: todasUsaveis });
+        expect(d).toMatchObject({ tipo: 'troca', porque: 'desativada', nova: { id: 17867 } });
+        // O par cru do pedido do CD SP é o mesmo serviço.
+        const doPedido = original('NORMAL_DIASLOG_SP', 'Dias Log SP');
+        expect(decidirCotacao({ original: doPedido, cadastro: COM_A_SP, vereditos: [atende(17867, 11, 6)], podeUsar: todasUsaveis }))
+            .toMatchObject({ tipo: 'troca', porque: 'desativada' });
+    });
+
+    it('nunca é a troca, nem a mais barata que atende', () => {
+        const d = decidirCotacao({ original: DIASLOG_STANDARD, cadastro: COM_A_SP, vereditos: [naoAtende(4682), sp(5), atende(17867, 11)], podeUsar: todasUsaveis });
+        expect(d).toMatchObject({ tipo: 'troca', porque: 'nao_atende', nova: { id: 17867 } });
+        const soElaAtende = decidirCotacao({ original: DIASLOG_STANDARD, cadastro: COM_A_SP, vereditos: [naoAtende(4682), sp(5)], podeUsar: todasUsaveis });
+        expect(soElaAtende).toEqual({ tipo: 'nenhuma_atende', porque: 'nao_atende', atendemForaDoMapa: [] });
+    });
+
+    it('nenhuma outra atende: nenhuma atende, porque desativada', () => {
+        expect(decidirCotacao({ original: SP, cadastro: COM_A_SP, vereditos: CADASTRO.map(m => naoAtende(m.id)), podeUsar: todasUsaveis }))
+            .toEqual({ tipo: 'nenhuma_atende', porque: 'desativada', atendemForaDoMapa: [] });
+    });
+
+    it('a anotação diz o porquê, sem o CEP', () => {
+        const d = decidirCotacao({ original: SP, cadastro: CADASTRO, vereditos: [atende(17867, 11, 6)], podeUsar: todasUsaveis });
+        expect(anotacaoDaTroca(d as Extract<DecisaoDaCotacao, { tipo: 'troca' }>, 'Diaslog', 'J&T Express', '01310-100', 'EXPRESSO_DIASLOG_SP'))
+            .toBe('Original Diaslog: DiasLog SP desativada (CD SP fechado em 03/2026); reenvio por J&T Express (cotação: R$ 11,00, 6 dias úteis)');
     });
 });
 

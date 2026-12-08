@@ -11,6 +11,7 @@ import {
     type Veredito,
 } from '../../../shared/lib/intelipost/cotacao';
 import type { CotacaoDoReenvio, PedidoParaCotar } from '../../../shared/lib/intelipost/cotacaoServer';
+import { servicoDesativado } from '../../../shared/lib/servicosDesativados';
 import { chaveDoServico } from './carrierMap';
 
 /**
@@ -65,7 +66,9 @@ export function aplicarTroca(
 ): ResendSubmissionData {
     const chave = chaveDoServico(marca, `EXPRESSO_${decisao.nova.servico}`);
     if (!chave || !data.apiData) return data;
-    const anotacao = anotacaoDaTroca(decisao, data.transportadoraReenvio, chave.carrierName, data.apiData.shippingAddress.postal_code);
+    const anotacao = anotacaoDaTroca(
+        decisao, data.transportadoraReenvio, chave.carrierName, data.apiData.shippingAddress.postal_code, data.apiData.carrierServiceName,
+    );
     return {
         ...data,
         transportadoraReenvio: chave.carrierName,
@@ -85,13 +88,16 @@ const doTipo = <T extends Veredito['resultado']>(vs: Veredito[], r: T) =>
 /** O motivo e o detalhe do registro sem automação quando nenhuma transportadora atende. */
 export function semCobertura(c: CotacaoDoReenvio, cep: string): { motivo: string; detalhe: string } {
     const naoAtendem = doTipo(c.vereditos, 'nao_atende').map(v => v.nome);
-    const fora = c.decisao.tipo === 'nenhuma_atende' && c.decisao.porque === 'fora_do_cadastro';
+    const porque = c.decisao.tipo === 'nenhuma_atende' ? c.decisao.porque : null;
     const foraDoMapa = c.decisao.tipo === 'nenhuma_atende' ? c.decisao.atendemForaDoMapa : [];
+    const daOriginal = porque === 'desativada'
+        ? `: ${servicoDesativado(c.original.servico)?.resumo || 'serviço desativado no CX Hub'}`
+        : porque === 'fora_do_cadastro' ? ' fora do cadastro da conta' : ' não atende';
     return {
         motivo: 'Nenhuma transportadora atende o CEP na Intelipost — registrado sem automação',
         detalhe: [
             `CEP ${cepMascarado(cep)}`,
-            `original ${c.original.nome}${fora ? ' fora do cadastro da conta' : ' não atende'}`,
+            `original ${c.original.nome}${daOriginal}`,
             naoAtendem.length ? `não atendem: ${naoAtendem.join(', ')}` : '',
             foraDoMapa.length ? `atendem, mas sem cadastro no mapa do CX Hub: ${foraDoMapa.join(', ')}` : '',
         ].filter(Boolean).join('; '),
@@ -119,6 +125,7 @@ export function previaDaCotacao(marca: SupportedBrand, c: CotacaoDoReenvio, modo
 
 /** Como a original ficou na cotação, para o log. */
 function estadoDaOriginal(c: CotacaoDoReenvio): string {
+    if (servicoDesativado(c.original.servico)) return 'desativada (não perguntada)';
     const v = c.vereditos.find(x => x.id === c.original.id);
     if (!v) return c.cadastro === 'nenhum' ? 'sem cadastro' : 'fora do cadastro';
     return v.resultado === 'atende' ? 'atende' : v.resultado === 'nao_atende' ? 'não atende' : 'sem resposta';
