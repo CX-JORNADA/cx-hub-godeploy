@@ -16,6 +16,7 @@ import {
 import { colunasDaAutomacao } from "../cxhub/modules/reenvios/actions/buildResendRow";
 import {
   comentarioGeralDoPendente,
+  NFD_SEM_CONFIRMACAO,
   NOTA_DO_PENDENTE_NO_BLING,
   type ConclusaoNoBling,
   type GuardaDoBling,
@@ -42,6 +43,9 @@ function reserva(sobre: Partial<ReservaNoBling> = {}): ReservaNoBling {
     ...sobre,
   };
 }
+
+/** A NFD que a busca ou a emissão devolveu (autorizada). */
+const NFD = { returnInvoiceId: 1, blingNfeId: "900", situacao: 5 };
 
 const PENDENTE: ConclusaoNoBling = { situacao: "pendente", shopifyOrderId: "42", reenviosAntes: 0, motivo: "a NFD de devolução ainda não foi autorizada (Pendente)", pedidoNovo: null };
 
@@ -97,6 +101,38 @@ describe("a reserva do pedido", () => {
     expect(await linha("caso-1")).toMatchObject({ reenvios_antes: 0, shopify_order_id: "42", situacao: "pendente", pendente_desde: new Date(T0 + 2).toISOString() });
     await expect(g.concluir("nao-existe", PENDENTE, T0)).rejects.toThrow("a reserva da solicitação não está no env.DB");
   });
+
+  it("a NFD pedida fica guardada e nunca muda; sem a linha, falha (e a NFD não é pedida)", async () => {
+    const { g, linha } = guarda();
+    await g.reservar(reserva(), T0);
+    expect(await linha("caso-1")).toMatchObject({ nfd_pedida_em: null });
+    await g.anotarNfdPedida("caso-1", T0 + 1);
+    await g.anotarNfdPedida("caso-1", T0 + 5);
+    expect(await linha("caso-1")).toMatchObject({ nfd_pedida_em: new Date(T0 + 1).toISOString() });
+    await expect(g.anotarNfdPedida("nao-existe", T0)).rejects.toThrow("a reserva da solicitação não está no env.DB");
+  });
+
+  it("a tabela de antes ganha a coluna, e as linhas que já existiam contam como NFD pedida", async () => {
+    const db = banco(bancoEmMemoria());
+    // A tabela como a v38 a criou: sem a coluna da NFD pedida, com um pendente do fluxo de antes.
+    await db.exec(`CREATE TABLE reenvios_no_bling (
+      id_solicitacao TEXT PRIMARY KEY, marca TEXT NOT NULL, numero_pedido TEXT NOT NULL, chave_pedido TEXT NOT NULL,
+      criado_em_utc TEXT NOT NULL, em_nome_de TEXT NOT NULL, corpo TEXT NOT NULL, shopify_order_id TEXT,
+      reenvios_antes INTEGER, situacao TEXT NOT NULL, anotado INTEGER NOT NULL DEFAULT 1, motivo TEXT, pedido_novo TEXT,
+      reservado_em TEXT NOT NULL, pendente_desde TEXT, tentativas INTEGER NOT NULL DEFAULT 0, ultima_tentativa TEXT,
+      mudou_em TEXT NOT NULL)`);
+    await db.exec(
+      `INSERT INTO reenvios_no_bling (id_solicitacao, marca, numero_pedido, chave_pedido, criado_em_utc, em_nome_de, corpo,
+         situacao, reservado_em, mudou_em) VALUES ('antigo', 'denavita', 'SH7654321DN', 'SH7654321', ?, 'a@exemplo.com', '{}', 'pendente', ?, ?)`,
+      [CRIADO_EM, CRIADO_EM, CRIADO_EM],
+    );
+    const g = guardaDoBlingNoBanco(() => db);
+
+    expect(await g.reservar(reserva(), T0)).toEqual({ tipo: "reservado" });
+
+    expect(await db.um("SELECT nfd_pedida_em FROM reenvios_no_bling WHERE id_solicitacao = 'antigo'")).toEqual({ nfd_pedida_em: CRIADO_EM });
+    expect(await db.um("SELECT nfd_pedida_em FROM reenvios_no_bling WHERE id_solicitacao = 'caso-1'")).toEqual({ nfd_pedida_em: null });
+  });
 });
 
 // ─── A rodada ────────────────────────────────────────────────────────────────────────────────────
@@ -133,7 +169,7 @@ async function cenario(): Promise<Cenario> {
     agora: () => relogio.ms,
     ligado: () => true,
     acesso: () => ({ ok: true as const, base: "https://bling-resender.exemplo", chave: "k" }),
-    levar: vi.fn(async () => ({ tipo: "criado" as const, pedidoNovo: "#1021-R-1", nfd: null, reenviosAntes: 0 })),
+    levar: vi.fn(async () => ({ tipo: "criado" as const, pedidoNovo: "#1021-R-1", nfd: NFD, reenviosAntes: 0 })),
     idNaShopify: vi.fn(async () => ({ tipo: "achado" as const, id: "42" })),
     lerLinha: vi.fn(async () => linhaDaPlanilha()),
     escreverLinha: vi.fn(async () => {}),
@@ -170,7 +206,7 @@ describe("a rodada do cron", () => {
     expect(resumo).toMatchObject({ criados: 1, pendentes: 0, falhas: 0 });
     expect(c.d.levar).toHaveBeenCalledWith(
       expect.objectContaining({ marca: "denavita", emNomeDe: "agente@exemplo.com" }),
-      { shopifyOrderId: "42", corpo: { skus: ["DN-COLAGENO-30"] }, reenviosAntes: 0 },
+      { shopifyOrderId: "42", corpo: { skus: ["DN-COLAGENO-30"] }, reenviosAntes: 0, nfdPedida: false },
       expect.objectContaining({ esperarNfdMs: 0 }),
     );
     const [, celulas] = c.d.escreverLinha.mock.calls[0];
@@ -185,6 +221,39 @@ describe("a rodada do cron", () => {
     ]));
     expect(c.d.enfileirar).toHaveBeenCalledWith(id, { status_execucao: "Realizado", data_execucao: "04/11/2026", responsavel_execucao: "Automação" }, expect.any(Number));
     expect(await c.linha(id)).toMatchObject({ situacao: "criado", anotado: 1, pedido_novo: "#1021-R-1", tentativas: 2 });
+  });
+
+  it("a NFD é pedida uma vez só: a rodada guarda o pedido, e a seguinte vai com ela já pedida", async () => {
+    const c = await cenario();
+    const id = await pendente(c);
+    // O bling-resender falso: a rodada pede a NFD (a guarda anota antes do POST) e o reenvio fica sem resposta.
+    c.d.levar.mockImplementation(async (_c: unknown, _e: unknown, opcoes: { aoPedirNfd?: () => Promise<void> }) => {
+      await opcoes.aoPedirNfd?.();
+      return { tipo: "pendente" as const, motivo: "o reenvio ficou sem resposta (HTTP 504)", reenviosAntes: 0 };
+    });
+
+    await terminarReenviosNoBling(c.d);
+    expect(c.d.levar.mock.calls[0][1]).toMatchObject({ nfdPedida: false });
+    expect(await c.linha(id)).toMatchObject({ situacao: "pendente", nfd_pedida_em: new Date(c.relogio.ms).toISOString() });
+
+    c.relogio.ms += INTERVALO_ENTRE_TENTATIVAS_MS;
+    await terminarReenviosNoBling(c.d);
+    expect(c.d.levar.mock.calls[1][1]).toMatchObject({ nfdPedida: true });
+  });
+
+  it("o reenvio criado sem a NFD na resposta: a linha não afirma a NFD nem a data dela", async () => {
+    const c = await cenario();
+    await pendente(c);
+    c.d.levar.mockResolvedValue({ tipo: "criado", pedidoNovo: "#1021-R-1", nfd: null, reenviosAntes: 0 });
+
+    expect(await terminarReenviosNoBling(c.d)).toMatchObject({ criados: 1 });
+
+    const [, celulas] = c.d.escreverLinha.mock.calls[0];
+    expect(celulas.digitadas.map((x: { coluna: number }) => x.coluna)).not.toContain(OPERACAO("Data NFD"));
+    expect(celulas.texto).toContainEqual({
+      coluna: OBSERVACOES,
+      valor: `[CXHub] Reenvio #1021-R-1 criado no Bling pelo CX Hub (${NFD_SEM_CONFIRMACAO}). | Cliente pediu urgência`,
+    });
   });
 
   it("ainda pendente: troca o motivo e só volta depois de 9 min", async () => {

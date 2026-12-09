@@ -10,6 +10,7 @@ import {
     idDaShopify,
     levarAoBling,
     mensagemDoRegistroNoBling,
+    NFD_SEM_CONFIRMACAO,
     NOTA_DO_PENDENTE_NO_BLING,
     planoDoReenvioNoBling,
     reenviaNoBling,
@@ -131,20 +132,64 @@ describe('o plano do reenvio', () => {
 // ─── levarAoBling ────────────────────────────────────────────────────────────────────────────────
 
 describe('levarAoBling', () => {
-    const estado = { shopifyOrderId: '42', corpo: { skus: ['DN-COLAGENO-30'] }, reenviosAntes: null };
+    const estado = { shopifyOrderId: '42', corpo: { skus: ['DN-COLAGENO-30'] }, reenviosAntes: null, nfdPedida: false };
 
-    it('sem NFD: emite, cria o reenvio e guarda a contagem de antes logo depois da busca', async () => {
+    it('sem NFD: guarda o pedido, emite, cria o reenvio e guarda a contagem de antes logo depois da busca', async () => {
         responder('busca', [200, { returnInvoice: null, reshipmentsCount: 0 }]);
         responder('emissao', [200, NFD_AUTORIZADA]);
         responder('reenvio', [200, { name: '#1021-R-1' }]);
         const aoLerReenvios = vi.fn(async () => {});
+        const aoPedirNfd = vi.fn(async () => { expect(chamadas.map(c => c.rota)).toEqual(['busca']); });
 
-        const r = await levarAoBling(chamada(), estado, { esperarNfdMs: 0, aoLerReenvios });
+        const r = await levarAoBling(chamada(), estado, { esperarNfdMs: 0, aoLerReenvios, aoPedirNfd });
 
         expect(r).toEqual({ tipo: 'criado', pedidoNovo: '#1021-R-1', nfd: NFD_AUTORIZADA, reenviosAntes: 0 });
         expect(aoLerReenvios).toHaveBeenCalledWith(0);
+        expect(aoPedirNfd).toHaveBeenCalledTimes(1);
         expect(chamadas.map(c => c.rota)).toEqual(['busca', 'emissao', 'reenvio']);
         expect(chamadas[2].corpo).toEqual({ shopifyOrderId: '42', skus: ['DN-COLAGENO-30'] });
+    });
+
+    it('a NFD pedida sem resposta (o 429 do Bling num 502) não fica pendente: o reenvio sai em seguida', async () => {
+        responder('busca', [200, { returnInvoice: null, reshipmentsCount: 0 }]);
+        responder('emissao', [502, { error: 'Bling API error 429: TOO_MANY_REQUESTS' }]);
+        responder('reenvio', [200, { name: '#1021-R-1' }]);
+
+        expect(await levarAoBling(chamada(), estado, { esperarNfdMs: 0 })).toEqual({
+            tipo: 'criado', pedidoNovo: '#1021-R-1', nfd: null, reenviosAntes: 0,
+        });
+        expect(chamadas.map(c => c.rota)).toEqual(['busca', 'emissao', 'reenvio']);
+    });
+
+    it('com a NFD já pedida, não pede outra, nem com a busca sem ela: vai direto ao reenvio', async () => {
+        responder('busca', [200, { returnInvoice: null, reshipmentsCount: 0 }]);
+        responder('reenvio', [202, {}]);
+        const aoPedirNfd = vi.fn(async () => {});
+
+        expect(await levarAoBling(chamada(), { ...estado, reenviosAntes: 0, nfdPedida: true }, { esperarNfdMs: 0, aoPedirNfd })).toMatchObject({
+            tipo: 'pendente', reenviosAntes: 0,
+        });
+        expect(aoPedirNfd).not.toHaveBeenCalled();
+        expect(chamadas.map(c => c.rota)).toEqual(['busca', 'reenvio']);
+    });
+
+    it('sem guardar o pedido da NFD, não a pede: fica pendente, sem POST', async () => {
+        responder('busca', [200, { returnInvoice: null, reshipmentsCount: 0 }]);
+
+        expect(await levarAoBling(chamada(), estado, { esperarNfdMs: 0, aoPedirNfd: async () => { throw new Error('D1_ERROR'); } })).toEqual({
+            tipo: 'pendente', motivo: 'o env.DB não guardou o pedido da NFD, que não foi feito', reenviosAntes: 0,
+        });
+        expect(chamadas.map(c => c.rota)).toEqual(['busca']);
+    });
+
+    it('a recusa da NFD (mais de um pedido no Bling) vai à operação, sem o reenvio', async () => {
+        responder('busca', [200, { returnInvoice: null, reshipmentsCount: 0 }]);
+        responder('emissao', [409, { error: 'more than one Bling order' }]);
+
+        expect(await levarAoBling(chamada(), estado, { esperarNfdMs: 0 })).toMatchObject({
+            tipo: 'manual', motivo: 'o pedido da Shopify tem mais de um pedido no Bling', avisar: false,
+        });
+        expect(chamadas.map(c => c.rota)).toEqual(['busca', 'emissao']);
     });
 
     it('com a NFD já emitida, não emite outra', async () => {
@@ -198,12 +243,8 @@ describe('levarAoBling', () => {
         });
     });
 
-    it('sem resposta (a busca, a emissão ou o reenvio) fica pendente; a chave recusada vai à operação com aviso', async () => {
+    it('sem resposta (a busca ou o reenvio) fica pendente; a chave recusada vai à operação com aviso', async () => {
         responder('busca', [503, {}]);
-        expect((await levarAoBling(chamada(), estado, { esperarNfdMs: 0 })).tipo).toBe('pendente');
-
-        responder('busca', [200, { returnInvoice: null, reshipmentsCount: 0 }]);
-        responder('emissao', [500, {}]);
         expect((await levarAoBling(chamada(), estado, { esperarNfdMs: 0 })).tipo).toBe('pendente');
 
         responder('busca', [200, { returnInvoice: NFD_AUTORIZADA, reshipmentsCount: 0 }]);
@@ -230,6 +271,7 @@ function guardaFalsa(sobre: Partial<GuardaDoBling> = {}): GuardaDoBling & { [k i
     return {
         reservar: vi.fn(async () => ({ tipo: 'reservado' as const })),
         anotarReenviosAntes: vi.fn(async () => {}),
+        anotarNfdPedida: vi.fn(async () => {}),
         concluir: vi.fn(async () => {}),
         ...sobre,
     } as never;
@@ -274,12 +316,15 @@ describe('reenviarNoBling', () => {
         expect(d.idNaShopify).toHaveBeenCalledWith('denavita', 'SH1234567DN', INPUT.prazo);
         expect(d.levar).toHaveBeenCalledWith(
             expect.objectContaining({ marca: 'denavita', emNomeDe: 'Agente@Exemplo.com', prazo: INPUT.prazo }),
-            { shopifyOrderId: '42', corpo: { skus: ['DN-COLAGENO-30', 'DN-MIMO'] }, reenviosAntes: null },
+            { shopifyOrderId: '42', corpo: { skus: ['DN-COLAGENO-30', 'DN-MIMO'] }, reenviosAntes: null, nfdPedida: false },
             expect.objectContaining({ esperarNfdMs: 25_000 }),
         );
         expect(g.concluir).toHaveBeenCalledWith('caso-1', {
             situacao: 'criado', shopifyOrderId: '42', reenviosAntes: 0, motivo: null, pedidoNovo: '#1021-R-1',
         }, 1_000);
+        // O pedido da NFD vai à guarda da solicitação.
+        await vi.mocked(d.levar).mock.calls[0][2].aoPedirNfd?.();
+        expect(g.anotarNfdPedida).toHaveBeenCalledWith('caso-1', 1_000);
     });
 
     it('o id que o bot já leu poupa a leitura', async () => {
@@ -351,7 +396,7 @@ describe('o que vai à linha, à fila e à resposta', () => {
     const letra = (cabecalho: string) => colunaDoCabecalho('reenvio', 'denavita', cabecalho) as string;
 
     it('na Denavita, o reenvio criado marca o checkbox, as datas, o executor e o comentário', () => {
-        expect(valoresDaOperacaoNoBling('denavita', { tipo: 'criado', pedidoNovo: '#1021-R-1', nfd: null }, '08/12/2026')).toEqual({
+        expect(valoresDaOperacaoNoBling('denavita', { tipo: 'criado', pedidoNovo: '#1021-R-1', nfd: NFD_AUTORIZADA }, '08/12/2026')).toEqual({
             [letra('Reenvio Feito')]: 'TRUE',
             [letra('Data de Execução')]: '08/12/2026',
             [letra('Executor')]: 'Automação',
@@ -379,5 +424,15 @@ describe('o que vai à linha, à fila e à resposta', () => {
             'Reenvio registrado, mas não foi criado no Bling (SKU recusado): a operação faz à mão.',
         );
         expect(NOTA_DO_PENDENTE_NO_BLING).toContain('NÃO crie à mão');
+    });
+
+    it('o reenvio criado sem a NFD na resposta não afirma a NFD: sem a data dela, e a mensagem pede para conferir', () => {
+        expect(valoresDaOperacaoNoBling('denavita', { tipo: 'criado', pedidoNovo: '#1021-R-1', nfd: null }, '08/12/2026')).not.toHaveProperty(letra('Data NFD'));
+        expect(mensagemDoRegistroNoBling({ tipo: 'criado', pedidoNovo: '#1021-R-1', nfd: null }, 'ok')).toBe(
+            `O reenvio #1021-R-1 foi criado no Bling (${NFD_SEM_CONFIRMACAO}). ok`,
+        );
+        expect(mensagemDoRegistroNoBling({ tipo: 'criado', pedidoNovo: '#1021-R-1', nfd: NFD_AUTORIZADA }, 'ok')).toBe(
+            'O reenvio #1021-R-1 foi criado no Bling, com a NFD de devolução. ok',
+        );
     });
 });

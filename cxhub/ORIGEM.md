@@ -583,6 +583,24 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
   - **Testes:** `shared/cotacao` (5 casos novos, e a SP como original passou de `fora_do_cadastro` a `desativada`),
     `reenvios/processResend` (a porta), `reenvios/buildBotResendData` (o "DiasLog SP" por extenso passou da SP à
     Standard, mais os nomes da família) e `integration/api-reenvio-bot-cotacao` (4 casos com a SP no cadastro).
+- **A NFD do Bling pedida uma vez só (2026-12-09, decisão do usuário: "basta pedir pra emitir a nfd uma vez e já faz o
+  reenvio"):** em 08 e 09/12, o bling-resender respondeu 502 (com o 429 do Bling) depois de criar a NFD, e a busca
+  dele não a mostrava. O CX Hub tratava o 5xx como "sem resposta", e o cron pedia a NFD de novo a cada rodada, sem
+  nunca chegar ao reenvio. Agora cada solicitação pede a NFD no máximo uma vez, e o reenvio sai logo depois, também
+  quando o pedido da NFD fica sem resposta. As regras estão em `docs/api.md`.
+  - **O que mudou em `modules/reenvios/actions/reenvioNoBling.ts`:**
+    - `EstadoNoBling` ganhou `nfdPedida`, e `OpcoesDaEtapa`, `aoPedirNfd`: a anotação roda antes do POST da NFD, e se
+      ela falhar a NFD não é pedida (pendente);
+    - `levarAoBling` pede a NFD só sem a NFD na busca e sem `nfdPedida`; a recusa (4xx) e a NFD que não sai continuam
+      levando à operação, e o "sem resposta" segue para o reenvio;
+    - `GuardaDoBling` ganhou `anotarNfdPedida`;
+    - os textos: sem a NFD na resposta, a mensagem e a nota da planilha levam `NFD_SEM_CONFIRMACAO`, e a Data NFD só
+      vai com a NFD confirmada.
+  - **Fora do `cxhub/`:** `api/reenviosNoBling.ts` ganhou a coluna `nfd_pedida_em` (acrescentada na tabela que já
+    existe; as linhas de antes contam como pedidas), a anotação e o `nfdPedida` da pendência para o cron.
+  - **Testes:** `reenvios/reenvioNoBling` (a anotação antes da emissão, o 502 da NFD seguido do reenvio, o
+    `nfdPedida` que pula a emissão, a anotação que falha e o 409 da NFD), `reenvios/processResendNoBling` e
+    `testes/reenviosNoBling` (a anotação, a migração da tabela, o cron e o texto sem a NFD).
 
 ## Testes
 

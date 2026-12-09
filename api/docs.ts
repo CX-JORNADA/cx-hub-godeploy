@@ -411,10 +411,11 @@ const GUIA_HTML = `
         não está no Data Mart e continua com o limite.</td></tr>
       <tr><td>Reenvio da Denavita e da Gobeaute (<code>/api/sheets/append</code> e o bot)</td><td>Com
         <code>REENVIO_NO_BLING=on</code> (desligado por padrão), o reenvio é <strong>criado no Bling</strong> pelo app
-        bling-resender: a NFD de devolução e o pedido de reenvio, em nome do <code>x-usuario-email</code>. Quando sai, a
-        resposta é <code>SUCCESS</code> com <code>sentToAPI: true</code>. A NFD ainda sem autorização fica pendente
-        (<code>SUCCESS_SHEETS_ONLY</code>, com a mensagem pedindo para não criar à mão), e o cron termina o reenvio em até
-        24 h. Outra solicitação do mesmo pedido enquanto o Bling trabalha volta <code>DUPLICATE_RESEND</code>.</td></tr>
+        bling-resender: a NFD de devolução e o pedido de reenvio, em nome do <code>x-usuario-email</code>. A NFD é pedida
+        <strong>uma vez só</strong> por solicitação, e o reenvio sai logo depois, mesmo sem a confirmação dela. Quando
+        sai, a resposta é <code>SUCCESS</code> com <code>sentToAPI: true</code>. O reenvio que o Bling ainda não aceita,
+        porque a NFD não foi autorizada, fica pendente (<code>SUCCESS_SHEETS_ONLY</code>, com a mensagem pedindo para não
+        criar à mão), e o cron termina o reenvio em até 24 h, sem pedir outra NFD. Outra solicitação do mesmo pedido enquanto o Bling trabalha volta <code>DUPLICATE_RESEND</code>.</td></tr>
       <tr><td>Reenvio e reembolso da Ápice, Yenzah e Denavita (<code>/api/sheets/append</code>, <code>/api/refund/submit</code>
         e o bot)</td><td>O servidor confere o pedido no <strong>Data Mart</strong> (ADR-018). A NF de venda, o CD de origem e
         o valor da NF de reenvio vêm de lá, no lugar dos que vieram. O Data Mart recebe a NF cerca de 1 h depois da
@@ -589,7 +590,8 @@ const GUIA_HTML = `
       <tr><td><code>POST /api/v1/interno/lote</code></td><td>A cada 10 min</td><td>Manda à DAG os casos e as atualizações da
         fila (as do CX Hub e as edições do backoffice), confere na raw as edições gravadas e, em segundo plano, pergunta ao
         Cosmos pelos reenvios da tela que ficaram "a conferir" e termina no Bling os reenvios da Denavita e da Gobeaute que
-        ficaram pendentes (a NFD de devolução sem autorização), por até 24 h</td></tr>
+        ficaram pendentes (a NFD de devolução ainda sem autorização, ou o bling-resender sem resposta), por até 24 h, sem
+        pedir outra NFD</td></tr>
       <tr><td><code>POST /api/interno/rota-dados</code></td><td>A cada 5 min</td><td>Renova a cache das listas da rota dados
         e, em segundo plano, a cópia do catálogo das marcas sem Cosmos que tenha mais de 1 h</td></tr>
     </tbody>

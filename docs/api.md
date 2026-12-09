@@ -526,12 +526,19 @@ quer dizer "registrado, não repita", e o chamador depende disso.
     - vão os SKUs do "produto a reenviar" como vieram, com o substituto e o mimo. O bling-resender não recebe
       quantidade, e o 422 dele leva o caso à operação;
     - a transportadora do reenvio só vai quando a agente trocou a do pedido;
-    - a NFD sem autorização (o 202) é tentada de novo por até 25 s. Depois disso, a solicitação é registrada pendente,
-      e o cron do lote termina o reenvio;
+    - o reenvio que o Bling ainda não aceita porque a NFD não foi autorizada (o 202) é tentado de novo por até 25 s.
+      Depois disso, a solicitação é registrada pendente, e o cron do lote termina o reenvio;
     - vale para a tela e para o bot. O `X-On-Behalf-Of` é o `x-usuario-email` ou, sem ele, o
       `x-godeploy-user-email` do gateway (no bot, o dono da `gdk_`).
   - **Na dúvida, não cria:**
     - a busca vem sempre antes. Ela diz se a NFD já existe (e não emite outra) e quantos reenvios o pedido tem;
+    - **a NFD é pedida uma vez só por solicitação (decisão do usuário, 2026-12-09):** o pedido fica anotado no `env.DB`
+      (`nfd_pedida_em`) antes do POST, e o reenvio sai logo em seguida, também quando o pedido da NFD fica sem
+      resposta. Nem a chamada nem o cron pedem outra, mesmo quando a busca não mostra a NFD. O motivo: em 08 e
+      09/12, o bling-resender respondeu 502 (com o 429 do Bling) depois de criar a nota, a busca dele não a via, e o cron
+      pedia a NFD de novo a cada rodada, sem chegar ao reenvio (até 19 pedidos num só pedido, e notas a cancelar). Se o
+      env.DB não guarda a anotação, a NFD não é pedida (fica pendente). As pendências de antes da mudança contam como
+      já pedidas;
     - a contagem de antes do primeiro POST fica no `env.DB`, e o POST sem resposta só é repetido depois de a busca
       mostrar que ela não subiu;
     - o pedido que já tem reenvio no Bling antes da primeira tentativa vai para a operação;
@@ -540,7 +547,9 @@ quer dizer "registrado, não repita", e o chamador depende disso.
     - o registro que o bot degradou (o pedido não achado, a Shopify fora) não vai ao Bling.
   - **O que fica registrado:**
     - na Denavita, a linha do reenvio criado sai com o Reenvio Feito marcado, a Data de Execução, o Executor, a Data
-      NFD e o Responsável Reenvio "Automação", e um comentário nos Comentários Gerais;
+      NFD e o Responsável Reenvio "Automação", e um comentário nos Comentários Gerais. A Data NFD só vai quando o
+      bling-resender confirmou a NFD; sem a confirmação, o comentário e a resposta dizem "a NFD de devolução foi pedida
+      ao Bling uma vez, sem confirmação: confira no Bling";
     - o caso vai à fila Realizado. O pendente vai Pendente com "Automação", com a nota "NÃO crie à mão";
     - o que não sai leva a nota "faça à mão" e fica para a operação;
     - a Gobeaute não tem planilha: o desfecho fica no caso e na resposta;
