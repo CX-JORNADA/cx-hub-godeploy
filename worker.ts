@@ -40,7 +40,7 @@ import { usarGuardaDoBling } from "./cxhub/modules/reenvios/actions/reenvioNoBli
 import { usarGuardaDoCatalogo } from "./cxhub/shared/lib/datamart/catalogoServer";
 import { usarTransporteDaFila } from "./cxhub/shared/lib/fila/client";
 import { buscarDadosDoFormulario, buscarDadosDoFormularioAoVivo, usarLeitorDaRotaDados } from "./cxhub/shared/lib/formDataApi";
-import { usarGuardaDaCotacao } from "./cxhub/shared/lib/intelipost/cotacaoServer";
+import { usarGuardaDaCotacao } from "./cxhub/shared/lib/cotacao/cotacaoServer";
 import { tratar } from "./servidor/app";
 import { type Banco, banco, type BancoBruto } from "./servidor/banco";
 import { lerConfig, type Segredos } from "./servidor/config";
@@ -93,7 +93,7 @@ usarLeitorDaRotaDados(leitorComCache(() => depsDoIsolate().db, () => relogioDoSi
 usarFonteDaRotaDados(origem => buscarDadosDoFormulario(origem, 8_000));
 // O catálogo das marcas sem Cosmos pela cópia do env.DB, que o cron renova: a tela não espera o Data Mart.
 usarGuardaDoCatalogo(guardaNoBanco(() => depsDoIsolate().db));
-// A memória da cotação do bot (o cadastro da conta e os vereditos por CEP): a próxima tentativa só pergunta o que faltou.
+// A memória da cotação do bot (a resposta do site por marca e CEP, 3 dias): o próximo pedido do mesmo CEP não pergunta.
 usarGuardaDaCotacao(guardaDaCotacaoNoBanco(() => depsDoIsolate().db, () => relogioDoSistema.agora()));
 // O reenvio no Bling da Denavita e da Gobeaute: a reserva de cada pedido e o que ficou pendente, no env.DB.
 usarGuardaDoBling(guardaDoBlingNoBanco(() => depsDoIsolate().db));

@@ -3681,7 +3681,7 @@ export const ENDPOINTS: Endpoint[] = [
     "path": "/api/reenvio/bot",
     "tag": "Reenvio",
     "summary": "Reenvio pedido pelo Typebot: busca o pedido, aplica as guardas e registra, executando no Cosmos quando tudo confere.",
-    "description": "Confere o x-bot-secret, busca o pedido real (no Cosmos para lescent, kokeshi, bysamia, aua, barbours e rituaria; na Shopify pelo gateway para apice, yenzah, denavita e gobeaute) e monta o reenvio do pedido inteiro ou dos itens de reshipment.items; se todas as guardas passam, executa POST /resend no Cosmos e registra na fila do Metabase e na planilha da marca, e qualquer dúvida degrada para registro sem automação com o motivo em reason (recusa do Cosmos também: a linha é garantida por uma segunda postagem). Na apice, na yenzah e na denavita o registro confere o pedido no Data Mart (ADR-018): a NF, o CD e o valor da NF de reenvio vêm de lá, e o pedido sem NF de venda volta 422 ORDER_NOT_INVOICED, sem gravar nada. Vale o dedup de 24 h por marca e pedido; testMode: true percorre o caminho inteiro sem chamar o Cosmos nem gravar nada e devolve apiPreview. O orçamento interno da rota é de 150 s. Com o secret COTACAO_NO_BOT (2026-12-08), a transportadora do reenvio é cotada na Intelipost para o CEP de entrega antes do Cosmos: em simular, a decisão só vai ao log (e à resposta no modo de teste); em ligado, a original que não atende é trocada pela de menor custo que atende, nenhuma atendendo registra sem automação (CARRIER_NO_COVERAGE; com retryNoCoverage true, responde CARRIER_NO_COVERAGE sem gravar nada), e a Intelipost sem resposta volta 424 CARRIER_QUOTE_UNAVAILABLE sem gravar nada. Quando a cotação roda antes da resposta (ligado, ou o modo de teste), a decisão volta no campo cotacao. Na denavita e na gobeaute, com REENVIO_NO_BLING=on (desligado por padrão; 2026-12-08), o pedido achado na Shopify tem o reenvio criado no Bling pelo app bling-resender, como no /api/sheets/append, em nome do e-mail do dono da gdk_ (ou do x-usuario-email, se vier): a NFD de devolução (pedida uma vez só por solicitação, 2026-12-09) e, logo depois, o pedido de reenvio, com SUCCESS quando sai. O reenvio que espera a NFD ser autorizada (o 202) é tentado de novo por até 25 s, e depois o cron do lote o termina, sem pedir outra NFD. O registro que degradou (o pedido não achado ou a Shopify fora) não vai ao Bling.",
+    "description": "Confere o x-bot-secret, busca o pedido real (no Cosmos para lescent, kokeshi, bysamia, aua, barbours e rituaria; na Shopify pelo gateway para apice, yenzah, denavita e gobeaute) e monta o reenvio do pedido inteiro ou dos itens de reshipment.items; se todas as guardas passam, executa POST /resend no Cosmos e registra na fila do Metabase e na planilha da marca, e qualquer dúvida degrada para registro sem automação com o motivo em reason (recusa do Cosmos também: a linha é garantida por uma segunda postagem). Na apice, na yenzah e na denavita o registro confere o pedido no Data Mart (ADR-018): a NF, o CD e o valor da NF de reenvio vêm de lá, e o pedido sem NF de venda volta 422 ORDER_NOT_INVOICED, sem gravar nada. Vale o dedup de 24 h por marca e pedido; testMode: true percorre o caminho inteiro sem chamar o Cosmos nem gravar nada e devolve apiPreview. O orçamento interno da rota é de 150 s. Com o secret COTACAO_NO_BOT (2026-12-08), a transportadora do reenvio é cotada para o CEP de entrega antes do Cosmos, na API de cotação do site da Gobeaute (a do checkout, desde 2026-12-10; antes, a Intelipost): em simular, a decisão só vai ao log (e à resposta no modo de teste); em ligado, a original dos Correios (Sedex ou PAC) fica sem cotar, a que o site não trouxe para o CEP é trocada pela opção de menor frete do site, nenhuma opção registra sem automação (CARRIER_NO_COVERAGE; com retryNoCoverage true, responde CARRIER_NO_COVERAGE sem gravar nada), e o site sem resposta volta 424 CARRIER_QUOTE_UNAVAILABLE sem gravar nada. Quando a cotação roda antes da resposta (ligado, ou o modo de teste), a decisão volta no campo cotacao. Na denavita e na gobeaute, com REENVIO_NO_BLING=on (desligado por padrão; 2026-12-08), o pedido achado na Shopify tem o reenvio criado no Bling pelo app bling-resender, como no /api/sheets/append, em nome do e-mail do dono da gdk_ (ou do x-usuario-email, se vier): a NFD de devolução (pedida uma vez só por solicitação, 2026-12-09) e, logo depois, o pedido de reenvio, com SUCCESS quando sai. O reenvio que espera a NFD ser autorizada (o 202) é tentado de novo por até 25 s, e depois o cron do lote o termina, sem pedir outra NFD. O registro que degradou (o pedido não achado ou a Shopify fora) não vai ao Bling.",
     "routeHeader": "x-bot-secret",
     "params": [
       {
@@ -3741,7 +3741,7 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "retryNoCoverage",
           "type": "boolean",
           "required": false,
-          "description": "Só true tem efeito (2026-12-08; \"true\" em texto vale como ausente, como no crossDedup), e só com COTACAO_NO_BOT ligado: quando nenhuma transportadora do cadastro da conta atende o CEP de entrega na Intelipost, a rota responde 200 CARRIER_NO_COVERAGE sem gravar nada (nem fila, nem planilha, nem Cosmos) e sem aviso ao time, para quem chama tentar de novo depois. O \"não atende\" fica guardado 3 dias para o mesmo CEP, então a nova tentativa antes disso recebe a mesma resposta. A resposta sai antes do registro: o dedup de 24 h e o travaChargeback não chegam a rodar. Quem não manda segue como antes (o caso é registrado sem automação, com reason CARRIER_NO_COVERAGE)."
+          "description": "Só true tem efeito (2026-12-08; \"true\" em texto vale como ausente, como no crossDedup), e só com COTACAO_NO_BOT ligado: quando a cotação do site não traz nenhuma transportadora que o mapa do CX Hub conheça para o CEP de entrega, a rota responde 200 CARRIER_NO_COVERAGE sem gravar nada (nem fila, nem planilha, nem Cosmos) e sem aviso ao time, para quem chama tentar de novo depois. A resposta do site fica guardada 3 dias para a mesma marca e o mesmo CEP, então a nova tentativa antes disso recebe a mesma resposta. A resposta sai antes do registro: o dedup de 24 h e o travaChargeback não chegam a rodar. Quem não manda segue como antes (o caso é registrado sem automação, com reason CARRIER_NO_COVERAGE)."
         },
         {
           "name": "handledBy",
@@ -4019,7 +4019,7 @@ export const ENDPOINTS: Endpoint[] = [
             "name": "cotacao",
             "type": "object",
             "required": "condicional",
-            "description": "Só com COTACAO_NO_BOT ligado (2026-12-08): a decisão da cotação na Intelipost, com os mesmos campos do apiPreview.cotacao do SUCCESS_TEST_MODE. Na troca, transportadora é a que saiu e porque diz o motivo; o carrierId do reenvio já é o dela."
+            "description": "Só com COTACAO_NO_BOT ligado (2026-12-08): a decisão da cotação do site, com os mesmos campos do apiPreview.cotacao do SUCCESS_TEST_MODE. Na troca, transportadora é a que saiu e porque diz o motivo; o carrierId do reenvio já é o dela."
           }
         ],
         "example": {
@@ -4103,7 +4103,7 @@ export const ENDPOINTS: Endpoint[] = [
             "name": "reason",
             "type": "string",
             "required": true,
-            "description": "Por que não executou, em nome estável para o Typebot ramificar (nunca pelo message); se o registro também falhou, o reason do registro (SHEET_WRITE_FAILED, ROW_UNCERTAIN, RECORD_UNAVAILABLE) prevalece sobre o da guarda. Todos os valores de AlertReason:\n- GATE_CLOSED: o BOT_RESEND_SECRET falta no ambiente; só vai ao aviso do Slack, porque o 503 da porta fechada não traz reason.\n- INVALID_PAYLOAD: corpo inválido (JSON torto, marca ausente ou não aceita, testMode não booleano, sem order.ecommerceOrderId fora do teste), respondido com 400 e solicitação descartada, então corrija e reenvie.\n- INVALID_ITEMS: reenvio parcial com lista vazia ou itens que não conferem com o pedido, respondido com 422 sem gravar nada, então corrija os itens e reenvie.\n- ORDER_NOT_INVOICED: apice, yenzah ou denavita, e o Data Mart respondeu que o pedido não tem NF de venda (ADR-018), respondido com 422 sem gravar nada e sem aviso ao time, então diga à cliente que o pedido ainda não foi faturado.\n- COSMOS_UNAVAILABLE: o Cosmos ficou inacessível ou mal configurado depois das retentativas, a solicitação foi registrada sem automação e o time foi avisado.\n- SHOPIFY_UNAVAILABLE: marca sem Cosmos e o gateway da Shopify falhou, a solicitação foi registrada com o que o bot mandou e o time foi avisado.\n- ORDER_NOT_FOUND: o pedido não foi achado no Cosmos (ou, nas marcas sem Cosmos, na Shopify nem no Data Mart), a linha ficou para tratativa manual e não há aviso, então confirme o número com a cliente.\n- NOT_ELIGIBLE: o pedido não é elegível à automação (pedido da Shopify, só brindes ou extras que não são brinde) e foi registrado sem automação, sem aviso.\n- CARRIER_UNRESOLVED: a transportadora não está no mapa da marca e o pedido não trouxe ID de transportadora, registrado sem automação com aviso ao time.\n- CARRIER_NO_COVERAGE: com COTACAO_NO_BOT ligado, nenhuma transportadora do cadastro da conta na Intelipost atende o CEP de entrega (ou as que atendem não estão no mapa do CX Hub), registrado sem automação e sem aviso, porque é dado do endereço, então confira o CEP com a cliente (com retryNoCoverage true, nada é registrado: veja o 200 CARRIER_NO_COVERAGE).\n- CARRIER_QUOTE_UNAVAILABLE: com COTACAO_NO_BOT ligado, a cotação na Intelipost ficou sem resposta (chave sem escrita no GoAccess, limite de consultas, 5xx ou tempo), respondido com 424 sem gravar nada e com aviso ao time; repetir é seguro.\n- CARRIER_DISABLED: a transportadora do reenvio é um serviço desativado (hoje só a DiasLog SP: o CD SP fechou em 03/2026). Com COTACAO_NO_BOT ligado, a cotação já a troca pela de menor custo (ou responde CARRIER_NO_COVERAGE); sem a cotação, o reenvio é registrado sem automação, sem aviso e com o motivo nos comentários da linha, e quem trata a linha cria o reenvio por outra transportadora.\n- AUTOMATION_DATA_MISSING: os dados para o Cosmos não foram montados a partir do pedido, registrado sem automação com aviso ao time.\n- CARRIER_ID_MISSING: a transportadora ficou sem ID no Cosmos, registrado sem automação com aviso ao time.\n- NO_RESEND_ITEMS: nenhum item de reenvio foi resolvido no pedido, registrado sem automação com aviso ao time.\n- PRODUCT_ID_MISSING: um item ficou sem ID de produto no Cosmos (SKU sem cadastro), registrado sem automação com aviso ao time.\n- ORDER_ADDRESS_NO_CEP: o endereço do próprio pedido está sem CEP, registrado sem automação com aviso ao time.\n- NEW_ADDRESS_INCOMPLETE: troca de endereço com campo faltando (o message diz qual), registrado sem automação e sem aviso, porque é dado a coletar com a cliente.\n- NEW_ADDRESS_CEP_INVALID: troca de endereço com CEP que não tem 8 dígitos, registrado sem automação e sem aviso, então peça o CEP de novo.\n- AUTOMATION_OFF: a execução está desligada (BOT_RESEND_EXECUTE=off no ambiente ou executeResend false no corpo), registrado sem automação e sem aviso.\n- INTERNAL_ERROR: exceção inesperada no CX Hub, que com 200 foi registrada sem automação e com 500 não gravou nada, com aviso ao time nos dois casos.\n- ERP_REFUSED: o Cosmos recusou o reenvio ou não respondeu (aí a remessa pode ter saído), e o CX Hub garantiu a linha sem automação e avisou o time, então não repita.\n- ROW_UNCERTAIN: a linha entrou na planilha mas a entrada na fila do Metabase não foi confirmada (na gobeaute, só a fila ficou incerta), então não repita.\n- RECORD_UNAVAILABLE: o registro não foi feito (fila ou planilha sem configuração, dedup sem leitura ou fila recusou), e com sentToAPI false pode repetir, com true a remessa já saiu e não deve repetir.\n- TEST_MODE_VIOLATION: o modo de teste recebeu resposta de fluxo real, respondido com 502, e um reenvio pode ter saído, então pare e avise o time.\n- GOLD_UPDATE_FAILED: só existe nos avisos de outras rotas (atualização da gold) e não aparece nesta resposta.\n- GOLD_UPDATE_NO_CASE: só existe nos avisos de outras rotas (nenhum caso na gold casou com o pedido) e não aparece nesta resposta.\n- BLING_UNAVAILABLE: só existe nos avisos (o reenvio no Bling da denavita e da gobeaute não sai: o bling-resender sem configuração, a chave recusada, ou o reenvio pendente há 24 h) e não aparece nesta resposta.\n- SHEET_WRITE_FAILED: a solicitação entrou (ou pode ter entrado) na fila do Metabase mas a linha não chegou à planilha, e o suporte repõe, então não repita.\n- SHEET_ROW_NOT_FOUND: só existe nos avisos da gestão de reembolso e não aparece nesta resposta.",
+            "description": "Por que não executou, em nome estável para o Typebot ramificar (nunca pelo message); se o registro também falhou, o reason do registro (SHEET_WRITE_FAILED, ROW_UNCERTAIN, RECORD_UNAVAILABLE) prevalece sobre o da guarda. Todos os valores de AlertReason:\n- GATE_CLOSED: o BOT_RESEND_SECRET falta no ambiente; só vai ao aviso do Slack, porque o 503 da porta fechada não traz reason.\n- INVALID_PAYLOAD: corpo inválido (JSON torto, marca ausente ou não aceita, testMode não booleano, sem order.ecommerceOrderId fora do teste), respondido com 400 e solicitação descartada, então corrija e reenvie.\n- INVALID_ITEMS: reenvio parcial com lista vazia ou itens que não conferem com o pedido, respondido com 422 sem gravar nada, então corrija os itens e reenvie.\n- ORDER_NOT_INVOICED: apice, yenzah ou denavita, e o Data Mart respondeu que o pedido não tem NF de venda (ADR-018), respondido com 422 sem gravar nada e sem aviso ao time, então diga à cliente que o pedido ainda não foi faturado.\n- COSMOS_UNAVAILABLE: o Cosmos ficou inacessível ou mal configurado depois das retentativas, a solicitação foi registrada sem automação e o time foi avisado.\n- SHOPIFY_UNAVAILABLE: marca sem Cosmos e o gateway da Shopify falhou, a solicitação foi registrada com o que o bot mandou e o time foi avisado.\n- ORDER_NOT_FOUND: o pedido não foi achado no Cosmos (ou, nas marcas sem Cosmos, na Shopify nem no Data Mart), a linha ficou para tratativa manual e não há aviso, então confirme o número com a cliente.\n- NOT_ELIGIBLE: o pedido não é elegível à automação (pedido da Shopify, só brindes ou extras que não são brinde) e foi registrado sem automação, sem aviso.\n- CARRIER_UNRESOLVED: a transportadora não está no mapa da marca e o pedido não trouxe ID de transportadora, registrado sem automação com aviso ao time.\n- CARRIER_NO_COVERAGE: com COTACAO_NO_BOT ligado, a cotação do site não trouxe nenhuma transportadora para o CEP de entrega (ou só trouxe as que não estão no mapa do CX Hub), registrado sem automação e sem aviso, porque é dado do endereço, então confira o CEP com a cliente (com retryNoCoverage true, nada é registrado: veja o 200 CARRIER_NO_COVERAGE).\n- CARRIER_QUOTE_UNAVAILABLE: com COTACAO_NO_BOT ligado, a cotação do site ficou sem resposta (sem a COTACAO_GOBEAUTE_API_KEY, chave recusada, limite, 5xx ou tempo, depois de uma nova tentativa), respondido com 424 sem gravar nada e com aviso ao time; repetir é seguro.\n- CARRIER_DISABLED: a transportadora do reenvio é um serviço desativado (hoje só a DiasLog SP: o CD SP fechou em 03/2026). Com COTACAO_NO_BOT ligado, a cotação já a troca pela de menor frete (ou responde CARRIER_NO_COVERAGE); sem a cotação, o reenvio é registrado sem automação, sem aviso e com o motivo nos comentários da linha, e quem trata a linha cria o reenvio por outra transportadora.\n- AUTOMATION_DATA_MISSING: os dados para o Cosmos não foram montados a partir do pedido, registrado sem automação com aviso ao time.\n- CARRIER_ID_MISSING: a transportadora ficou sem ID no Cosmos, registrado sem automação com aviso ao time.\n- NO_RESEND_ITEMS: nenhum item de reenvio foi resolvido no pedido, registrado sem automação com aviso ao time.\n- PRODUCT_ID_MISSING: um item ficou sem ID de produto no Cosmos (SKU sem cadastro), registrado sem automação com aviso ao time.\n- ORDER_ADDRESS_NO_CEP: o endereço do próprio pedido está sem CEP, registrado sem automação com aviso ao time.\n- NEW_ADDRESS_INCOMPLETE: troca de endereço com campo faltando (o message diz qual), registrado sem automação e sem aviso, porque é dado a coletar com a cliente.\n- NEW_ADDRESS_CEP_INVALID: troca de endereço com CEP que não tem 8 dígitos, registrado sem automação e sem aviso, então peça o CEP de novo.\n- AUTOMATION_OFF: a execução está desligada (BOT_RESEND_EXECUTE=off no ambiente ou executeResend false no corpo), registrado sem automação e sem aviso.\n- INTERNAL_ERROR: exceção inesperada no CX Hub, que com 200 foi registrada sem automação e com 500 não gravou nada, com aviso ao time nos dois casos.\n- ERP_REFUSED: o Cosmos recusou o reenvio ou não respondeu (aí a remessa pode ter saído), e o CX Hub garantiu a linha sem automação e avisou o time, então não repita.\n- ROW_UNCERTAIN: a linha entrou na planilha mas a entrada na fila do Metabase não foi confirmada (na gobeaute, só a fila ficou incerta), então não repita.\n- RECORD_UNAVAILABLE: o registro não foi feito (fila ou planilha sem configuração, dedup sem leitura ou fila recusou), e com sentToAPI false pode repetir, com true a remessa já saiu e não deve repetir.\n- TEST_MODE_VIOLATION: o modo de teste recebeu resposta de fluxo real, respondido com 502, e um reenvio pode ter saído, então pare e avise o time.\n- GOLD_UPDATE_FAILED: só existe nos avisos de outras rotas (atualização da gold) e não aparece nesta resposta.\n- GOLD_UPDATE_NO_CASE: só existe nos avisos de outras rotas (nenhum caso na gold casou com o pedido) e não aparece nesta resposta.\n- BLING_UNAVAILABLE: só existe nos avisos (o reenvio no Bling da denavita e da gobeaute não sai: o bling-resender sem configuração, a chave recusada, ou o reenvio pendente há 24 h) e não aparece nesta resposta.\n- SHEET_WRITE_FAILED: a solicitação entrou (ou pode ter entrado) na fila do Metabase mas a linha não chegou à planilha, e o suporte repõe, então não repita.\n- SHEET_ROW_NOT_FOUND: só existe nos avisos da gestão de reembolso e não aparece nesta resposta.",
             "enum": [
               "GATE_CLOSED",
               "INVALID_PAYLOAD",
@@ -4146,7 +4146,7 @@ export const ENDPOINTS: Endpoint[] = [
             "name": "cotacao",
             "type": "object",
             "required": "condicional",
-            "description": "Só quando a cotação na Intelipost rodou antes (COTACAO_NO_BOT ligado, 2026-12-08): a decisão, com os campos do apiPreview.cotacao do SUCCESS_TEST_MODE. Vem com o reason CARRIER_NO_COVERAGE (decisao nenhuma_atende) e com o ERP_REFUSED que veio depois da cotação; nas guardas que reprovam antes dela, não."
+            "description": "Só quando a cotação do site rodou antes (COTACAO_NO_BOT ligado, 2026-12-08): a decisão, com os campos do apiPreview.cotacao do SUCCESS_TEST_MODE. Vem com o reason CARRIER_NO_COVERAGE (decisao nenhuma_atende) e com o ERP_REFUSED que veio depois da cotação; nas guardas que reprovam antes dela, não."
           }
         ],
         "example": {
@@ -4258,7 +4258,7 @@ export const ENDPOINTS: Endpoint[] = [
             "name": "apiPreview.cotacao",
             "type": "object",
             "required": "condicional",
-            "description": "Só com COTACAO_NO_BOT simular ou ligado (2026-12-08): a cotação na Intelipost, sem o CEP e sem a chave. modo; decisao (original_atende, troca, nenhuma_atende ou sem_resposta); original (o nome da transportadora do pedido); na troca, transportadora (a nova); na troca e no nenhuma_atende, porque (nao_atende, fora_do_cadastro ou desativada: a original é um serviço desativado, hoje a DiasLog SP, que nunca é perguntada nem escolhida); no sem_resposta, motivo; atendem ([{ nome, preco, prazoDias }], o custo da transportadora e o prazo em dias úteis); naoAtendem e semResposta (os nomes); cadastro (memoria, intelipost, memoria_velha ou nenhum); origemEstimada e pesoEstimado (true quando a remessa do pedido não estava no Data Mart e valeram o CEP do CD e 1 kg). Em ligado, a troca já está aplicada no carrierId e no carrierServiceName; em simular, não."
+            "description": "Só com COTACAO_NO_BOT simular ou ligado (2026-12-08): a cotação do site, sem o CEP e sem a chave. modo; decisao (original_atende, troca, nenhuma_atende ou sem_resposta); original (o nome da transportadora do pedido); na troca, transportadora (a nova); na troca e no nenhuma_atende, porque (nao_atende: o site não trouxe a original para o CEP; ou desativada: a original é um serviço desativado, hoje a DiasLog SP, que nunca é escolhida); no sem_resposta, motivo; fonte (site: perguntado agora; memoria: a resposta do site para a mesma marca e o mesmo CEP nos últimos 3 dias; correios: a original é Sedex ou PAC e fica sem cotar; nenhuma: o site não respondeu); atendem ([{ nome, modalidade, preco, prazoDias }], as opções que o site devolveu: o frete cobrado no checkout, não o custo da transportadora, e o prazo em dias); pesoEstimado (true quando o site foi perguntado com 1 kg, porque a remessa do pedido não estava no Data Mart). Desde 2026-12-10 (a troca da Intelipost pelo site) não vêm mais naoAtendem, semResposta, cadastro nem origemEstimada. Em ligado, a troca já está aplicada no carrierId e no carrierServiceName; em simular, não."
           },
           {
             "name": "cotacao",
@@ -4272,8 +4272,8 @@ export const ENDPOINTS: Endpoint[] = [
           "message": "Solicitação de TESTE: nada foi registrado e nenhum reenvio foi executado.",
           "sentToAPI": false,
           "apiPreview": {
-            "carrierId": 161,
-            "carrierServiceName": "PAC",
+            "carrierId": 37,
+            "carrierServiceName": "EXPRESSO_DIASLOG_STANDARD",
             "shippingCost": "15.00",
             "discountAmount": "0.00",
             "resendProducts": [
@@ -4296,34 +4296,28 @@ export const ENDPOINTS: Endpoint[] = [
             "cotacao": {
               "modo": "simular",
               "decisao": "troca",
-              "original": "PAC",
+              "original": "DiasLog Standard",
               "transportadora": "J&T Express",
-              "porque": "fora_do_cadastro",
+              "porque": "nao_atende",
+              "fonte": "site",
               "atendem": [
-                { "nome": "J&T Express", "preco": 12.3, "prazoDias": 6 },
-                { "nome": "Correios Sedex", "preco": 21.9, "prazoDias": 3 }
+                { "nome": "J&T", "modalidade": "Normal", "preco": 6.9, "prazoDias": 3 },
+                { "nome": "Logan Express", "modalidade": "Expresso", "preco": 19.9, "prazoDias": 1 }
               ],
-              "naoAtendem": ["Diálogo"],
-              "semResposta": [],
-              "cadastro": "memoria",
-              "origemEstimada": false,
               "pesoEstimado": false
             }
           },
           "cotacao": {
             "modo": "simular",
             "decisao": "troca",
-            "original": "PAC",
+            "original": "DiasLog Standard",
             "transportadora": "J&T Express",
-            "porque": "fora_do_cadastro",
+            "porque": "nao_atende",
+            "fonte": "site",
             "atendem": [
-              { "nome": "J&T Express", "preco": 12.3, "prazoDias": 6 },
-              { "nome": "Correios Sedex", "preco": 21.9, "prazoDias": 3 }
+              { "nome": "J&T", "modalidade": "Normal", "preco": 6.9, "prazoDias": 3 },
+              { "nome": "Logan Express", "modalidade": "Expresso", "preco": 19.9, "prazoDias": 1 }
             ],
-            "naoAtendem": ["Diálogo"],
-            "semResposta": [],
-            "cadastro": "memoria",
-            "origemEstimada": false,
             "pesoEstimado": false
           }
         }
@@ -4363,7 +4357,7 @@ export const ENDPOINTS: Endpoint[] = [
             "name": "cotacao",
             "type": "object",
             "required": "condicional",
-            "description": "Só quando a cotação na Intelipost rodou antes do dedup (COTACAO_NO_BOT ligado, ou o modo de teste; 2026-12-08): a decisão, com os campos do apiPreview.cotacao do SUCCESS_TEST_MODE."
+            "description": "Só quando a cotação do site rodou antes do dedup (COTACAO_NO_BOT ligado, ou o modo de teste; 2026-12-08): a decisão, com os campos do apiPreview.cotacao do SUCCESS_TEST_MODE."
           }
         ],
         "example": {
@@ -4438,7 +4432,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 200,
-        "description": "CARRIER_NO_COVERAGE (só com retryNoCoverage true e COTACAO_NO_BOT ligado, 2026-12-08): nenhuma transportadora do cadastro da conta na Intelipost atende o CEP de entrega (ou as que atendem não estão no mapa do CX Hub). Nada foi registrado (fila, planilha) nem enviado ao Cosmos, e o time não é avisado, porque é dado do endereço. Tente de novo depois: o \"não atende\" fica guardado 3 dias para o mesmo CEP, e a nova tentativa antes disso recebe a mesma resposta. Vem depois das guardas e antes do dedup do registro e do travaChargeback, também no modo de teste. Sem o retryNoCoverage, o mesmo caso é registrado sem automação (200 SUCCESS_SHEETS_ONLY com reason CARRIER_NO_COVERAGE).",
+        "description": "CARRIER_NO_COVERAGE (só com retryNoCoverage true e COTACAO_NO_BOT ligado, 2026-12-08): a cotação do site não trouxe nenhuma transportadora para o CEP de entrega (ou só trouxe as que não estão no mapa do CX Hub). Nada foi registrado (fila, planilha) nem enviado ao Cosmos, e o time não é avisado, porque é dado do endereço. Tente de novo depois: a resposta do site fica guardada 3 dias para a mesma marca e o mesmo CEP, e a nova tentativa antes disso recebe a mesma resposta. Vem depois das guardas e antes do dedup do registro e do travaChargeback, também no modo de teste. Sem o retryNoCoverage, o mesmo caso é registrado sem automação (200 SUCCESS_SHEETS_ONLY com reason CARRIER_NO_COVERAGE).",
         "fields": [
           {
             "name": "code",
@@ -4453,7 +4447,7 @@ export const ENDPOINTS: Endpoint[] = [
             "name": "message",
             "type": "string",
             "required": true,
-            "description": "\"Nenhuma transportadora atende o CEP na Intelipost — nada foi registrado nem reenviado (<detalhe>)\", com o detalhe da linha do registro: o CEP mascarado, a original e as que não atendem; não ramifique nela."
+            "description": "\"Nenhuma transportadora atende o CEP na cotação do site — nada foi registrado nem reenviado (<detalhe>)\", com o detalhe da linha do registro: o CEP mascarado, a original e o que o site trouxe; não ramifique nela."
           },
           {
             "name": "sentToAPI",
@@ -4474,12 +4468,12 @@ export const ENDPOINTS: Endpoint[] = [
             "name": "cotacao",
             "type": "object",
             "required": true,
-            "description": "A decisão da cotação (decisao nenhuma_atende), com os campos do apiPreview.cotacao do SUCCESS_TEST_MODE; porque é nao_atende, fora_do_cadastro ou desativada."
+            "description": "A decisão da cotação (decisao nenhuma_atende), com os campos do apiPreview.cotacao do SUCCESS_TEST_MODE; porque é nao_atende ou desativada, e atendem traz as opções do site que o mapa do CX Hub não conhece (vazia quando o site não trouxe nenhuma)."
           }
         ],
         "example": {
           "code": "CARRIER_NO_COVERAGE",
-          "message": "Nenhuma transportadora atende o CEP na Intelipost — nada foi registrado nem reenviado (CEP 01310-xxx; original DiasLog Standard não atende; não atendem: DiasLog Standard, J&T Express, Correios Sedex)",
+          "message": "Nenhuma transportadora atende o CEP na cotação do site — nada foi registrado nem reenviado (CEP 01310-xxx; original DiasLog Standard fora da cotação; o site não trouxe nenhuma opção)",
           "sentToAPI": false,
           "reason": "CARRIER_NO_COVERAGE",
           "cotacao": {
@@ -4487,11 +4481,8 @@ export const ENDPOINTS: Endpoint[] = [
             "decisao": "nenhuma_atende",
             "original": "DiasLog Standard",
             "porque": "nao_atende",
+            "fonte": "site",
             "atendem": [],
-            "naoAtendem": ["DiasLog Standard", "J&T Express", "Correios Sedex"],
-            "semResposta": [],
-            "cadastro": "memoria",
-            "origemEstimada": false,
             "pesoEstimado": false
           }
         }
@@ -4840,7 +4831,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 424,
-        "description": "Só com COTACAO_NO_BOT ligado (2026-12-08): a cotação na Intelipost ficou sem resposta para a transportadora original, para o cadastro da conta ou, quando nenhuma das que responderam atende, para alguma das outras, por chave sem escrita no GoAccess (403 write_not_allowed), limite de consultas além do prazo, 5xx ou tempo. Nada foi registrado nem enviado ao Cosmos e o time é avisado. Repetir é seguro: o que a Intelipost já respondeu fica guardado 3 dias, e a nova tentativa só pergunta o que faltou. Vem depois das guardas e antes do dedup do registro, também no modo de teste.",
+        "description": "Só com COTACAO_NO_BOT ligado (2026-12-08): a cotação do site da Gobeaute ficou sem resposta (sem a COTACAO_GOBEAUTE_API_KEY, chave recusada com 401 ou 403, ou 429, 5xx e tempo esgotado também na nova tentativa). Nada foi registrado nem enviado ao Cosmos e o time é avisado. Repetir é seguro: a falta de resposta nunca é guardada. Nunca acontece com a original dos Correios, que fica sem cotar. Vem depois das guardas e antes do dedup do registro, também no modo de teste.",
         "fields": [
           {
             "name": "code",
@@ -4876,24 +4867,21 @@ export const ENDPOINTS: Endpoint[] = [
             "name": "cotacao",
             "type": "object",
             "required": true,
-            "description": "A decisão da cotação (decisao sem_resposta), com os campos do apiPreview.cotacao do SUCCESS_TEST_MODE e o motivo (a mensagem da Intelipost ou do GoAccess, com o CEP mascarado). Vem também fora do modo de teste, desde 2026-12-08."
+            "description": "A decisão da cotação (decisao sem_resposta, fonte nenhuma), com os campos do apiPreview.cotacao do SUCCESS_TEST_MODE e o motivo (a mensagem do site, com o CEP mascarado, ou \"sem a COTACAO_GOBEAUTE_API_KEY\"). Vem também fora do modo de teste, desde 2026-12-08."
           }
         ],
         "example": {
           "code": "CARRIER_QUOTE_UNAVAILABLE",
-          "message": "Não foi possível cotar o frete na Intelipost — nada foi registrado nem reenviado. Repetir é seguro.",
+          "message": "Não foi possível cotar o frete no site da Gobeaute — nada foi registrado nem reenviado. Repetir é seguro.",
           "sentToAPI": false,
           "reason": "CARRIER_QUOTE_UNAVAILABLE",
           "cotacao": {
             "modo": "ligado",
             "decisao": "sem_resposta",
             "original": "DiasLog Standard",
-            "motivo": "a Intelipost não respondeu pela DiasLog Standard (write_not_allowed)",
+            "motivo": "a cotação do site não respondeu (sem resposta em 8 s)",
+            "fonte": "nenhuma",
             "atendem": [],
-            "naoAtendem": [],
-            "semResposta": ["DiasLog Standard", "J&T Express", "Correios Sedex", "Diálogo"],
-            "cadastro": "memoria",
-            "origemEstimada": false,
             "pesoEstimado": false
           }
         }
@@ -5066,7 +5054,7 @@ export const ENDPOINTS: Endpoint[] = [
     "notes": [
       "Decida pelo code e pelo reason do corpo, nunca pelo status HTTP nem pelo texto do message: DUPLICATE_RESEND, OUT_OF_STOCK e SHEETS_ERROR chegam como 200, e o message muda de redação.",
       "Ordem das checagens: segredo configurado (503) → x-bot-secret (401) → JSON (400) → brand presente e aceita (400) → testMode booleano (400) → order.ecommerceOrderId fora do teste (400) → reenvio parcial com itens (422) → com crossDedup true, o reembolso do pedido nas 24 h (REFUND_EXISTS, ou 503 se o registro não responder) → busca do pedido e guardas → com COTACAO_NO_BOT ligado, a cotação na Intelipost (424 CARRIER_QUOTE_UNAVAILABLE, ou o registro sem automação CARRIER_NO_COVERAGE; com retryNoCoverage true, 200 CARRIER_NO_COVERAGE sem gravar) → no registro: dedup (DUPLICATE_RESEND) → com travaChargeback true, o chargeback do pedido (CHARGEBACK_EXISTS, 2026-12-04) → Cosmos (na denavita e na gobeaute com REENVIO_NO_BLING=on, o Bling) → fila → planilha.",
-      "Cotação na Intelipost (COTACAO_NO_BOT, 2026-12-08, decisão deste app): só no reenvio que iria ao Cosmos, depois das guardas. Pergunta pelo GoAccess (POST quote_by_product, uma transportadora por pergunta, no ritmo de 10 a cada 10 s) cada transportadora do cadastro da conta da marca na Intelipost (GET info, guardado 6 h), a original primeiro, com a origem e o peso da remessa do pedido no Data Mart (sem ela, o CEP do CD e 1 kg). A original que atende segue; a que não atende, ou não está no cadastro da conta, é trocada pela de menor custo que atende e tem cadastro no mapa do CX Hub (empate: o menor prazo), e os comentários da linha ganham \"Original X não atende o CEP 01310-xxx na Intelipost; reenvio por Y (cotação: R$ 12,30, 6 dias úteis)\". Cada resposta (atende ou não atende) vale 3 dias para a mesma conta, origem, CEP e transportadora, inclusive em outro pedido; a falta de resposta nunca é guardada. Em simular, a cotação roda depois da resposta e não muda nada; no modo de teste, roda antes e a decisão vem no cotacao e no apiPreview.cotacao. Desligado, ou sem o secret, nada muda. Os serviços desativados (hoje só a DiasLog SP, desde 2026-12-08: o CD SP fechou em 03/2026) nunca são perguntados nem escolhidos: a original desativada conta como \"não atende\" (porque: desativada), e a anotação diz \"Original X: DiasLog SP desativada (CD SP fechado em 03/2026); reenvio por Y (…)\", sem o CEP. Sem a cotação, o reenvio com ela é registrado sem automação (reason CARRIER_DISABLED). A cotação usa o que sobra da fase do Cosmos (até 60 s), sem tocar na reserva das postagens: o orçamento de 150 s não muda.",
+      "Cotação do frete (COTACAO_NO_BOT, 2026-12-08, decisão deste app): só no reenvio que iria ao Cosmos, depois das guardas. Desde 2026-12-10 é a API de cotação do site da Gobeaute, a mesma do checkout (POST cotacao.gobeaute.com.br/api/v1/quote/{marca}, com a chave COTACAO_GOBEAUTE_API_KEY no x-api-key), porque a Intelipost dava respostas inconsistentes; de 08 a 10/12 era a Intelipost pelo GoAccess. Uma pergunta por reenvio, com o CEP de entrega e os SKUs, com o peso da remessa do pedido no Data Mart (sem ela, 1 kg); o CD de origem quem escolhe é o site. O site só devolve o que o checkout venderia para o CEP: a melhor opção de cada modalidade (Normal e Expresso). A original dos Correios (Sedex ou PAC) fica sempre, sem perguntar, porque os Correios atendem todo CEP. A original que o site trouxe segue; a que ele não trouxe é trocada pela opção de menor frete do site que tem cadastro no mapa do CX Hub (empate: o menor prazo), e os comentários da linha ganham \"Original X não atende o CEP 01310-xxx na cotação do site; reenvio por Y (cotação: frete R$ 6,90, 3 dias)\". A resposta do site (inclusive a sem nenhuma opção) vale 3 dias para a mesma marca e o mesmo CEP, inclusive em outro pedido; a falta de resposta nunca é guardada, e o 5xx, o 429 e o tempo esgotado têm uma nova tentativa. Em simular, a cotação roda depois da resposta e não muda nada; no modo de teste, roda antes e a decisão vem no cotacao e no apiPreview.cotacao. Desligado, ou sem o secret, nada muda. Os serviços desativados (hoje só a DiasLog SP, desde 2026-12-08: o CD SP fechou em 03/2026) nunca são escolhidos, nem quando o site os traz: a original desativada vai à troca (porque: desativada), e a anotação diz \"Original X: DiasLog SP desativada (CD SP fechado em 03/2026); reenvio por Y (…)\", sem o CEP. Sem a cotação, o reenvio com ela é registrado sem automação (reason CARRIER_DISABLED). A cotação usa o que sobra da fase do Cosmos (até 25 s), sem tocar na reserva das postagens: o orçamento de 150 s não muda.",
       "A decisão da cotação na resposta (cotacao, 2026-12-08, pedido do extravios-gobeaute): sempre que a cotação roda antes da resposta (COTACAO_NO_BOT ligado, ou o modo de teste), toda resposta que sai depois dela traz o campo cotacao (o sucesso, o registro sem automação, o DUPLICATE_RESEND, o CARRIER_NO_COVERAGE e o 424), menos o CHARGEBACK_EXISTS, que volta sozinho. Nunca leva o CEP nem a chave. Em simular fora do modo de teste não vem, e as marcas sem Cosmos não são cotadas.",
       "retryNoCoverage (2026-12-08, decisão deste app): é opcional porque o Typebot e a tela tratam o \"nenhuma atende\" pelo registro sem automação (reason CARRIER_NO_COVERAGE); quem manda é o extravios-gobeaute, que prefere tentar de novo a deixar uma linha para tratativa manual.",
       "crossDedup (2026-11-30, decisão deste app): reenvio e reembolso do mesmo pedido não andam juntos. É opcional porque a tela do CX Hub, o Typebot e o Portal não conhecem o REFUND_EXISTS; quem manda é o extravios-gobeaute. O espelho no /api/refund/submit é o RESEND_EXISTS.",
@@ -5094,8 +5082,8 @@ export const ENDPOINTS: Endpoint[] = [
     "sources": [
       "cxhub/app/api/reenvio/bot/route.ts",
       "cxhub/modules/reenvios/actions/cotacaoDoBot.ts",
-      "cxhub/shared/lib/intelipost/cotacao.ts",
-      "cxhub/shared/lib/intelipost/cotacaoServer.ts",
+      "cxhub/shared/lib/cotacao/cotacao.ts",
+      "cxhub/shared/lib/cotacao/cotacaoServer.ts",
       "api/cacheDaCotacao.ts",
       "cxhub/modules/reenvios/actions/adaptBotPayload.ts",
       "cxhub/modules/reenvios/actions/buildBotResendData.ts",
@@ -12057,7 +12045,7 @@ export const ENDPOINTS: Endpoint[] = [
     "path": "/api/saude",
     "tag": "Saúde",
     "summary": "O estado de cada função do CX Hub (o Monitor da Black lê a cada 5 min)",
-    "description": "Devolve, em até ~4 s, o nível (`ok`, `alerta` ou `erro`) de 18 componentes, cada um com o último sucesso, a última tentativa, os erros da última hora, os pendentes e um detalhe curto. O desfecho de cada função é anotado onde ela termina: o `code` do corpo dos envios (como a Central de Tickets lê), o resumo da rodada do lote, a lista de pedidos da busca, cada chamada real aos serviços externos. O `HEAD` responde o mesmo status, sem corpo. Basta a `gdk_` do app `cx-hub` (nenhum header da rota).",
+    "description": "Devolve, em até ~4 s, o nível (`ok`, `alerta` ou `erro`) de 19 componentes, cada um com o último sucesso, a última tentativa, os erros da última hora, os pendentes e um detalhe curto. O desfecho de cada função é anotado onde ela termina: o `code` do corpo dos envios (como a Central de Tickets lê), o resumo da rodada do lote, a lista de pedidos da busca, cada chamada real aos serviços externos. O `HEAD` responde o mesmo status, sem corpo. Basta a `gdk_` do app `cx-hub` (nenhum header da rota).",
     "routeHeader": null,
     "params": [],
     "requestBody": null,
@@ -12101,7 +12089,8 @@ export const ENDPOINTS: Endpoint[] = [
               "dep_datamart",
               "dep_gateway",
               "dep_rota_dados",
-              "dep_bling"
+              "dep_bling",
+              "dep_cotacao_site"
             ]
           },
           {
@@ -12184,14 +12173,15 @@ export const ENDPOINTS: Endpoint[] = [
             { "id": "consulta_pedido", "nome": "Busca de pedido (Cosmos, Shopify e Data Mart)", "nivel": "ok", "ultimo_sucesso": "2026-11-17T17:39:58Z", "ultima_tentativa": "2026-11-17T17:39:58Z", "erros_ultima_hora": 0, "pendentes": 0, "detalhe": "último sucesso às 14:39", "critico": true, "tipo": "demanda" },
             { "id": "cache_rota_dados", "nome": "Cache da rota dados (cron a cada 5 min)", "nivel": "ok", "ultimo_sucesso": "2026-11-17T17:40:04Z", "ultima_tentativa": "2026-11-17T17:40:04Z", "erros_ultima_hora": 0, "pendentes": 0, "detalhe": "última execução às 14:40", "critico": false, "tipo": "cron" },
             { "id": "backoffice", "nome": "Edições do backoffice (salvar e desfazer)", "nivel": "ok", "ultimo_sucesso": "2026-11-17T13:10:44Z", "ultima_tentativa": "2026-11-17T13:10:44Z", "erros_ultima_hora": 0, "pendentes": 0, "detalhe": "sem chamadas desde 10:10", "critico": false, "tipo": "demanda" },
-            { "id": "cotacao_bot", "nome": "Cotação de frete do bot na Intelipost (COTACAO_NO_BOT)", "nivel": "ok", "ultimo_sucesso": "2026-11-17T17:20:12Z", "ultima_tentativa": "2026-11-17T17:20:12Z", "erros_ultima_hora": 0, "pendentes": 0, "detalhe": "último sucesso às 14:20", "critico": false, "tipo": "demanda" },
+            { "id": "cotacao_bot", "nome": "Cotação de frete do bot no site da Gobeaute (COTACAO_NO_BOT)", "nivel": "ok", "ultimo_sucesso": "2026-11-17T17:20:12Z", "ultima_tentativa": "2026-11-17T17:20:12Z", "erros_ultima_hora": 0, "pendentes": 0, "detalhe": "último sucesso às 14:20", "critico": false, "tipo": "demanda" },
             { "id": "dep_airflow", "nome": "Airflow", "nivel": "ok", "ultimo_sucesso": "2026-11-17T17:40:03Z", "ultima_tentativa": "2026-11-17T17:40:03Z", "erros_ultima_hora": 0, "pendentes": 0, "detalhe": "respondeu às 14:40", "critico": false, "tipo": "dependencia" },
             { "id": "dep_cosmos", "nome": "Cosmos", "nivel": "ok", "ultimo_sucesso": "2026-11-17T17:39:58Z", "ultima_tentativa": "2026-11-17T17:39:58Z", "erros_ultima_hora": 1, "pendentes": 0, "detalhe": "respondeu às 14:39", "critico": false, "tipo": "dependencia" },
             { "id": "dep_sheets", "nome": "Google Planilhas", "nivel": "ok", "ultimo_sucesso": "2026-11-17T17:38:51Z", "ultima_tentativa": "2026-11-17T17:38:51Z", "erros_ultima_hora": 0, "pendentes": 0, "detalhe": "respondeu às 14:38", "critico": false, "tipo": "dependencia" },
             { "id": "dep_datamart", "nome": "Data Mart (Metabase Gobeaute)", "nivel": "ok", "ultimo_sucesso": "2026-11-17T17:36:20Z", "ultima_tentativa": "2026-11-17T17:36:20Z", "erros_ultima_hora": 0, "pendentes": 0, "detalhe": "respondeu às 14:36", "critico": false, "tipo": "dependencia" },
             { "id": "dep_gateway", "nome": "gateway de integrações (Shopify e Intelipost)", "nivel": "ok", "ultimo_sucesso": "2026-11-17T17:12:07Z", "ultima_tentativa": "2026-11-17T17:12:07Z", "erros_ultima_hora": 0, "pendentes": 0, "detalhe": "respondeu às 14:12", "critico": false, "tipo": "dependencia" },
             { "id": "dep_rota_dados", "nome": "Rota dados (rota-dados-cxhub)", "nivel": "ok", "ultimo_sucesso": "2026-11-17T17:40:04Z", "ultima_tentativa": "2026-11-17T17:40:04Z", "erros_ultima_hora": 0, "pendentes": 0, "detalhe": "respondeu às 14:40", "critico": false, "tipo": "dependencia" },
-            { "id": "dep_bling", "nome": "Reenvio no Bling (bling-resender)", "nivel": "ok", "ultimo_sucesso": null, "ultima_tentativa": null, "erros_ultima_hora": 0, "pendentes": 0, "detalhe": "sem uso registrado ainda", "critico": false, "tipo": "dependencia" }
+            { "id": "dep_bling", "nome": "Reenvio no Bling (bling-resender)", "nivel": "ok", "ultimo_sucesso": null, "ultima_tentativa": null, "erros_ultima_hora": 0, "pendentes": 0, "detalhe": "sem uso registrado ainda", "critico": false, "tipo": "dependencia" },
+            { "id": "dep_cotacao_site", "nome": "Cotação de frete do site da Gobeaute", "nivel": "ok", "ultimo_sucesso": "2026-11-17T17:20:11Z", "ultima_tentativa": "2026-11-17T17:20:11Z", "erros_ultima_hora": 0, "pendentes": 0, "detalhe": "último sucesso às 14:20", "critico": false, "tipo": "dependencia" }
           ]
         }
       },
@@ -12217,10 +12207,11 @@ export const ENDPOINTS: Endpoint[] = [
     ],
     "notes": [
       "Críticos (o `erro` deles gera 503): `app`, `fila_rodada`, `fila_entrega`, `reenvio`, `reembolso`, `cancelamento`, `bot_reenvio` e `consulta_pedido`. Os outros só informam.",
-      "Quando vira erro: a rodada do lote 30 min sem sucesso (alerta em 15); um item na fila há mais de 60 min (alerta em 30, ou um lote sem resultado na última hora); 3 falhas na hora sem nenhum registro nos envios e no bot (alerta: 1 falha, ou o bot que registrou sem a automação porque o Cosmos ou a Shopify caiu); 5 buscas na hora sem achar nenhum pedido; a cache 30 min sem renovar; 3 falhas do backoffice na hora; 3 cotações do bot sem resposta da Intelipost na hora (`cotacao_bot`, só com o COTACAO_NO_BOT em simular ou ligado); 2 falhas seguidas de um serviço (alerta: 1 falha, ou resposta lenta).",
+      "Quando vira erro: a rodada do lote 30 min sem sucesso (alerta em 15); um item na fila há mais de 60 min (alerta em 30, ou um lote sem resultado na última hora); 3 falhas na hora sem nenhum registro nos envios e no bot (alerta: 1 falha, ou o bot que registrou sem a automação porque o Cosmos ou a Shopify caiu); 5 buscas na hora sem achar nenhum pedido; a cache 30 min sem renovar; 3 falhas do backoffice na hora; 3 cotações do bot sem resposta do site na hora (`cotacao_bot`, só com o COTACAO_NO_BOT em simular ou ligado); 2 falhas seguidas de um serviço (alerta: 1 falha, ou resposta lenta).",
       "O que é dado de quem chama não conta como falha: o 400, o 409 e o 422 dos envios, o pedido duplicado, o estoque, o token vencido do Cosmos. O ensaio (`testMode: true`) não conta.",
       "Os serviços são medidos nas chamadas reais. Sem nenhuma chamada há 15 min, a rota faz uma sonda só de leitura: a DAG no Airflow e `select 1` no Data Mart. O Cosmos não tem sonda (a leitura barata exige login).",
-      "O `dep_gateway` mede os hosts da SHOPIFY_GATEWAY_URL e da INTELIPOST_GATEWAY_URL (desde 23/11/2026; antes, o do integrations-gateway): a Shopify e, desde 19/11/2026, a Intelipost ao vivo (a NF que o Data Mart ainda não tem) e, desde 08/12/2026, a cotação do bot. O 400 e o 404 da Intelipost (envio que não existe, transportadora que não atende o CEP) não contam como falha; a chave recusada (401/403), o limite (429) e o 5xx contam.",
+      "O `dep_gateway` mede os hosts da SHOPIFY_GATEWAY_URL e da INTELIPOST_GATEWAY_URL (desde 23/11/2026; antes, o do integrations-gateway): a Shopify e, desde 19/11/2026, a Intelipost ao vivo (a NF que o Data Mart ainda não tem; de 08 a 10/12/2026, também a cotação do bot). O 400 e o 404 da Intelipost (envio que não existe) não contam como falha; a chave recusada (401/403), o limite (429) e o 5xx contam.",
+      "O `dep_cotacao_site` (10/12/2026) mede o host da API de cotação do site da Gobeaute (cotacao.gobeaute.com.br, URL fixa no código), a cotação do frete do bot. O 4xx de dado não conta como falha; a chave recusada (401/403), o limite (429), o 5xx e o tempo esgotado contam, e a resposta acima de 3 s é lenta. Não tem sonda: com o COTACAO_NO_BOT desligado, fica em `ok` com \"sem uso registrado ainda\".",
       "O `dep_bling` (08/12/2026) mede o host da BLING_RESENDER_URL: a busca, a NFD e o reenvio da denavita e da gobeaute no Bling. O 4xx de negócio (o 422 dos SKUs, o pedido que ele não acha) e o 202 da NFD pendente não contam como falha; a chave recusada (401/403), o limite (429), o 5xx e o tempo esgotado contam, e a resposta acima de 10 s é lenta. Não tem sonda: com o REENVIO_NO_BLING desligado, fica em `ok` com \"sem uso registrado ainda\".",
       "O estado fica no `env.DB` (`saude_estado`, `saude_janela`, `saude_meta`), gravado no fim de cada requisição, em segundo plano. As janelas com mais de 48 h são apagadas."
     ],

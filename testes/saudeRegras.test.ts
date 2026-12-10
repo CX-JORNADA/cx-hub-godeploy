@@ -29,9 +29,9 @@ beforeEach(() => {
 });
 
 describe("catálogo", () => {
-  it("18 componentes, ids únicos, e os críticos são as funções (as dependências só informam)", () => {
-    expect(CATALOGO).toHaveLength(18);
-    expect(new Set(CATALOGO.map(c => c.id)).size).toBe(18);
+  it("19 componentes, ids únicos, e os críticos são as funções (as dependências só informam)", () => {
+    expect(CATALOGO).toHaveLength(19);
+    expect(new Set(CATALOGO.map(c => c.id)).size).toBe(19);
     expect(CATALOGO.filter(c => c.critico).map(c => c.id)).toEqual([
       "app", "fila_rodada", "fila_entrega", "reenvio", "reembolso", "cancelamento", "bot_reenvio", "consulta_pedido",
     ]);
@@ -292,6 +292,8 @@ describe("medidor do fetch", () => {
     // O reenvio no Bling (08/12/2026): sem padrão, só o host cadastrado é medido.
     expect(dependenciaDaUrl("https://bling-resender.exemplo/orders/search/denavita?numeroLoja=1", env)?.componente).toBe("dep_bling");
     expect(dependenciaDaUrl("https://bling-resender.exemplo/orders/search/denavita", { ...env, BLING_RESENDER_URL: undefined })).toBeNull();
+    // A cotação do frete do bot no site (10/12/2026): a URL é fixa no código, e o host conta sem nada cadastrado.
+    expect(dependenciaDaUrl("https://cotacao.gobeaute.com.br/api/v1/quote/lescent", {})?.componente).toBe("dep_cotacao_site");
     expect(dependenciaDaUrl("https://hooks.slack.exemplo/services/x", env)).toBeNull();
     expect(dependenciaDaUrl("http://fila.cx-hub.interno/api/v1/casos", env)).toBeNull();
   });

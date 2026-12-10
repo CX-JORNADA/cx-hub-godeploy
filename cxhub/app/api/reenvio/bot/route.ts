@@ -3,9 +3,9 @@ import { checarOutroTipo, pedeChecagemCruzada, pedeRetentarSemCobertura, pedeTra
 import { emailDeQuemChama } from '../../../../../api/quemChama';
 import { anotarSaude } from '../../../../../api/saude/registro';
 import type { NormalizedOrder } from '../../../../shared/types/index';
-import { custoEPrazo, modoDaCotacao, type DecisaoDaCotacao, type ModoDaCotacao } from '../../../../shared/lib/intelipost/cotacao';
+import { modoDaCotacao, precoEPrazo, type DecisaoDaCotacao, type ModoDaCotacao } from '../../../../shared/lib/cotacao/cotacao';
 import { linhaDoServicoDesativado, servicoDesativado } from '../../../../shared/lib/servicosDesativados';
-import { cotarReenvio, PRAZO_DA_COTACAO_MS, type CotacaoDoReenvio } from '../../../../shared/lib/intelipost/cotacaoServer';
+import { cotarReenvio, PRAZO_DA_COTACAO_MS, type CotacaoDoReenvio } from '../../../../shared/lib/cotacao/cotacaoServer';
 import {
     aplicarTroca,
     linhaDaCotacao,
@@ -415,17 +415,19 @@ async function postarSemAutomacao(input: {
     );
 }
 
-// ─── A cotação na Intelipost (2026-12-08, decisão deste app) ───────────────────────────────────────
-// Antes de o reenvio ir ao Cosmos, a transportadora é cotada para o CEP de entrega (regras em
-// `shared/lib/intelipost/cotacao.ts`). O secret `COTACAO_NO_BOT` decide o que acontece com a decisão:
+// ─── A cotação do frete (2026-12-08, decisão deste app; pela API de cotação do site desde 2026-12-10) ──────
+// Antes de o reenvio ir ao Cosmos, a transportadora é cotada para o CEP de entrega na API de cotação do site da Gobeaute,
+// a do checkout (regras em `shared/lib/cotacao/cotacao.ts`; até 10/12 era a Intelipost). O secret `COTACAO_NO_BOT`
+// decide o que acontece com a decisão:
 // - `desligado` (ou ausente): nada muda, nenhuma chamada;
 // - `simular`: cota depois da resposta (o bot não espera) e só registra no log o que faria; no modo de teste, cota antes e
 //   devolve a decisão, sem aplicar;
-// - `ligado`: cota antes do Cosmos e aplica: a original atende ⇒ segue; não atende ⇒ troca pela de menor custo, com a
-//   anotação; nenhuma atende ⇒ registro sem automação (`CARRIER_NO_COVERAGE`) ou, com `retryNoCoverage: true` no corpo,
-//   `CARRIER_NO_COVERAGE` sem gravar nada; sem resposta ⇒ 424 `CARRIER_QUOTE_UNAVAILABLE`, sem gravar nada.
-// A original de um serviço desativado (`shared/lib/servicosDesativados.ts`, 2026-12-08: a DiasLog SP) conta como "não
-// atende", sem ser perguntada, e nunca é escolhida. Sem a cotação ligada, o `processResend` a barra na porta do Cosmos.
+// - `ligado`: cota antes do Cosmos e aplica: a original dos Correios fica sem cotar; a original que o site trouxe ⇒
+//   segue; fora da resposta ⇒ troca pela de menor preço do site, com a anotação; nenhuma ⇒ registro sem automação
+//   (`CARRIER_NO_COVERAGE`) ou, com `retryNoCoverage: true` no corpo, `CARRIER_NO_COVERAGE` sem gravar nada; o site sem
+//   resposta ⇒ 424 `CARRIER_QUOTE_UNAVAILABLE`, sem gravar nada.
+// A original de um serviço desativado (`shared/lib/servicosDesativados.ts`, 2026-12-08: a DiasLog SP) vai à troca e nunca
+// é escolhida. Sem a cotação ligada, o `processResend` a barra na porta do Cosmos.
 // Quando a cotação roda antes da resposta (`ligado`, ou o modo de teste), a decisão volta no `cotacao` da resposta (e, no
 // modo de teste, também no `apiPreview.cotacao`), sem o CEP e sem a chave (pedido do extravios-gobeaute, 08/12).
 
@@ -434,7 +436,7 @@ const PRAZO_EM_SEGUNDO_PLANO_MS = 25_000;
 
 /** Para onde o reenvio da original desativada foi, na linha `[Serviço desativado]` do log. */
 function destinoDaCotacao(d: DecisaoDaCotacao): string {
-    if (d.tipo === 'troca') return `troca por ${d.nova.nome}${custoEPrazo(d.nova) ? ` (${custoEPrazo(d.nova)})` : ''} (cotação)`;
+    if (d.tipo === 'troca') return `troca por ${d.nova.nome}${precoEPrazo(d.nova) ? ` (${precoEPrazo(d.nova)})` : ''} (cotação)`;
     if (d.tipo === 'nenhuma_atende') return 'nenhuma atende o CEP: registro sem automação (cotação)';
     if (d.tipo === 'sem_resposta') return 'cotação sem resposta: 424, nada gravado';
     return 'segue com a original (cotação)';
@@ -494,8 +496,8 @@ async function cotarNoBot(input: {
 /**
  * A cotação ficou sem resposta com `COTACAO_NO_BOT=ligado`: recusa **sem gravar nada** (pedido do usuário em 07/12/2026).
  * Exceção deliberada ao INV-05, como a dos itens: reenviar pela original sem saber se ela atende o CEP é o que a cotação
- * existe para evitar, e registrar sem automação jogaria na fila humana um caso que a próxima tentativa resolve. O que já
- * foi respondido fica na memória por 3 dias: a nova tentativa só pergunta o que faltou. Avisa, porque é sistema quebrado.
+ * existe para evitar, e registrar sem automação jogaria na fila humana um caso que a próxima tentativa resolve. Avisa,
+ * porque é sistema quebrado (o site fora, a chave recusada ou sem a chave).
  */
 async function recusarSemCotacao(input: {
     motivo: string;
@@ -509,7 +511,7 @@ async function recusarSemCotacao(input: {
     console.warn('[Reenvio Bot API] Cotação sem resposta — reenvio recusado sem gravar:', motivo);
     await avisar({
         reason: 'CARRIER_QUOTE_UNAVAILABLE',
-        motivo: 'A cotação de frete na Intelipost ficou sem resposta — o reenvio foi recusado (424) e nada foi gravado',
+        motivo: 'A cotação de frete do site da Gobeaute ficou sem resposta — o reenvio foi recusado (424) e nada foi gravado',
         requestId,
         brand,
         numeroPedido: data.numeroPedido || undefined,
@@ -521,7 +523,7 @@ async function recusarSemCotacao(input: {
     return NextResponse.json(
         {
             code: 'CARRIER_QUOTE_UNAVAILABLE',
-            message: 'Não foi possível cotar o frete na Intelipost — nada foi registrado nem reenviado. Repetir é seguro.',
+            message: 'Não foi possível cotar o frete no site da Gobeaute — nada foi registrado nem reenviado. Repetir é seguro.',
             sentToAPI: false,
             reason: 'CARRIER_QUOTE_UNAVAILABLE',
             ...(cotacao ? { cotacao } : {}),
@@ -911,7 +913,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<SheetsApp
             return await postarSemAutomacao({ brand: marca, data: submissionData, testMode, travaChargeback, reprovacao, requestId });
         }
 
-        // ─── Cotação na Intelipost (`COTACAO_NO_BOT`, 2026-12-08) ──────────────────────────────
+        // ─── Cotação do frete no site (`COTACAO_NO_BOT`, 2026-12-08; o site desde 2026-12-10) ──
         // Depois das guardas: só cota o que iria ao Cosmos. Aplica a decisão só com `ligado`.
         const cotada = await cotarNoBot({ marca, orderData, data: submissionData, testMode: testMode === true, deadline: deadlineCosmos });
         const previaCotacao = cotada?.previa;
@@ -934,7 +936,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<SheetsApp
                 if (pedeRetentarSemCobertura(body)) {
                     return NextResponse.json({
                         code: 'CARRIER_NO_COVERAGE',
-                        message: `Nenhuma transportadora atende o CEP na Intelipost — nada foi registrado nem reenviado (${detalhe})`,
+                        message: `Nenhuma transportadora atende o CEP na cotação do site — nada foi registrado nem reenviado (${detalhe})`,
                         sentToAPI: false,
                         reason: 'CARRIER_NO_COVERAGE',
                         cotacao: previaCotacao,

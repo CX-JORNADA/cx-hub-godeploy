@@ -123,11 +123,11 @@ export type WebhookResponseCode =
     | 'OUT_OF_STOCK'
     /** Reenvio parcial recusado pela rota do bot: itens não conferem com o pedido (nada foi gravado) */
     | 'INVALID_ITEMS'
-    /** Só na rota do bot com `COTACAO_NO_BOT=ligado` (2026-12-08): a Intelipost não respondeu à cotação (424, nada gravado) */
+    /** Só na rota do bot com `COTACAO_NO_BOT=ligado` (2026-12-08): a cotação do site não respondeu (424, nada gravado) */
     | 'CARRIER_QUOTE_UNAVAILABLE'
     /**
      * Só na rota do bot com `COTACAO_NO_BOT=ligado` e `"retryNoCoverage": true` no corpo (2026-12-08): nenhuma
-     * transportadora atende o CEP na Intelipost (200, nada gravado). Sem o campo, o mesmo caso é `reason` de um registro.
+     * transportadora atende o CEP na cotação do site (200, nada gravado). Sem o campo, o mesmo caso é `reason` de um registro.
      */
     | 'CARRIER_NO_COVERAGE'
     | 'UNKNOWN_ERROR';
@@ -160,7 +160,7 @@ export interface ResendApiPreview {
         state: string;
         postal_code: string;
     };
-    /** Só com `COTACAO_NO_BOT` em `simular` ou `ligado` (2026-12-08): a decisão da cotação na Intelipost (`previaDaCotacao`) */
+    /** Só com `COTACAO_NO_BOT` em `simular` ou `ligado` (2026-12-08): a decisão da cotação do site (`previaDaCotacao`) */
     cotacao?: Record<string, unknown>;
 }
 
@@ -176,7 +176,7 @@ export interface SheetsAppendResponse {
     /** Reenvio parcial (rota do bot): os itens que foram no reenvio, para o portal conferir */
     items?: Array<{ sku: string; quantity: number }>;
     /**
-     * Rota do bot, sempre que a cotação na Intelipost rodou antes da resposta (`COTACAO_NO_BOT=ligado`, ou o modo de
+     * Rota do bot, sempre que a cotação do site rodou antes da resposta (`COTACAO_NO_BOT=ligado`, ou o modo de
      * teste): a decisão (`previaDaCotacao`), sem o CEP e sem a chave. Vem no sucesso, no registro sem automação e no 424;
      * no modo de teste, também no `apiPreview.cotacao`. Em `simular` fora do teste, a cotação roda depois e não vem.
      */

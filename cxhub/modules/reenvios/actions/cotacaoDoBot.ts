@@ -3,21 +3,20 @@ import type { ResendSubmissionData, SupportedBrand } from '../types/index';
 import {
     anotacaoDaTroca,
     cepMascarado,
-    custoEPrazo,
     NOME_DO_SERVICO,
+    precoEPrazo,
     type DecisaoDaCotacao,
     type ItemCotacao,
     type ModoDaCotacao,
-    type Veredito,
-} from '../../../shared/lib/intelipost/cotacao';
-import type { CotacaoDoReenvio, PedidoParaCotar } from '../../../shared/lib/intelipost/cotacaoServer';
+} from '../../../shared/lib/cotacao/cotacao';
+import type { CotacaoDoReenvio, PedidoParaCotar } from '../../../shared/lib/cotacao/cotacaoServer';
 import { servicoDesativado } from '../../../shared/lib/servicosDesativados';
 import { chaveDoServico } from './carrierMap';
 
 /**
- * A cotação no reenvio do bot (2026-12-08): o que liga a cotação da Intelipost (`shared/lib/intelipost/cotacao*.ts`) ao
- * reenvio montado pelo `buildBotResendData`. O pedido para cotar sai do `apiData` (a transportadora, o CEP de entrega e
- * os itens), e a troca volta para ele, para a coluna e para os comentários.
+ * A cotação no reenvio do bot (2026-12-08; pela API de cotação do site desde 2026-12-10): o que liga a cotação
+ * (`shared/lib/cotacao/cotacao*.ts`) ao reenvio montado pelo `buildBotResendData`. O pedido para cotar sai do `apiData`
+ * (a transportadora, o CEP de entrega e os itens), e a troca volta para ele, para a coluna e para os comentários.
  */
 
 /** O serviço da cotação tem chave no `CARRIER_MAP` da marca: sem ela o reenvio não teria o id do Cosmos. */
@@ -51,7 +50,6 @@ export function pedidoParaCotar(
         numeroPedido: data.numeroPedido,
         original: { serviceName: api.carrierServiceName, nome: data.transportadoraReenvio },
         destino: api.shippingAddress.postal_code,
-        cd: orderData.cdOrigem,
         itens,
         prazo,
     };
@@ -77,30 +75,25 @@ export function aplicarTroca(
     };
 }
 
-/** O nome de uma transportadora da cotação: a chave do mapa da marca, o nome do serviço ou o do cadastro. */
+/** O nome de uma transportadora da cotação: a chave do mapa da marca, o nome do serviço ou o do site. */
 function nomeNoMapa(marca: SupportedBrand, servico: string, nome: string): string {
     return chaveDoServico(marca, `EXPRESSO_${servico}`)?.carrierName || NOME_DO_SERVICO[servico] || nome;
 }
 
-const doTipo = <T extends Veredito['resultado']>(vs: Veredito[], r: T) =>
-    vs.filter((v): v is Extract<Veredito, { resultado: T }> => v.resultado === r);
-
 /** O motivo e o detalhe do registro sem automação quando nenhuma transportadora atende. */
 export function semCobertura(c: CotacaoDoReenvio, cep: string): { motivo: string; detalhe: string } {
-    const naoAtendem = doTipo(c.vereditos, 'nao_atende').map(v => v.nome);
     const porque = c.decisao.tipo === 'nenhuma_atende' ? c.decisao.porque : null;
     const foraDoMapa = c.decisao.tipo === 'nenhuma_atende' ? c.decisao.atendemForaDoMapa : [];
     const daOriginal = porque === 'desativada'
         ? `: ${servicoDesativado(c.original.servico)?.resumo || 'serviço desativado no CX Hub'}`
-        : porque === 'fora_do_cadastro' ? ' fora do cadastro da conta' : ' não atende';
+        : ' fora da cotação';
     return {
-        motivo: 'Nenhuma transportadora atende o CEP na Intelipost — registrado sem automação',
+        motivo: 'Nenhuma transportadora atende o CEP na cotação do site — registrado sem automação',
         detalhe: [
             `CEP ${cepMascarado(cep)}`,
             `original ${c.original.nome}${daOriginal}`,
-            naoAtendem.length ? `não atendem: ${naoAtendem.join(', ')}` : '',
-            foraDoMapa.length ? `atendem, mas sem cadastro no mapa do CX Hub: ${foraDoMapa.join(', ')}` : '',
-        ].filter(Boolean).join('; '),
+            foraDoMapa.length ? `o site trouxe só transportadoras sem cadastro no mapa do CX Hub: ${foraDoMapa.join(', ')}` : 'o site não trouxe nenhuma opção',
+        ].join('; '),
     };
 }
 
@@ -117,39 +110,35 @@ export function previaDaCotacao(marca: SupportedBrand, c: CotacaoDoReenvio, modo
         ...(d.tipo === 'troca' ? { transportadora: nomeNoMapa(marca, d.nova.servico, d.nova.nome), porque: d.porque } : {}),
         ...(d.tipo === 'nenhuma_atende' ? { porque: d.porque } : {}),
         ...(d.tipo === 'sem_resposta' ? { motivo: d.motivo } : {}),
-        atendem: doTipo(c.vereditos, 'atende').map(v => ({ nome: v.nome, preco: v.preco, prazoDias: v.prazoDias })),
-        naoAtendem: doTipo(c.vereditos, 'nao_atende').map(v => v.nome),
-        semResposta: doTipo(c.vereditos, 'erro').map(v => v.nome),
-        cadastro: c.cadastro,
-        origemEstimada: c.origemEstimada,
+        fonte: c.fonte,
+        atendem: c.opcoes.map(o => ({ nome: o.nome, modalidade: o.modalidade, preco: o.preco, prazoDias: o.prazoDias })),
         pesoEstimado: c.pesoEstimado,
     };
 }
 
 /** Como a original ficou na cotação, para o log. */
 function estadoDaOriginal(c: CotacaoDoReenvio): string {
-    if (servicoDesativado(c.original.servico)) return 'desativada (não perguntada)';
-    const v = c.vereditos.find(x => x.id === c.original.id);
-    if (!v) return c.cadastro === 'nenhum' ? 'sem cadastro' : 'fora do cadastro';
-    return v.resultado === 'atende' ? 'atende' : v.resultado === 'nao_atende' ? 'não atende' : 'sem resposta';
+    if (servicoDesativado(c.original.servico)) return 'desativada (nunca usada)';
+    if (c.fonte === 'correios') return 'dos Correios (fica sem cotar)';
+    if (c.decisao.tipo === 'sem_resposta') return 'sem resposta';
+    return c.decisao.tipo === 'original_atende' ? 'atende' : 'fora da cotação';
 }
 
 /**
- * A linha do log de uma cotação (pedido do usuário: "uma linha por cotação, sem o CEP completo"): a original, as
- * contagens, a decisão e o trecho do CEP. As mensagens de erro são as da Intelipost ou do GoAccess, sem dado da cliente.
+ * A linha do log de uma cotação (pedido do usuário: "uma linha por cotação, sem o CEP completo"): a original, de onde veio
+ * a resposta, as opções do site, a decisão e o trecho do CEP. As mensagens de erro são as do site, sem dado da cliente.
  */
 export function linhaDaCotacao(marca: SupportedBrand, pedido: string, cep: string, c: CotacaoDoReenvio, modo: ModoDaCotacao): string {
     const d = c.decisao;
-    const contar = (r: Veredito['resultado']) => c.vereditos.filter(v => v.resultado === r).length;
-    const daMemoria = c.vereditos.filter(v => v.daMemoria).length;
-    const decisao = d.tipo === 'original_atende' ? `segue com a original${custoEPrazo(d) ? ` (${custoEPrazo(d)})` : ''}`
-        : d.tipo === 'troca' ? `troca por ${nomeNoMapa(marca, d.nova.servico, d.nova.nome)}${custoEPrazo(d.nova) ? ` (${custoEPrazo(d.nova)})` : ''}`
+    const decisao = d.tipo === 'original_atende' ? `segue com a original${precoEPrazo(d) ? ` (${precoEPrazo(d)})` : ''}`
+        : d.tipo === 'troca' ? `troca por ${nomeNoMapa(marca, d.nova.servico, d.nova.nome)}${precoEPrazo(d.nova) ? ` (${precoEPrazo(d.nova)})` : ''}`
             : d.tipo === 'nenhuma_atende' ? 'nenhuma atende: registro sem automação'
                 : `sem resposta: ${d.motivo}`;
-    const erros = doTipo(c.vereditos, 'erro').map(v => `${v.nome}: ${v.mensagem}`).join('; ');
-    return `${marca} ${pedido || '(sem número)'} (${modo}): original ${c.original.nome} ${estadoDaOriginal(c)}; `
-        + `cadastro ${c.cadastro}; ${contar('atende')} atendem, ${contar('nao_atende')} não atendem, ${contar('erro')} sem resposta`
-        + `${daMemoria ? ` (${daMemoria} da memória)` : ''}; ${modo === 'simular' ? 'faria: ' : ''}${decisao}; CEP ${cepMascarado(cep)}`
-        + `${c.origemEstimada ? '; origem do CD' : ''}${c.pesoEstimado ? '; peso de 1 kg' : ''}; ${c.ms} ms`
-        + `${erros ? ` (${erros.slice(0, 300)})` : ''}${c.notas.length ? ` [${c.notas.join('; ')}]` : ''}`;
+    const opcoes = c.opcoes.map(o => `${o.nome}${o.modalidade ? ` ${o.modalidade}` : ''}${precoEPrazo(o) ? ` ${precoEPrazo(o)}` : ''}${o.semQuoteId ? ' sem quote_id' : ''}`);
+    const doSite = c.fonte === 'site' || c.fonte === 'memoria'
+        ? `; ${c.opcoes.length} opções do site${opcoes.length ? ` (${opcoes.join('; ')})` : ''}`
+        : '';
+    return `${marca} ${pedido || '(sem número)'} (${modo}): original ${c.original.nome} ${estadoDaOriginal(c)}; fonte ${c.fonte}${doSite}; `
+        + `${modo === 'simular' ? 'faria: ' : ''}${decisao}; CEP ${cepMascarado(cep)}${c.pesoEstimado ? '; peso de 1 kg' : ''}; ${c.ms} ms`
+        + `${c.notas.length ? ` [${c.notas.join('; ')}]` : ''}`;
 }
