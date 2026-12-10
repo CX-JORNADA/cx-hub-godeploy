@@ -411,10 +411,11 @@ const GUIA_HTML = `
         não está no Data Mart e continua com o limite.</td></tr>
       <tr><td>Reenvio da Denavita e da Gobeaute (<code>/api/sheets/append</code> e o bot)</td><td>Com
         <code>REENVIO_NO_BLING=on</code> (desligado por padrão), o reenvio é <strong>criado no Bling</strong> pelo app
-        bling-resender: a NFD de devolução e o pedido de reenvio, em nome do <code>x-usuario-email</code>. Quando sai, a
-        resposta é <code>SUCCESS</code> com <code>sentToAPI: true</code>. A NFD ainda sem autorização fica pendente
-        (<code>SUCCESS_SHEETS_ONLY</code>, com a mensagem pedindo para não criar à mão), e o cron termina o reenvio em até
-        24 h. Outra solicitação do mesmo pedido enquanto o Bling trabalha volta <code>DUPLICATE_RESEND</code>.</td></tr>
+        bling-resender: a NFD de devolução e o pedido de reenvio, em nome do <code>x-usuario-email</code>. A NFD é pedida
+        <strong>uma vez só</strong> por solicitação, e o reenvio sai logo depois, mesmo sem a confirmação dela. Quando
+        sai, a resposta é <code>SUCCESS</code> com <code>sentToAPI: true</code>. O reenvio que o Bling ainda não aceita,
+        porque a NFD não foi autorizada, fica pendente (<code>SUCCESS_SHEETS_ONLY</code>, com a mensagem pedindo para não
+        criar à mão), e o cron termina o reenvio em até 24 h, sem pedir outra NFD. Outra solicitação do mesmo pedido enquanto o Bling trabalha volta <code>DUPLICATE_RESEND</code>.</td></tr>
       <tr><td>Reenvio e reembolso da Ápice, Yenzah e Denavita (<code>/api/sheets/append</code>, <code>/api/refund/submit</code>
         e o bot)</td><td>O servidor confere o pedido no <strong>Data Mart</strong> (ADR-018). A NF de venda, o CD de origem e
         o valor da NF de reenvio vêm de lá, no lugar dos que vieram. O Data Mart recebe a NF cerca de 1 h depois da
@@ -441,22 +442,24 @@ const GUIA_HTML = `
         sem ele lá, nada é criado nem registrado (<code>API_ERROR</code>), e repetir é seguro. Assim, repetir depois de
         "o reenvio PODE ter sido criado" não cria uma segunda caixa. Na Vercel, a repetição criava outro reenvio.</td></tr>
       <tr><td>Transportadora do reenvio do bot (<code>COTACAO_NO_BOT</code>, desde 08/12/2026)</td><td>Antes do Cosmos, o
-        servidor cota na <strong>Intelipost</strong> cada transportadora do cadastro da conta da marca para o CEP de
-        entrega, a original primeiro. Em <code>ligado</code>: a original que atende segue; a que não atende é trocada pela
-        <strong>de menor custo</strong> que atende, com a anotação nos comentários; nenhuma atendendo, o caso é registrado
-        sem automação (<code>reason: CARRIER_NO_COVERAGE</code>) ou, com <code>"retryNoCoverage": true</code> no corpo,
-        responde <code>CARRIER_NO_COVERAGE</code> sem gravar nada, para quem chama tentar de novo depois; a Intelipost sem
-        resposta devolve <span class="status s4xx">424</span> <code>CARRIER_QUOTE_UNAVAILABLE</code>, sem gravar nada, e
-        repetir é seguro. A decisão volta no campo <code>cotacao</code> da resposta. Em <code>simular</code>, nada muda: a
-        decisão só vai ao log e, no <code>testMode</code>, à resposta. Cada resposta da Intelipost vale 3 dias para o mesmo
-        CEP, também em outro pedido.
+        servidor cota o frete para o CEP de entrega na <strong>API de cotação do site da Gobeaute</strong>, a mesma do
+        checkout (desde 10/12/2026; antes, a Intelipost). O site devolve o que o checkout venderia para o CEP: a melhor
+        opção de cada modalidade. Em <code>ligado</code>: a original dos Correios (Sedex ou PAC) fica sempre, sem cotar; a
+        original que o site trouxe segue; a que ele não trouxe é trocada pela opção <strong>de menor frete</strong> do site,
+        com a anotação nos comentários; sem nenhuma opção, o caso é registrado sem automação
+        (<code>reason: CARRIER_NO_COVERAGE</code>) ou, com <code>"retryNoCoverage": true</code> no corpo, responde
+        <code>CARRIER_NO_COVERAGE</code> sem gravar nada, para quem chama tentar de novo depois; o site sem resposta devolve
+        <span class="status s4xx">424</span> <code>CARRIER_QUOTE_UNAVAILABLE</code>, sem gravar nada, e repetir é seguro. A
+        decisão volta no campo <code>cotacao</code> da resposta. Em <code>simular</code>, nada muda: a decisão só vai ao log
+        e, no <code>testMode</code>, à resposta. Cada resposta do site vale 3 dias para a mesma marca e o mesmo CEP, também
+        em outro pedido.
         Na Vercel, o reenvio ia sempre pela transportadora do pedido.</td></tr>
       <tr><td>Reenvio pela DiasLog SP (<code>/api/sheets/append</code> e o bot, desde 08/12/2026)</td><td>A DiasLog SP
         (<code>EXPRESSO_DIASLOG_SP</code> e <code>NORMAL_DIASLOG_SP</code>) está <strong>desativada</strong>: o CD SP fechou
         em 03/2026. Nas 6 marcas do Cosmos, o reenvio com ela nunca chega ao Cosmos: é registrado sem automação, com
         <code>SUCCESS_SHEETS_ONLY</code>, <code>reason: CARRIER_DISABLED</code> e o motivo na mensagem e nos comentários da
-        linha, e quem trata a linha escolhe outra transportadora. No bot com a cotação ligada, ela conta como "não atende" e
-        é trocada pela de menor custo antes disso. No bot, "Diaslog", "Dias Log" e "DiasLog SP" nunca viram a SP: com o
+        linha, e quem trata a linha escolhe outra transportadora. No bot com a cotação ligada, ela nunca é escolhida e é
+        trocada pela opção de menor frete do site antes disso. No bot, "Diaslog", "Dias Log" e "DiasLog SP" nunca viram a SP: com o
         serviço do pedido, vale o dele; sem ele, a cotação decide. Na Vercel, o reenvio saía pela SP.</td></tr>
       <tr><td>Pedido da Gocreators (<code>GC104306BB</code>) em toda rota que recebe o pedido</td><td>Mande o
         <strong>GC inteiro</strong>. Os dígitos dele são os de outro pedido da mesma loja (o <code>#104306</code> da Barbour's
@@ -592,7 +595,8 @@ const GUIA_HTML = `
       <tr><td><code>POST /api/v1/interno/lote</code></td><td>A cada 10 min</td><td>Manda à DAG os casos e as atualizações da
         fila (as do CX Hub e as edições do backoffice), confere na raw as edições gravadas e, em segundo plano, pergunta ao
         Cosmos pelos reenvios da tela que ficaram "a conferir" e termina no Bling os reenvios da Denavita e da Gobeaute que
-        ficaram pendentes (a NFD de devolução sem autorização), por até 24 h</td></tr>
+        ficaram pendentes (a NFD de devolução ainda sem autorização, ou o bling-resender sem resposta), por até 24 h, sem
+        pedir outra NFD</td></tr>
       <tr><td><code>POST /api/interno/rota-dados</code></td><td>A cada 5 min</td><td>Renova a cache das listas da rota dados
         e, em segundo plano, a cópia do catálogo das marcas sem Cosmos que tenha mais de 1 h</td></tr>
     </tbody>
@@ -643,9 +647,9 @@ const GUIA_HTML = `
         <td>O <code>BOT_RESEND_SECRET</code> não está cadastrado no app</td><td>Cadastre o segredo no GoDeploy</td></tr>
       <tr><td>O bot estoura o tempo</td><td>O timeout do cliente é menor que 150 s</td><td>Aumente para pelo menos 160 s</td></tr>
       <tr><td><code>424 { "code": "CARRIER_QUOTE_UNAVAILABLE" }</code> no bot</td><td>Com o <code>COTACAO_NO_BOT</code>
-        ligado, a Intelipost não respondeu à cotação do frete (chave sem escrita no GoAccess, limite de consultas, serviço
-        fora)</td><td>Repita: nada foi gravado, e o que a Intelipost já respondeu fica guardado. Se continuar, o time põe o
-        <code>COTACAO_NO_BOT</code> em <code>simular</code></td></tr>
+        ligado, a cotação do frete no site da Gobeaute não respondeu (sem a chave, chave recusada, site fora), também na
+        nova tentativa</td><td>Repita: nada foi gravado. Se continuar, o time põe o <code>COTACAO_NO_BOT</code> em
+        <code>simular</code></td></tr>
       <tr><td><code>404 { "code": "NOT_FOUND" }</code></td><td>Caminho digitado errado</td><td>Confira na lista de endpoints ao lado</td></tr>
       <tr><td>Pedido não encontrado no <code>/api/shopify/orders</code></td><td>Não está na Shopify (60 dias) nem no Data
         Mart: número errado, pedido de outra marca, ou pedido de agora com o gateway fora do ar (o Data Mart leva horas

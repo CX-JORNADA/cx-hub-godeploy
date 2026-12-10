@@ -33,8 +33,8 @@ publicado no GoDeploy.
 - `api/cacheDaRotaDados.ts`: a cache das listas da rota dados no `env.DB` e a rota do cron que a renova.
 - `api/cacheDoCatalogo.ts`: a cópia do catálogo das marcas sem Cosmos no `env.DB` (a guarda que o `catalogoServer` usa)
   e a rodada que a renova, no `waitUntil` do cron da rota dados.
-- `api/cacheDaCotacao.ts`: a memória da cotação do bot no `env.DB` (o cadastro de cada conta na Intelipost, 6 h, e o
-  veredito de cada transportadora por conta, origem e CEP, 3 dias), a guarda que o `cotacaoServer` usa.
+- `api/cacheDaCotacao.ts`: a memória da cotação do bot no `env.DB` (a resposta do site da Gobeaute por marca e CEP,
+  3 dias), a guarda que o `cotacaoServer` usa.
 - `api/conferenciaDoCosmos.ts`: o "a conferir" dos reenvios da tela resolvido no Cosmos, no `waitUntil` do cron do lote.
 - `api/saude/`: a `/api/saude`. `regras.ts` (puro: o catálogo, os desfechos e os níveis), `registro.ts` (anotar e
   gravar), `medidor.ts` (o envoltório do `fetch`), `pontos.ts` (os pontos de registro das rotas) e `rota.ts`.
@@ -117,12 +117,17 @@ O contrato é o da Vercel: os mesmos caminhos, métodos, corpos e respostas de s
   - os valores do `reason` são contrato com o Typebot, que decide a resposta à cliente por eles. Não renomeie;
   - organiza o trabalho para caber em 150 s;
   - `BOT_RESEND_EXECUTE=off` desliga a execução no Cosmos sem deploy, e a linha continua sendo registrada;
-  - **a cotação na Intelipost (`COTACAO_NO_BOT`, decisão de 2026-12-08):** antes do Cosmos, cada transportadora do
-    cadastro da conta é cotada para o CEP de entrega pelo GoAccess (10 a cada 10 s). Em `simular` só vai ao log; em
-    `ligado`, a original que não atende é trocada pela de menor custo (com a anotação nos comentários), nenhuma
-    atendendo registra sem automação (`CARRIER_NO_COVERAGE`) e sem resposta volta `424 CARRIER_QUOTE_UNAVAILABLE`, sem
-    gravar nada. Cada resposta vale 3 dias para o mesmo CEP no `env.DB` (`api/cacheDaCotacao.ts`); o "sem resposta"
-    nunca é guardado. A chave precisa de escrita no GoAccess. Não ligue antes de saber como o Typebot trata o 424;
+  - **a cotação no site da Gobeaute (`COTACAO_NO_BOT`, decisões de 2026-12-08 e 2026-12-10):** antes do Cosmos, o
+    frete é cotado para o CEP de entrega na API de cotação do site (a do checkout, a reserva da Central:
+    `cxhub/shared/lib/cotacao/`, com a `COTACAO_GOBEAUTE_API_KEY`). A Intelipost saiu da cotação em 10/12, por
+    inconsistência; não a traga de volta como reserva sem o usuário pedir. Em `simular` só vai ao log; em `ligado`:
+    - a original dos Correios (Sedex ou PAC) fica sempre, sem cotar (decisão do usuário);
+    - a original que o site trouxe segue; a que ele não trouxe é trocada pela opção de menor frete (empate: o prazo),
+      com a anotação nos comentários. O frete é o preço do checkout, não o custo da transportadora;
+    - nenhuma opção usável registra sem automação (`CARRIER_NO_COVERAGE`), e o site sem resposta volta
+      `424 CARRIER_QUOTE_UNAVAILABLE`, sem gravar nada;
+    - a resposta do site vale 3 dias por marca e CEP no `env.DB` (`api/cacheDaCotacao.ts`); o "sem resposta" nunca é
+      guardado. Não ligue antes de saber como o Typebot trata o 424;
   - **o extravios-gobeaute na cotação (decisão de 2026-12-08):** com `"retryNoCoverage": true` no corpo (só o booleano,
     como o `crossDedup`), o "nenhuma atende" responde `200 CARRIER_NO_COVERAGE` sem gravar nada, sem aviso e neutro na
     saúde, e quem chama tenta de novo depois. Sempre que a cotação roda antes da resposta (`ligado`, ou o `testMode`),
@@ -133,7 +138,8 @@ O contrato é o da Vercel: os mesmos caminhos, métodos, corpos e respostas de s
   `cxhub/shared/lib/servicosDesativados.ts`, e serviço novo a desativar entra ali, com a data e o motivo:
   - **na porta do Cosmos (`processResend`)**, das 6 marcas do Cosmos, o reenvio com ela é registrado sem automação,
     com o motivo nos comentários e `reason: CARRIER_DISABLED` (sem aviso), e o Cosmos nunca o recebe;
-  - **na cotação**, ela nunca é perguntada nem escolhida: a original desativada vai à troca (`porque: 'desativada'`);
+  - **na cotação**, ela nunca é escolhida (a opção do site com ela fica de fora): a original desativada vai à troca
+    (`porque: 'desativada'`);
   - **no bot**, "Diaslog", "Dias Log" e "DiasLog SP" nunca viram a SP. Com o serviço do pedido, vale o dele; sem ele,
     a cotação decide (decisão do usuário: "vai para a cotação");
   - cada reenvio barrado escreve no log `[Serviço desativado] <marca> <pedido>: <serviço> barrado → <destino>`, sem
@@ -270,10 +276,10 @@ cron só para o catálogo sem o usuário pedir.
 
 ### A saúde (`/api/saude`)
 
-Pedido do Monitor da Black (17/11/2026), no mesmo contrato da `/api/saude` da Central de Tickets. São 18 componentes,
+Pedido do Monitor da Black (17/11/2026), no mesmo contrato da `/api/saude` da Central de Tickets. São 19 componentes,
 fechados com o usuário: 8 críticos (`app`, `fila_rodada`, `fila_entrega`, `reenvio`, `reembolso`, `cancelamento`,
-`bot_reenvio`, `consulta_pedido`) e 10 que só informam (`cache_rota_dados`, `backoffice`, `cotacao_bot`, desde
-2026-12-08, e as 7 dependências `dep_*`, com o `dep_bling` desde 2026-12-08). A
+`bot_reenvio`, `consulta_pedido`) e 11 que só informam (`cache_rota_dados`, `backoffice`, `cotacao_bot`, desde
+2026-12-08, e as 8 dependências `dep_*`, com o `dep_bling` desde 2026-12-08 e o `dep_cotacao_site` desde 2026-12-10). A
 rota responde 503 só com um crítico em `erro`. O leitor de fora chama com a `gdk_` do app. Regras e limites em
 `api/saude/regras.ts` e `docs/api.md`.
 

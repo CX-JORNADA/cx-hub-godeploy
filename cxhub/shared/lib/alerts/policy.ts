@@ -142,14 +142,14 @@ export const ALERT_POLICY: Record<AlertReason, AlertPolicy> = {
         agrupar: true,
     },
     // A cotação recusou o reenvio sem gravar nada: cada pedido parado é um caso (a cliente espera a resposta do bot), mas
-    // a causa é a mesma para todos (a chave, o limite, a Intelipost fora), então um card por janela.
+    // a causa é a mesma para todos (a chave, o site fora), então um card por janela.
     CARRIER_QUOTE_UNAVAILABLE: {
         severidade: 'alta',
-        titulo: '🔴 A cotação de frete do bot ficou sem resposta da Intelipost — reenvio recusado',
-        acao: 'O bot recebeu 424 e nada foi gravado. Leia o detalhe: 403 write_not_allowed pede a escrita liberada no '
-            + 'GoAccess para a chave da cotação (INTELIPOST_COTACAO_KEY ou INTELIPOST_GATEWAY_KEY); 429 é o limite da '
-            + 'chave; 5xx ou tempo esgotado é a Intelipost fora. Para voltar a reenviar sem cotar, troque o secret '
-            + 'COTACAO_NO_BOT para simular.',
+        titulo: '🔴 A cotação de frete do bot ficou sem resposta do site da Gobeaute — reenvio recusado',
+        acao: 'O bot recebeu 424 e nada foi gravado. Leia o detalhe: "sem a COTACAO_GOBEAUTE_API_KEY" pede o secret '
+            + 'cadastrado no app; 401 ou 403 é a chave recusada pela API de cotação do site; 429, 5xx ou tempo esgotado '
+            + 'é o site fora (cotacao.gobeaute.com.br). Para voltar a reenviar sem cotar, troque o secret COTACAO_NO_BOT '
+            + 'para simular.',
         agrupar: true,
     },
     PRODUCT_ID_MISSING: {
@@ -243,12 +243,12 @@ export const ALERT_POLICY: Record<AlertReason, AlertPolicy> = {
         acao: 'Desligamento intencional — a solicitação é registrada e tratada à mão. Nada a corrigir.',
         agrupar: true,
     },
-    // Nenhuma transportadora atende o CEP: é dado do endereço, não sistema quebrado. A linha diz quem foi perguntado.
+    // Nenhuma transportadora atende o CEP: é dado do endereço, não sistema quebrado. A linha diz o que o site trouxe.
     CARRIER_NO_COVERAGE: {
         severidade: 'nenhuma',
-        titulo: 'Nenhuma transportadora atende o CEP na Intelipost',
-        acao: 'Tratativa manual: confira o CEP com a cliente e combine a entrega (os comentários da linha dizem quem foi '
-            + 'perguntado).',
+        titulo: 'Nenhuma transportadora atende o CEP na cotação do site',
+        acao: 'Tratativa manual: confira o CEP com a cliente e combine a entrega (os comentários da linha dizem o que a '
+            + 'cotação do site trouxe).',
         agrupar: true,
     },
     // A transportadora pedida é de um serviço desativado (a DiasLog SP, 2026-12-08): o reenvio foi registrado sem

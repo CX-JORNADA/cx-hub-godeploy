@@ -501,7 +501,8 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
 - **A cotação do reenvio do bot na Intelipost (2026-12-08, pedido do usuário, `COTACAO_NO_BOT`):** antes do Cosmos, a
   transportadora do reenvio é cotada para o CEP de entrega, como a Central de Tickets faz. Em `simular` só vai ao log;
   em `ligado`, a original que não atende é trocada pela de menor custo, nenhuma atendendo registra sem automação e a
-  Intelipost sem resposta volta 424 sem gravar nada. As regras estão em `docs/api.md`.
+  Intelipost sem resposta volta 424 sem gravar nada. As regras estão em `docs/api.md`. Desde 2026-12-10, a cotação é no
+  site da Gobeaute, e os arquivos estão em `shared/lib/cotacao/` (veja "A cotação do bot no site da Gobeaute").
   - **Arquivos novos:** `shared/lib/intelipost/cotacao.ts` (as regras puras: o cadastro, a leitura de cada resposta, a
     fila de 10 a cada 10 s do GoAccess e a decisão), `shared/lib/intelipost/cotacaoServer.ts` (as chamadas, a remessa no
     Data Mart e a memória, pela guarda `usarGuardaDaCotacao`, que o `worker.ts` instala com `api/cacheDaCotacao.ts`) e
@@ -583,6 +584,59 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
   - **Testes:** `shared/cotacao` (5 casos novos, e a SP como original passou de `fora_do_cadastro` a `desativada`),
     `reenvios/processResend` (a porta), `reenvios/buildBotResendData` (o "DiasLog SP" por extenso passou da SP à
     Standard, mais os nomes da família) e `integration/api-reenvio-bot-cotacao` (4 casos com a SP no cadastro).
+- **A NFD do Bling pedida uma vez só (2026-12-09, decisão do usuário: "basta pedir pra emitir a nfd uma vez e já faz o
+  reenvio"):** em 08 e 09/12, o bling-resender respondeu 502 (com o 429 do Bling) depois de criar a NFD, e a busca
+  dele não a mostrava. O CX Hub tratava o 5xx como "sem resposta", e o cron pedia a NFD de novo a cada rodada, sem
+  nunca chegar ao reenvio. Agora cada solicitação pede a NFD no máximo uma vez, e o reenvio sai logo depois, também
+  quando o pedido da NFD fica sem resposta. As regras estão em `docs/api.md`.
+  - **O que mudou em `modules/reenvios/actions/reenvioNoBling.ts`:**
+    - `EstadoNoBling` ganhou `nfdPedida`, e `OpcoesDaEtapa`, `aoPedirNfd`: a anotação roda antes do POST da NFD, e se
+      ela falhar a NFD não é pedida (pendente);
+    - `levarAoBling` pede a NFD só sem a NFD na busca e sem `nfdPedida`; a recusa (4xx) e a NFD que não sai continuam
+      levando à operação, e o "sem resposta" segue para o reenvio;
+    - `GuardaDoBling` ganhou `anotarNfdPedida`;
+    - os textos: sem a NFD na resposta, a mensagem e a nota da planilha levam `NFD_SEM_CONFIRMACAO`, e a Data NFD só
+      vai com a NFD confirmada.
+  - **Fora do `cxhub/`:** `api/reenviosNoBling.ts` ganhou a coluna `nfd_pedida_em` (acrescentada na tabela que já
+    existe; as linhas de antes contam como pedidas), a anotação e o `nfdPedida` da pendência para o cron.
+  - **Testes:** `reenvios/reenvioNoBling` (a anotação antes da emissão, o 502 da NFD seguido do reenvio, o
+    `nfdPedida` que pula a emissão, a anotação que falha e o 409 da NFD), `reenvios/processResendNoBling` e
+    `testes/reenviosNoBling` (a anotação, a migração da tabela, o cron e o texto sem a NFD).
+- **O 409 da NFD com o texto do bling-resender (2026-12-10):** a v43 do bling-resender (PR goca-se/bling-resender#9) grava
+  a NFD logo depois de criá-la, e a nova emissão do mesmo pedido responde 409. Antes, o 409 só queria dizer o pedido da
+  Shopify com mais de um pedido no Bling, e o CX Hub escrevia sempre esse motivo. Na emissão, o motivo passou a ser o
+  texto do bling-resender (`a emissão da NFD: HTTP 409 (…)`); sem texto, `NFD_EM_CONFLITO` diz os dois sentidos. O
+  desfecho não mudou: vai à operação, sem o reenvio. Na busca e no reenvio, o 409 continua com o texto de antes.
+  - **O que mudou:** `shared/lib/bling/blingResender.ts` (`falha` com o texto padrão, `NFD_EM_CONFLITO`) e
+    `modules/reenvios/actions/reenvioNoBling.ts` (`manualPelaRecusa` com `naEmissaoDaNfd`).
+  - **Testes:** `shared/blingResender` (o 409 da emissão com e sem texto) e `reenvios/reenvioNoBling` (o 409 da NFD com
+    o texto dele e o 409 do reenvio com o texto de antes).
+- **A cotação do bot no site da Gobeaute, no lugar da Intelipost (2026-12-10, decisão do usuário: "A intelipost da muita
+  inconsistencia, enquanto a api de cotação funciona normal em todos os casos"):** a cotação do `COTACAO_NO_BOT` passou
+  à API de cotação do site (a do checkout, a mesma que é reserva na Central de Tickets). A Intelipost saiu inteira da
+  cotação (continua na NF). Escolhas do usuário: só o site, sem a Intelipost como reserva; a original dos Correios (Sedex
+  ou PAC) fica sempre, sem cotar; na troca, a opção de menor frete do site, com o prazo no empate. O resto está em
+  `docs/api.md`.
+  - **Arquivos movidos e reescritos:** `shared/lib/intelipost/cotacao.ts` e `cotacaoServer.ts` foram para
+    `shared/lib/cotacao/`, porque não são mais da Intelipost. O `cotacao.ts` tem o serviço do nome
+    (`servicoDoNome`, `MESMO_METODO`), os Correios sem cotar (`originalSemCotar`), o corpo da Central
+    (`corpoDaCotacao`), a leitura do `quotes` (`leituraDaCotacao`: sem a modalidade, as filiais juntas, a desativada
+    fora, a mais barata por serviço) e a decisão (`decidirCotacao`, com `site` no lugar do cadastro e dos vereditos).
+    Saíram o cadastro da conta, a fila de 10 a cada 10 s do GoAccess e o `porque: 'fora_do_cadastro'`. O
+    `cotacaoServer.ts` faz um POST por cotação, com uma nova tentativa (só o 429 espera), teto de 25 s
+    (`PRAZO_DA_COTACAO_MS`, eram 60) e a memória por marca e CEP.
+  - **O que mudou em `modules/reenvios/actions/cotacaoDoBot.ts`:** o pedido para cotar sem o CD (o site escolhe), o
+    `semCobertura` e a linha do log com as opções do site e a fonte, e a `previaDaCotacao` com `fonte` e a `modalidade`
+    em cada opção; saíram `naoAtendem`, `semResposta`, `cadastro` e `origemEstimada`.
+  - **O que mudou em `app/api/reenvio/bot/route.ts`:** os imports de `shared/lib/cotacao/`, o `precoEPrazo` no destino
+    da linha `[Serviço desativado]` e as mensagens do 424, do aviso e do `CARRIER_NO_COVERAGE`, que falam do site.
+  - **O que mudou em `shared/lib/alerts/policy.ts` e `types.ts` e em `modules/reenvios/types/sheets.ts`:** o playbook do
+    `CARRIER_QUOTE_UNAVAILABLE` (a `COTACAO_GOBEAUTE_API_KEY` e o site) e os comentários.
+  - **Fora do `cxhub/`:** `api/cacheDaCotacao.ts` (a tabela `cache_cotacao_site`, por marca e CEP, que apaga as duas da
+    Intelipost), o `worker.ts` (o import), e a saúde: o componente `dep_cotacao_site` (o host fixo do site, em
+    `api/saude/medidor.ts`) e o nome do `cotacao_bot`.
+  - **Testes:** `shared/cotacao` (27 casos) e `integration/api-reenvio-bot-cotacao` (23 casos, com o site falso no
+    `fetch`) reescritos; fora do `cxhub/`, `testes/cacheDaCotacao` (13 casos) e `testes/saudeRegras` (19 componentes).
 
 ## Testes
 

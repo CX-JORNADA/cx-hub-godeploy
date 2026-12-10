@@ -188,7 +188,7 @@ async function rodada(dataDeCompatibilidade) {
     r = await pedir("/api/saude", { headers: { authorization: "Bearer gdk_chave" } });
     const saude = r.status === 200 ? await r.json() : { status: r.status, corpo: await r.text() };
     const componente = id => saude.componentes?.find(x => x.id === id);
-    conferir("/api/saude responde os 18 componentes, 200 com o app de pé", saude.componentes?.length === 18 && saude.ok === true && componente("app")?.nivel === "ok", JSON.stringify(saude).slice(0, 400));
+    conferir("/api/saude responde os 19 componentes, 200 com o app de pé", saude.componentes?.length === 19 && saude.ok === true && componente("app")?.nivel === "ok", JSON.stringify(saude).slice(0, 400));
     conferir("o fetch medido anotou o Cosmos e o Data Mart das chamadas reais, sem sonda", /^respondeu /.test(componente("dep_cosmos")?.detalhe ?? "") && /^respondeu /.test(componente("dep_datamart")?.detalhe ?? "") && saidas.length === 0, JSON.stringify([componente("dep_cosmos"), componente("dep_datamart"), saidas.map(s => s.url)]));
     r = await pedir("/api/saude", { method: "HEAD", headers: { authorization: "Bearer gdk_chave" } });
     conferir("HEAD /api/saude: o mesmo status, sem corpo", r.status === 200 && (await r.text()) === "", `HTTP ${r.status}`);

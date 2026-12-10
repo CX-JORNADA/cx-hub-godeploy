@@ -81,7 +81,7 @@ beforeEach(() => {
     vi.mocked(tentativaSemExecucao).mockReset().mockResolvedValue(null);
     vi.mocked(conferirPedidoNoDataMart).mockReset().mockResolvedValue({ tipo: 'nao_se_aplica' });
     planilhas.mockReset().mockResolvedValue({ ok: true });
-    bling.mockReset().mockResolvedValue({ tipo: 'criado', pedidoNovo: '#1021-R-1', nfd: null });
+    bling.mockReset().mockResolvedValue({ tipo: 'criado', pedidoNovo: '#1021-R-1', nfd: { returnInvoiceId: 1, blingNfeId: '900', situacao: 5 } });
     vi.mocked(desistirDaPendenciaNoBling).mockReset().mockResolvedValue();
     stubRegistroEnv();
     vi.stubEnv('SHEETS_ENV', 'prod');

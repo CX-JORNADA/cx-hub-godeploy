@@ -7,8 +7,9 @@
 //
 // O host é comparado com o que o app tem cadastrado (AIRFLOW_BASE_URL, COSMOS_API_URL, METABASE_URL,
 // SHOPIFY_GATEWAY_URL, INTELIPOST_GATEWAY_URL, FORM_DATA_API_URL, BLING_RESENDER_URL), lido do process.env na hora da
-// chamada, como o código do CX Hub lê.
+// chamada, como o código do CX Hub lê. A API de cotação do site tem a URL fixa no código (API_COTACAO_SITE).
 
+import { API_COTACAO_SITE } from "../../cxhub/shared/lib/cotacao/cotacao";
 import type { Busca } from "../../servidor/contexto";
 import { type Ambiente, envDoProcesso } from "../ambiente";
 import { falhaHttp, type Observacao } from "./regras";
@@ -35,6 +36,8 @@ export const DEPENDENCIAS = {
   // O 4xx de negócio do bling-resender (o 422 dos SKUs, o pedido que ele não acha) é o serviço de pé respondendo; a
   // chave do app recusada (401/403), o limite e o 5xx são falha. O 202 da NFD pendente é resposta boa.
   bling: { componente: "dep_bling", nome: "bling-resender", falha: falhaHttp },
+  // O 4xx de dado (CEP que o site recusa) é o serviço de pé; a chave recusada, o limite e o 5xx são falha.
+  cotacaoSite: { componente: "dep_cotacao_site", nome: "Cotação do site da Gobeaute", falha: falhaHttp },
 } satisfies Record<string, Dependencia>;
 
 const MEDIDO = Symbol.for("cx-hub.saude.fetch-medido");
@@ -43,6 +46,7 @@ const BASE = Symbol.for("cx-hub.saude.fetch-base");
 // O padrão do código do CX Hub quando a variável não está cadastrada (o .env.example). O gateway não tem padrão desde
 // 2026-11-23: sem a URL cadastrada, o código nem o chama.
 const ROTA_DADOS_PADRAO = "rota-dados-cxhub.devgogroup.com";
+const HOST_DA_COTACAO_SITE = new URL(API_COTACAO_SITE).hostname;
 const HOSTS_DO_GOOGLE = new Set(["sheets.googleapis.com", "oauth2.googleapis.com", "www.googleapis.com"]);
 
 function hostDe(url: string | undefined): string | null {
@@ -67,6 +71,8 @@ export function dependenciaDaUrl(url: string, env: Ambiente = envDoProcesso()): 
   if (h === (hostDe(env.FORM_DATA_API_URL) ?? ROTA_DADOS_PADRAO)) return DEPENDENCIAS.rotaDados;
   // O reenvio no Bling da Denavita e da Gobeaute (2026-12-08). Sem padrão, como o código: sem a URL, ele nem chama.
   if (h === hostDe(env.BLING_RESENDER_URL)) return DEPENDENCIAS.bling;
+  // A cotação do frete do bot (2026-12-10). A URL é fixa no código, como na Central: não há variável a comparar.
+  if (h === HOST_DA_COTACAO_SITE) return DEPENDENCIAS.cotacaoSite;
   return null;
 }
 

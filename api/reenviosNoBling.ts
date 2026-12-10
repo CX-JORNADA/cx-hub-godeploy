@@ -4,9 +4,11 @@
 // A guarda é uma linha por solicitação na tabela reenvios_no_bling:
 //   em_andamento → a chamada (tela ou bot) está no Bling agora. A reserva é um INSERT condicional (o env.DB não tem
 //                  transação: quem gravou é quem reservou), para duas solicitações do mesmo pedido não irem juntas;
-//   pendente     → a NFD de devolução ainda não foi autorizada, ou o bling-resender não respondeu: o cron tenta de novo;
+//   pendente     → o reenvio ainda não saiu (o 202, ou o bling-resender sem resposta): o cron tenta de novo;
 //   criado       → o reenvio saiu. Por 24 h, outra solicitação do pedido registra com ele, sem criar outro;
 //   manual       → não vai sair pelo CX Hub: a operação faz à mão.
+// A coluna `nfd_pedida_em` diz que a solicitação já pediu a NFD de devolução: ela é pedida uma vez só (decisão do usuário
+// em 2026-12-09), e a rodada vai direto ao reenvio.
 // A coluna `anotado` diz se a planilha e a fila já mostram o desfecho. Na chamada, quem os escreve é o processResend
 // (anotado = 1). No cron, o desfecho é guardado primeiro (anotado = 0) e anotado depois: se a planilha ou a fila falharem,
 // a rodada seguinte refaz só a anotação, sem voltar ao Bling.
@@ -25,7 +27,7 @@
 
 import { sendAlert } from "../cxhub/shared/lib/alerts/gchatAlert";
 import type { AlertContext } from "../cxhub/shared/lib/alerts/types";
-import { acessoAoBlingResender, type AcessoAoBlingResender, type CorpoDoReenvio } from "../cxhub/shared/lib/bling/blingResender";
+import { acessoAoBlingResender, type AcessoAoBlingResender, type CorpoDoReenvio, type NfdNoBling } from "../cxhub/shared/lib/bling/blingResender";
 import { registraNaPlanilha, type MarcaComPlanilha } from "../cxhub/shared/lib/constants";
 import { enfileirarAtualizacao } from "../cxhub/shared/lib/fila/index";
 import { formatarDataSP } from "../cxhub/shared/lib/format";
@@ -90,10 +92,26 @@ async function garantirTabela(db: Banco): Promise<void> {
     criado_em_utc TEXT NOT NULL, em_nome_de TEXT NOT NULL, corpo TEXT NOT NULL, shopify_order_id TEXT,
     reenvios_antes INTEGER, situacao TEXT NOT NULL, anotado INTEGER NOT NULL DEFAULT 1, motivo TEXT, pedido_novo TEXT,
     reservado_em TEXT NOT NULL, pendente_desde TEXT, tentativas INTEGER NOT NULL DEFAULT 0, ultima_tentativa TEXT,
-    mudou_em TEXT NOT NULL)`);
+    mudou_em TEXT NOT NULL, nfd_pedida_em TEXT)`);
   await db.exec("CREATE INDEX IF NOT EXISTS ix_reenvios_no_bling_pedido ON reenvios_no_bling(marca, chave_pedido, situacao)");
   await db.exec("CREATE INDEX IF NOT EXISTS ix_reenvios_no_bling_situacao ON reenvios_no_bling(situacao, ultima_tentativa)");
+  await acrescentarNfdPedida(db);
   prontos.add(db.bruto);
+}
+
+/**
+ * A coluna `nfd_pedida_em` (2026-12-09) na tabela criada antes dela. Só quem a acrescenta marca as linhas que já
+ * existiam: todas passaram pelo fluxo de antes, que pedia a NFD a cada tentativa, e o bling-resender pode ter criado notas
+ * que a busca dele não mostra. Com a marca, a rodada não pede nenhuma outra. Com a coluna já lá, o ALTER falha e nada muda.
+ */
+async function acrescentarNfdPedida(db: Banco): Promise<void> {
+  try {
+    await db.exec("ALTER TABLE reenvios_no_bling ADD COLUMN nfd_pedida_em TEXT");
+  } catch (erro) {
+    if (/duplicate column/i.test(erro instanceof Error ? erro.message : String(erro))) return;
+    throw erro;
+  }
+  await db.exec("UPDATE reenvios_no_bling SET nfd_pedida_em = reservado_em WHERE nfd_pedida_em IS NULL");
 }
 
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -141,6 +159,12 @@ export function guardaDoBlingNoBanco(obterDb: () => Banco): GuardaDoBling {
       await anotarAntes(db, idSolicitacao, shopifyOrderId, reenvios, agora);
     },
 
+    async anotarNfdPedida(idSolicitacao: string, agora: number): Promise<void> {
+      const db = obterDb();
+      await garantirTabela(db);
+      await anotarNfd(db, idSolicitacao, agora);
+    },
+
     async concluir(idSolicitacao: string, c: ConclusaoNoBling, agora: number): Promise<void> {
       const db = obterDb();
       await garantirTabela(db);
@@ -167,6 +191,15 @@ async function anotarAntes(db: Banco, idSolicitacao: string, shopifyOrderId: str
   );
 }
 
+async function anotarNfd(db: Banco, idSolicitacao: string, agora: number): Promise<void> {
+  const escritas = await db.exec(
+    "UPDATE reenvios_no_bling SET nfd_pedida_em = coalesce(nfd_pedida_em, ?) WHERE id_solicitacao = ?",
+    [iso(agora), idSolicitacao],
+  );
+  // Sem a linha, nada diz depois que a NFD foi pedida: melhor não pedir.
+  if (escritas === 0) throw new Error("a reserva da solicitação não está no env.DB");
+}
+
 // ─── A linha da guarda, como a rodada a lê ──────────────────────────────────────────────────────────
 
 export interface PendenciaNoBling {
@@ -179,6 +212,8 @@ export interface PendenciaNoBling {
   corpo: CorpoDoReenvio;
   shopifyOrderId: string | null;
   reenviosAntes: number | null;
+  /** A solicitação já pediu a NFD: a rodada não pede outra */
+  nfdPedida: boolean;
   situacao: "pendente" | "criado" | "manual";
   motivo: string | null;
   pedidoNovo: string | null;
@@ -215,6 +250,7 @@ function pendenciaDaLinha(l: Record<string, unknown>): PendenciaNoBling | null {
     corpo: lerCorpo(l.corpo),
     shopifyOrderId: textoOuNulo(l.shopify_order_id),
     reenviosAntes: numero(l.reenvios_antes),
+    nfdPedida: textoOuNulo(l.nfd_pedida_em) !== null,
     situacao,
     motivo: textoOuNulo(l.motivo),
     pedidoNovo: textoOuNulo(l.pedido_novo),
@@ -406,7 +442,8 @@ export interface ResumoDaRodadaNoBling {
   semVez: number;
 }
 
-type Final = { situacao: "criado"; pedidoNovo: string | null } | { situacao: "manual"; motivo: string };
+/** `nfd`: a NFD na resposta do Bling; sem ela (ou na anotação refeita), a linha não afirma NFD nenhuma. */
+type Final = { situacao: "criado"; pedidoNovo: string | null; nfd?: NfdNoBling | null } | { situacao: "manual"; motivo: string };
 
 export async function terminarReenviosNoBling(d: DepsDaRodadaNoBling): Promise<ResumoDaRodadaNoBling> {
   const inicio = d.agora();
@@ -535,8 +572,12 @@ async function terminarUm(
 
   const desfecho = await d.levar(
     { acesso, marca: p.marca, emNomeDe: p.emNomeDe, prazo },
-    { shopifyOrderId, corpo: p.corpo, reenviosAntes: p.reenviosAntes },
-    { esperarNfdMs: 0, aoLerReenvios: n => anotarAntes(d.db, p.idSolicitacao, shopifyOrderId as string, n, d.agora()) },
+    { shopifyOrderId, corpo: p.corpo, reenviosAntes: p.reenviosAntes, nfdPedida: p.nfdPedida },
+    {
+      esperarNfdMs: 0,
+      aoLerReenvios: n => anotarAntes(d.db, p.idSolicitacao, shopifyOrderId as string, n, d.agora()),
+      aoPedirNfd: () => anotarNfd(d.db, p.idSolicitacao, d.agora()),
+    },
   );
   console.log(`${LOG} ${p.idSolicitacao} (${p.marca} ${p.numeroPedido}), no cron: ${desfecho.tipo}${desfecho.tipo === "criado" ? ` (${desfecho.pedidoNovo ?? "sem nome"})` : ` (${desfecho.motivo})`}`);
   if (desfecho.tipo === "pendente") {
@@ -548,7 +589,7 @@ async function terminarUm(
   await decidir(
     d,
     p,
-    desfecho.tipo === "criado" ? { situacao: "criado", pedidoNovo: desfecho.pedidoNovo } : { situacao: "manual", motivo: desfecho.motivo },
+    desfecho.tipo === "criado" ? { situacao: "criado", pedidoNovo: desfecho.pedidoNovo, nfd: desfecho.nfd } : { situacao: "manual", motivo: desfecho.motivo },
     linha,
     prazo,
     resumo,
@@ -585,7 +626,7 @@ async function decidir(
 async function anotar(d: DepsDaRodadaNoBling, p: PendenciaNoBling, final: Final, linhaLida: LinhaNaPlanilha | null, prazo: number): Promise<boolean> {
   const hoje = formatarDataSP(new Date(p.mudouEm));
   const r: Extract<ResultadoNoBling, { tipo: "criado" | "manual" }> = final.situacao === "criado"
-    ? { tipo: "criado", pedidoNovo: final.pedidoNovo, nfd: null }
+    ? { tipo: "criado", pedidoNovo: final.pedidoNovo, nfd: final.nfd ?? null }
     : { tipo: "manual", motivo: final.motivo };
   try {
     const linha = linhaLida ?? (await d.lerLinha(p, prazo));

@@ -117,6 +117,18 @@ describe('emitirNfdNoBling', () => {
         fetchFalso.mockResolvedValue(resposta(422, { message: 'Pedido sem NF de venda' }));
         expect(await emitirNfdNoBling(chamada(), '42')).toMatchObject({ tipo: 'recusado', status: 422 });
     });
+
+    it('o 409 leva o texto do bling-resender; sem texto, diz os dois sentidos (mais de um pedido ou a NFD que já existe)', async () => {
+        fetchFalso.mockResolvedValueOnce(resposta(409, { error: 'NFD de devolução já emitida para este pedido' }));
+        expect(await emitirNfdNoBling(chamada(), '42')).toEqual({
+            tipo: 'recusado', status: 409, motivo: 'a emissão da NFD: HTTP 409 (NFD de devolução já emitida para este pedido)',
+        });
+
+        fetchFalso.mockResolvedValueOnce(resposta(409, {}));
+        expect(await emitirNfdNoBling(chamada(), '42')).toEqual({
+            tipo: 'recusado', status: 409, motivo: 'a emissão da NFD: HTTP 409 (mais de um pedido no Bling, ou a NFD de devolução já existe)',
+        });
+    });
 });
 
 describe('criarReenvioNoBling', () => {

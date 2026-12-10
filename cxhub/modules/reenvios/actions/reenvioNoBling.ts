@@ -28,9 +28,10 @@ import type { ResendSubmissionData } from '../types/index';
  *    recebe quantidade) e a transportadora do reenvio só quando a agente trocou a do pedido;
  * 2. a reserva do pedido no `env.DB` (`GuardaDoBling`): duas solicitações do mesmo pedido não vão ao Bling juntas;
  * 3. o id do pedido na Shopify (o bot já o tem; a tela, não: sai do gateway ou do Data Mart);
- * 4. `levarAoBling`: a busca (a NFD que já existe e a contagem de reenvios), a NFD, se faltar, e o reenvio. O 202 (a NFD
- *    ainda não autorizada) é tentado de novo por até `ESPERA_DA_NFD_NA_CHAMADA_MS`; depois disso, fica pendente, e o cron
- *    do lote termina (`api/reenviosNoBling.ts`), por até 24 h.
+ * 4. `levarAoBling`: a busca (a NFD que já existe e a contagem de reenvios), a NFD, se faltar, e o reenvio. A NFD é
+ *    pedida **uma vez só** por solicitação, e o reenvio sai em seguida, com a resposta dela ou sem (decisão do usuário em
+ *    2026-12-09; veja `levarAoBling`). O 202 do reenvio é tentado de novo por até `ESPERA_DA_NFD_NA_CHAMADA_MS`; depois
+ *    disso, fica pendente, e o cron do lote termina (`api/reenviosNoBling.ts`), por até 24 h, sem pedir outra NFD.
  *
  * Na dúvida, não cria: o pedido que já tem reenvio no Bling antes da primeira tentativa vai para a operação, e o POST sem
  * resposta só é repetido depois de a busca mostrar que a contagem não subiu.
@@ -115,6 +116,8 @@ export interface EstadoNoBling {
     corpo: CorpoDoReenvio;
     /** Os reenvios que o pedido tinha antes do primeiro `POST /resend`; `null` enquanto a busca não respondeu. */
     reenviosAntes: number | null;
+    /** Esta solicitação já pediu a NFD ao Bling: não pede outra, nem quando a busca não a mostra. */
+    nfdPedida: boolean;
 }
 
 export type DesfechoNoBling =
@@ -129,17 +132,24 @@ export interface OpcoesDaEtapa {
     intervaloMs?: number;
     /** Chamada logo que a contagem de antes é conhecida, para a pendência a guardar mesmo se a chamada cair depois. */
     aoLerReenvios?: (reenvios: number) => Promise<void>;
+    /** Chamada antes do pedido da NFD, para guardar que ele saiu: se ela falhar, a NFD não é pedida. */
+    aoPedirNfd?: () => Promise<void>;
     dormir?: (ms: number) => Promise<void>;
 }
 
 const dormirDeVerdade = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-function manualPelaRecusa(r: Recusado, reenviosAntes: number | null): DesfechoNoBling {
+/**
+ * `naEmissaoDaNfd`: o 409 da emissão tem dois sentidos desde a v43 do bling-resender (2026-12-10), o pedido com mais de um
+ * pedido no Bling ou a NFD que já existe, e vai com o texto dele (`emitirNfdNoBling`). Na busca e no reenvio, o 409 só
+ * quer dizer mais de um pedido.
+ */
+function manualPelaRecusa(r: Recusado, reenviosAntes: number | null, naEmissaoDaNfd = false): DesfechoNoBling {
     if (r.status === 401 || r.status === 403) {
         return { tipo: 'manual', motivo: `o bling-resender recusou a chave do CX Hub (HTTP ${r.status})`, reenviosAntes, avisar: true };
     }
     if (r.status === 404) return { tipo: 'manual', motivo: 'o pedido não foi achado no Bling', reenviosAntes, avisar: false };
-    if (r.status === 409) return { tipo: 'manual', motivo: 'o pedido da Shopify tem mais de um pedido no Bling', reenviosAntes, avisar: false };
+    if (r.status === 409 && !naEmissaoDaNfd) return { tipo: 'manual', motivo: 'o pedido da Shopify tem mais de um pedido no Bling', reenviosAntes, avisar: false };
     return { tipo: 'manual', motivo: r.motivo, reenviosAntes, avisar: false };
 }
 
@@ -173,13 +183,28 @@ export async function levarAoBling(c: ChamadaAoBling, estado: EstadoNoBling, opc
 
         let nfd = busca.nfd;
         if (nfdQueNaoSai(nfd)) return { tipo: 'manual', motivo: `a NFD de devolução está ${situacaoDaNfd(nfd)} no Bling`, reenviosAntes: antes, avisar: false };
-        if (!nfd) {
+        // A NFD é pedida uma vez só, e o reenvio sai em seguida (decisão do usuário em 2026-12-09). Antes, a emissão sem
+        // resposta deixava o caso pendente, e o cron pedia de novo sempre que a busca não mostrava a NFD. Em 08 e 09/12, o
+        // bling-resender respondia 502 (o 429 do Bling) depois de criar a nota, e a busca dele não a enxergava: até 19
+        // pedidos de NFD por pedido, nenhum reenvio. Por isso o "pedi" é guardado antes do POST, e nunca se pede de novo.
+        if (!nfd && !estado.nfdPedida) {
+            if (opcoes.aoPedirNfd) {
+                try {
+                    await opcoes.aoPedirNfd();
+                } catch (erro) {
+                    console.warn(`${LOG} o pedido da NFD não foi guardado:`, erro);
+                    return { tipo: 'pendente', motivo: 'o env.DB não guardou o pedido da NFD, que não foi feito', reenviosAntes: antes };
+                }
+            }
             const emissao = await emitirNfdNoBling(c, estado.shopifyOrderId);
-            // Sem resposta, a NFD pode ter saído: a próxima vez começa pela busca e não emite outra.
-            if (emissao.tipo === 'sem_resposta') return { tipo: 'pendente', motivo: `a emissão da NFD ficou sem resposta (${emissao.motivo})`, reenviosAntes: antes };
-            if (emissao.tipo === 'recusado') return manualPelaRecusa(emissao, antes);
-            nfd = emissao.nfd;
-            if (nfdQueNaoSai(nfd)) return { tipo: 'manual', motivo: `a NFD de devolução saiu ${situacaoDaNfd(nfd)} no Bling`, reenviosAntes: antes, avisar: false };
+            // A recusa (o pedido que ele não acha, mais de um, a chave) seria a mesma no reenvio: vai à operação.
+            if (emissao.tipo === 'recusado') return manualPelaRecusa(emissao, antes, true);
+            if (emissao.tipo === 'emitida') {
+                nfd = emissao.nfd;
+                if (nfdQueNaoSai(nfd)) return { tipo: 'manual', motivo: `a NFD de devolução saiu ${situacaoDaNfd(nfd)} no Bling`, reenviosAntes: antes, avisar: false };
+            } else {
+                console.warn(`${LOG} a NFD foi pedida e ficou sem resposta (${emissao.motivo}); segue para o reenvio, sem pedir outra`);
+            }
         }
 
         const fimDaEspera = Math.min(Date.now() + opcoes.esperarNfdMs, c.prazo - MINIMO_PARA_TENTAR_MS);
@@ -233,6 +258,8 @@ export interface GuardaDoBling {
     reservar(reserva: ReservaNoBling, agora: number): Promise<ResultadoDaReserva>;
     /** A contagem de antes e o id na Shopify, guardados antes do primeiro POST: com eles, a solicitação se retoma. */
     anotarReenviosAntes(idSolicitacao: string, shopifyOrderId: string, reenvios: number, agora: number): Promise<void>;
+    /** A NFD foi pedida nesta solicitação: guardado antes do POST, para nunca se pedir outra. */
+    anotarNfdPedida(idSolicitacao: string, agora: number): Promise<void>;
     concluir(idSolicitacao: string, conclusao: ConclusaoNoBling, agora: number): Promise<void>;
 }
 
@@ -379,8 +406,12 @@ export async function reenviarNoBling(
 
     const desfecho = await deps.levar(
         { acesso, marca, emNomeDe: input.emNomeDe.trim(), prazo: input.prazo },
-        { shopifyOrderId: id.id, corpo: plano.corpo, reenviosAntes: null },
-        { esperarNfdMs: ESPERA_DA_NFD_NA_CHAMADA_MS, aoLerReenvios: (n) => g.anotarReenviosAntes(idSolicitacao, id.id, n, deps.agora()) },
+        { shopifyOrderId: id.id, corpo: plano.corpo, reenviosAntes: null, nfdPedida: false },
+        {
+            esperarNfdMs: ESPERA_DA_NFD_NA_CHAMADA_MS,
+            aoLerReenvios: (n) => g.anotarReenviosAntes(idSolicitacao, id.id, n, deps.agora()),
+            aoPedirNfd: () => g.anotarNfdPedida(idSolicitacao, deps.agora()),
+        },
     );
     console.log(`${LOG} ${idSolicitacao}: ${marca} ${dados.numeroPedido} → ${desfecho.tipo}${desfecho.tipo === 'criado' ? ` (${desfecho.pedidoNovo ?? 'sem nome'})` : ` (${desfecho.motivo})`}`);
 
@@ -421,9 +452,10 @@ export function criadoNoBling(r: ResultadoNoBling | null): r is Extract<Resultad
 /** O que a resposta diz que foi feito, no lugar do "O reenvio foi processado com sucesso no Cosmos". */
 export function textoDaExecucaoNoBling(r: Extract<ResultadoNoBling, { tipo: 'criado' | 'ja_criado' }>): string {
     const pedido = r.pedidoNovo ? ` ${r.pedidoNovo}` : '';
-    return r.tipo === 'criado'
+    if (r.tipo === 'ja_criado') return `O reenvio${pedido} deste pedido já tinha sido criado no Bling (nenhum outro foi criado)`;
+    return r.nfd
         ? `O reenvio${pedido} foi criado no Bling, com a NFD de devolução`
-        : `O reenvio${pedido} deste pedido já tinha sido criado no Bling (nenhum outro foi criado)`;
+        : `O reenvio${pedido} foi criado no Bling (${NFD_SEM_CONFIRMACAO})`;
 }
 
 /** O fim da mensagem de sucesso do registro, conforme o Bling. */
@@ -452,8 +484,15 @@ export const MENSAGEM_DO_EM_ANDAMENTO =
 export const NOTA_DO_PENDENTE_NO_BLING =
     '[CXHub] Reenvio em criação no Bling: a NFD de devolução aguarda autorização, e o CX Hub cria o reenvio quando ela sair (até 24 h). NÃO crie à mão.';
 
-export function notaDoCriadoNoBling(pedidoNovo: string | null): string {
-    return `[CXHub] Reenvio ${pedidoNovo ? `${pedidoNovo} ` : ''}criado no Bling pelo CX Hub, com a NFD de devolução.`;
+/**
+ * O reenvio saiu e a NFD não veio na resposta (a emissão sem resposta, ou pedida numa tentativa anterior): a nota não
+ * afirma uma NFD que talvez não exista, e a operação confere.
+ */
+export const NFD_SEM_CONFIRMACAO = 'a NFD de devolução foi pedida ao Bling uma vez, sem confirmação: confira no Bling';
+
+export function notaDoCriadoNoBling(pedidoNovo: string | null, nfd: NfdNoBling | null = null): string {
+    const reenvio = `[CXHub] Reenvio ${pedidoNovo ? `${pedidoNovo} ` : ''}criado no Bling pelo CX Hub`;
+    return nfd ? `${reenvio}, com a NFD de devolução.` : `${reenvio} (${NFD_SEM_CONFIRMACAO}).`;
 }
 
 export function notaDoManualNoBling(motivo: string): string {
@@ -462,7 +501,7 @@ export function notaDoManualNoBling(motivo: string): string {
 
 /** A nota que vai na frente das observações da linha (o "Observações" do formulário). */
 export function notaDoBling(r: ResultadoNoBling): string | null {
-    if (r.tipo === 'criado') return notaDoCriadoNoBling(r.pedidoNovo);
+    if (r.tipo === 'criado') return notaDoCriadoNoBling(r.pedidoNovo, r.nfd);
     if (r.tipo === 'ja_criado') return `[REENVIO JÁ EXISTIA NO BLING${r.pedidoNovo ? `: ${r.pedidoNovo}` : ''}]`;
     if (r.tipo === 'pendente') return NOTA_DO_PENDENTE_NO_BLING;
     if (r.tipo === 'manual') return notaDoManualNoBling(r.motivo);
@@ -515,7 +554,8 @@ export function camposDaOperacaoNoBling(r: ResultadoNoBling, hoje: string): Part
             feito: 'TRUE',
             dataExecucao: hoje,
             executor: 'Automação',
-            ...(r.tipo === 'criado' ? { dataNfd: hoje } : {}),
+            // A data da NFD só com a NFD na resposta: a pedida sem confirmação a operação confere (`NFD_SEM_CONFIRMACAO`).
+            ...(r.tipo === 'criado' && r.nfd ? { dataNfd: hoje } : {}),
             responsavel: 'Automação',
             ...(comentario ? { comentariosGerais: comentario } : {}),
         };

@@ -124,9 +124,12 @@ export function mensagemDoBling(corpo: unknown): string {
     return '';
 }
 
-/** 4xx é recusa; 5xx, como a falta de resposta (o POST pode ter feito o trabalho antes de quebrar). */
-function falha(r: Extract<Resposta, { tipo: 'resposta' }>, oQue: string): Recusado | SemResposta {
-    const texto = mensagemDoBling(r.corpo);
+/**
+ * 4xx é recusa; 5xx, como a falta de resposta (o POST pode ter feito o trabalho antes de quebrar). O `textoPadrao` entra
+ * quando o bling-resender não manda texto nenhum.
+ */
+function falha(r: Extract<Resposta, { tipo: 'resposta' }>, oQue: string, textoPadrao = ''): Recusado | SemResposta {
+    const texto = mensagemDoBling(r.corpo) || textoPadrao;
     const motivo = `${oQue}: HTTP ${r.status}${texto ? ` (${texto})` : ''}`;
     if (r.status >= 400 && r.status < 500) return { tipo: 'recusado', status: r.status, motivo };
     return { tipo: 'sem_resposta', motivo };
@@ -159,11 +162,16 @@ export async function buscarNoBling(c: ChamadaAoBling, shopifyOrderId: string): 
     return { tipo: 'achado', nfd: nfdDoCorpo(corpo.returnInvoice), reenvios };
 }
 
+/** O motivo do 409 da emissão quando o bling-resender não diz qual dos dois é. */
+export const NFD_EM_CONFLITO = 'mais de um pedido no Bling, ou a NFD de devolução já existe';
+
 /** Emite a NFD de devolução do pedido. */
 export async function emitirNfdNoBling(c: ChamadaAoBling, shopifyOrderId: string): Promise<EmissaoNoBling> {
     const r = await chamar(c, 'POST', `/orders/return-invoice/${caminhoDaMarca(c.marca)}`, TETO_DA_EMISSAO_MS, { shopifyOrderId });
     if (r.tipo === 'sem_resposta') return r;
-    if (r.status !== 200) return falha(r, 'a emissão da NFD');
+    // Desde a v43 do bling-resender (2026-12-10), o 409 da emissão quer dizer também a NFD que já existe, e não só o
+    // pedido da Shopify com mais de um pedido no Bling. O texto dele diz qual; sem texto, a nota diz os dois.
+    if (r.status !== 200) return falha(r, 'a emissão da NFD', r.status === 409 ? NFD_EM_CONFLITO : '');
     const nfd = nfdDoCorpo(r.corpo);
     if (!nfd) return { tipo: 'sem_resposta', motivo: 'a emissão da NFD veio sem corpo' };
     return { tipo: 'emitida', nfd };
