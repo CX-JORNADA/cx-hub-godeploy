@@ -13,7 +13,7 @@ Este repositório é o código do app GoDeploy `cx-hub` (id `66edd698`, https://
 | `/docs` | A página da API para quem integra | `api/docs.ts` + `api/docsRotas.ts` |
 
 O CX Hub (o site, a tela) continua no repositório `rpaiagogroup/cx-hub`. Lá estão as regras de negócio das rotas (o
-`CLAUDE.md` e os ADRs de lá). Este repositório (`albertoneto-dev/cx-hub-godeploy` no GitHub) registra o que foi
+`CLAUDE.md` e os ADRs de lá). Este repositório (`CX-JORNADA/cx-hub-godeploy` no GitHub) registra o que foi
 publicado no GoDeploy.
 
 ## Mapa
@@ -368,7 +368,8 @@ O que a página `/docs` precisa mostrar mora em `api/`, por isso.
 
 ## Git
 
-- O remoto `origin` é `git@github.com:albertoneto-dev/cx-hub-godeploy.git`. A `main` espelha as versões publicadas:
+- O remoto `origin` é `git@github.com:CX-JORNADA/cx-hub-godeploy.git` (até 10/12/2026 o repositório era
+  `albertoneto-dev/cx-hub-godeploy`; o GitHub redireciona o endereço antigo). A `main` espelha as versões publicadas:
   **um commit por versão** (`feat(fila): … (v5)`), e só quando o usuário pedir.
 - Quando o usuário pede, o trabalho vai num branch: a v9 e a v10 foram feitas no `feat/melhorias-cx-godeploy`. Quando
   ele pede o merge, a `main` avança por fast-forward, sem commit de merge.
