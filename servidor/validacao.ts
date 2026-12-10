@@ -1,5 +1,6 @@
-// O que o app confere nos corpos do CX Hub (docs/fila-cxhub.md): só a identidade de cada item. O resto do contrato
-// é o contrato.ts do CX Hub, conferido antes de enfileirar, e a DAG confere de novo no lote.
+// O que o app confere nos corpos do CX Hub (docs/fila-cxhub.md): a identidade de cada item e o que nunca vai em claro
+// ao conf da DAG (abaixo). O resto do contrato é o contrato.ts do CX Hub, conferido antes de enfileirar, e a DAG confere
+// de novo no lote.
 
 export const TIPOS = ["REENVIO", "REEMBOLSO", "CANCELAMENTO"];
 // As 6 marcas do Cosmos, as 3 que só registram pelo CX Hub, sem Cosmos (ADR-013 do CX Hub), e gobeaute, o site
@@ -44,6 +45,37 @@ function dataIso(v: unknown, exigeFuso: boolean): string | null {
   return Number.isNaN(ms) ? null : new Date(ms).toISOString();
 }
 
+// ─── O que nunca vai em claro ao conf ───────────────────────────────────────
+// As observações e a chave Pix vão à DAG só cifradas pelo CX Hub: "v1." + base64url de IV, texto cifrado e tag,
+// AES-256-GCM (contrato da DAG desde o PR #3262 do Airflow, 09/12/2026). Texto livre traz chave Pix, CPF, telefone e
+// e-mail, e o conf fica na tabela dag_run e na UI do Airflow. A DAG recusa o item em claro, mas aí o texto já chegou
+// lá: quem barra é a fila, antes de guardar e de disparar. A régua é a da DAG (EM_CLARO em ingestion/cxhub/extract.py,
+// CAMPOS_CIFRADOS e FORMATO_CIFRA em config/constants.py). A fila nunca decifra: só confere o formato.
+
+const EM_CLARO: Record<string, string> = { observacoes: "observacoes_cifradas", chave_pix: "chave_pix_cifrada" };
+const TETO_DA_CIFRA: Record<string, number> = { chave_pix_cifrada: 1_000, observacoes_cifradas: 20_000 };
+const FORMATO_CIFRA = /^v1\.[A-Za-z0-9_-]{39,}$/;
+
+// Valor que conta como mandado: a DAG só deixa passar ausente, null e texto vazio.
+const preenchido = (v: unknown) => v !== undefined && v !== null && !(typeof v === "string" && v.trim() === "");
+
+// O problema, sem o valor na mensagem: ele é justamente o texto que não pode ser guardado. Na atualização, como na DAG,
+// basta o campo em claro vir (até com null); no caso, ele precisa vir preenchido.
+function problemaDeCifra(campos: Record<string, unknown>, onde: string, naAtualizacao: boolean): string | null {
+  for (const [claro, cifrado] of Object.entries(EM_CLARO)) {
+    if (naAtualizacao ? claro in campos : preenchido(campos[claro])) {
+      return `${onde}.${claro} em claro não é aceito: mande ${cifrado}, cifrado pelo CX Hub.`;
+    }
+  }
+  for (const [campo, teto] of Object.entries(TETO_DA_CIFRA)) {
+    const v = campos[campo];
+    if (!preenchido(v)) continue;
+    if (typeof v !== "string" || !FORMATO_CIFRA.test(v.trim())) return `${onde}.${campo} fora do formato da cifra (v1.<base64url>).`;
+    if (v.trim().length > teto) return `${onde}.${campo} tem ${v.trim().length} caracteres, acima do teto de ${teto}.`;
+  }
+  return null;
+}
+
 function lista(corpo: Record<string, unknown>, campo: string): unknown[] | string {
   const v = corpo[campo];
   if (!Array.isArray(v)) return `"${campo}" precisa ser uma lista.`;
@@ -70,6 +102,8 @@ export function validarCasos(corpo: Record<string, unknown>): Validado<CasoNovo>
     const numeroPedido = texto(bruto.numero_pedido);
     const pedidoDigitos = numeroPedido.replace(/\D/g, "");
     if (!pedidoDigitos) return { ok: false, message: `${onde}.numero_pedido precisa ter ao menos um dígito.` };
+    const cifra = problemaDeCifra(bruto, onde, false);
+    if (cifra) return { ok: false, message: cifra };
     casos.push({
       id, tipo, marca, numeroPedido, pedidoDigitos, criadoEm: texto(bruto.criado_em), criadoEmUtc,
       responsavel: texto(bruto.responsavel) || null,
@@ -93,6 +127,8 @@ export function validarAtualizacoes(corpo: Record<string, unknown>): Validado<At
     const atualizadoEmUtc = dataIso(bruto.atualizado_em, true);
     if (!atualizadoEmUtc) return { ok: false, message: `${onde}.atualizado_em precisa ser data e hora ISO 8601 com fuso.` };
     if (!ehObjeto(bruto.campos)) return { ok: false, message: `${onde}.campos precisa ser um objeto.` };
+    const cifra = problemaDeCifra(bruto.campos, `${onde}.campos`, true);
+    if (cifra) return { ok: false, message: cifra };
     atualizacoes.push({ id, idSolicitacao, atualizadoEm: texto(bruto.atualizado_em), atualizadoEmUtc, campos: JSON.stringify(bruto.campos) });
   }
   return { ok: true, itens: atualizacoes };

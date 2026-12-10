@@ -178,18 +178,18 @@ describe("as atualizações do CX Hub na mesma fila", () => {
   });
 
   it("a edição do backoffice e a do CX Hub sobem no mesmo lote, na ordem do atualizado_em", async () => {
-    const { a, chave } = await comEdicao({ cod_nfd: "NFD-1" });
+    const { a, chave } = await comEdicao({ cod_nfd: "1001" });
     await a.fila("POST", "/api/v1/atualizacoes", {
       atualizacoes: [{ id_atualizacao: randomUUID(), id_solicitacao: chave.slice("cxhub|".length), atualizado_em: "2026-11-10T11:59:00-03:00", campos: { responsavel_execucao: "Carla" } }],
     });
     const { run } = await a.rodadaComDag();
-    expect(run!.conf.atualizacoes.map((x: Record<string, unknown>) => x.cod_nfd ?? x.responsavel_execucao)).toEqual(["Carla", "NFD-1"]);
+    expect(run!.conf.atualizacoes.map((x: Record<string, unknown>) => x.cod_nfd ?? x.responsavel_execucao)).toEqual(["Carla", "1001"]);
   });
 });
 
 describe("recusas e falhas", () => {
   it("a DAG recusa ⇒ recusada com o motivo, sem efeito na lista, com aviso; some depois de 7 dias", async () => {
-    const { a, chave } = await comEdicao({ cod_nfd: "NFD-1" });
+    const { a, chave } = await comEdicao({ cod_nfd: "1001" });
     await a.rodadaComDag({ recusadas: { 0: "caso inexistente: nenhuma criação com esse id_solicitacao" } });
     a.relogio.avancar(MINUTOS_10);
     const r = await a.cron();
@@ -210,7 +210,7 @@ describe("recusas e falhas", () => {
   });
 
   it("dispensar a recusada a tira da fila e da tela", async () => {
-    const { a, chave } = await comEdicao({ cod_nfd: "NFD-1" });
+    const { a, chave } = await comEdicao({ cod_nfd: "1001" });
     await a.rodadaComDag({ recusadas: { 0: "valor acima do pedido" } });
     a.relogio.avancar(MINUTOS_10);
     await a.cron();

@@ -30,7 +30,7 @@ describe("o autor pelo x-usuario-email", () => {
   it("de servidor, a pessoa que quem chama manda vale mais que o e-mail do gateway (o dono da chave), em minúsculas", async () => {
     const { a, chave } = await comUmReembolso();
     const r = await a.chamar("POST", `/api/solicitacoes/${encodeURIComponent(chave)}/edicoes`, {
-      corpo: { campos: { cod_nfd: "NFD-9" } },
+      corpo: { campos: { cod_nfd: "9009" } },
       semProtecao: true,
       cabecalhos: { "x-usuario-email": "Maria.Souza@gocase.com" },
     });

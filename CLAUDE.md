@@ -13,7 +13,7 @@ Este repositório é o código do app GoDeploy `cx-hub` (id `66edd698`, https://
 | `/docs` | A página da API para quem integra | `api/docs.ts` + `api/docsRotas.ts` |
 
 O CX Hub (o site, a tela) continua no repositório `rpaiagogroup/cx-hub`. Lá estão as regras de negócio das rotas (o
-`CLAUDE.md` e os ADRs de lá). Este repositório (`albertoneto-dev/cx-hub-godeploy` no GitHub) registra o que foi
+`CLAUDE.md` e os ADRs de lá). Este repositório (`CX-JORNADA/cx-hub-godeploy` no GitHub) registra o que foi
 publicado no GoDeploy.
 
 ## Mapa
@@ -56,6 +56,11 @@ publicado no GoDeploy.
   é registrado como marca própria (ADR-014). Marca nova entra ali, ou a fila recusa o caso.
 - **Entrada:** cada chamada aceita de 1 a 10 itens, e um item inválido recusa a chamada inteira. O `id_solicitacao`
   segue `^[A-Za-z0-9-]{1,64}$`. Na atualização, o `id_atualizacao` é um UUID e o `atualizado_em` precisa ter fuso.
+- **Observações e chave Pix só cifradas (decisão de 2026-12-09, PR #3262 do Airflow):** a fila recusa (400)
+  `observacoes` e `chave_pix` em claro e a `observacoes_cifradas`/`chave_pix_cifrada` fora de `v1.<base64url>`
+  (AES-256-GCM, tetos de 20 mil e 1000), com a régua da DAG e sem o valor na mensagem (`servidor/validacao.ts`). Barra
+  na entrada porque o `conf` do run fica no `dag_run` e na UI do Airflow: a recusa da DAG chega tarde. O app ainda não
+  manda nenhum dos dois; quando mandar, cifra antes da fila, e só ele decifra.
 - **Escrita idempotente:** um `INSERT … ON CONFLICT DO NOTHING` por chamada. Repetir o mesmo id não duplica nem
   sobrescreve, e uma falha no meio não deixa metade gravada. Por isso o 503 da fila diz "repetir é seguro".
 - **Lote:** o cron do GoDeploy chama `POST /api/v1/interno/lote` a cada 10 min (era 20 até a v9). Cada rodada:
@@ -186,7 +191,8 @@ sobrou na fila de lá e manda para cá, uma vez, os dados do cliente (`POST /api
 **O que se lê**
 - **A lista** é a `gold.fct_reenvio_reembolso_gobeaute` com os casos do CX Hub que a raw já mudou e a gold ainda não
   mostra, remontados da raw com **as mesmas regras do dbt** (`backoffice/servidor/raw.ts`). Mudou uma regra no dbt,
-  mude lá.
+  mude lá. Desde o PR #3262 do Airflow, o `cod_nfd` sai só com o número (`rr_cod_nfd_numero`; o texto de situação
+  vira `''` e vai à `situacao_nfd` da gold, que o backoffice não lê).
 - **A paginação é por cursor** (`data_solicitacao desc, chave_unica desc`), porque o Metabase não pagina SQL nativo, e
   OFFSET num filtro que muda pula ou repete linha.
 - **O caso que ainda está na fila** (pendente, enviado, ou gravado há menos de 1 h e fora da réplica) entra na consulta
@@ -213,6 +219,9 @@ cliente seguem a `uf`.
 **Como cada campo se edita**
 - **Campos:** a lista é fechada no contrato da DAG (`backoffice/shared/campos.ts`); campo fora dele faz a DAG recusar.
 - **Motivo:** só um da lista da rota dados.
+- **COD NFD (decisão de 2026-12-09):** só o número, na forma da gold (`numeroDaNfd`, a macro `rr_cod_nfd_numero` em TS);
+  texto de situação leva 400, porque sumiria da lista. A situação da NFD vira campo próprio depois do deploy da DAG que
+  aceita a `situacao_nfd`.
 - **SKUs:** nunca se digitam. Saem dos itens do pedido no Data Mart; do kit, sempre os itens.
 - **Valor do reembolso:** sai dos mesmos itens e nunca passa do total do pedido. Só se digita com exceção à política.
 - **Mimo:** só do catálogo da marca, de 1 a 10 unidades.
@@ -362,7 +371,8 @@ O que a página `/docs` precisa mostrar mora em `api/`, por isso.
 
 ## Git
 
-- O remoto `origin` é `git@github.com:albertoneto-dev/cx-hub-godeploy.git`. A `main` espelha as versões publicadas:
+- O remoto `origin` é `git@github.com:CX-JORNADA/cx-hub-godeploy.git` (até 10/12/2026 o repositório era
+  `albertoneto-dev/cx-hub-godeploy`; o GitHub redireciona o endereço antigo). A `main` espelha as versões publicadas:
   **um commit por versão** (`feat(fila): … (v5)`), e só quando o usuário pedir.
 - Quando o usuário pede, o trabalho vai num branch: a v9 e a v10 foram feitas no `feat/melhorias-cx-godeploy`. Quando
   ele pede o merge, a `main` avança por fast-forward, sem commit de merge.

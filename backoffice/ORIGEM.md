@@ -78,6 +78,17 @@ As regras de negócio estão no `CLAUDE.md` e no `README.md` de lá, e continuam
   (`order_name`, com a marca e `created_at >= 2026-09-01`), porque o `order_number` dele é o interno da Shopify e os
   dígitos do GC são os de outro pedido da loja. O GC sem a sigla ganha a da loja. Teste novo em `testes/api.test.ts`; a
   fixture `pedidoShopify` de `testes/ambiente.ts` ganhou o `nome`.
+- **As regras do dbt do PR #3262 do Airflow** (`servidor/raw.ts`, 2026-12-09). Não é adaptação ao app: é o dbt que
+  mudou, e o `raw.ts` repete o dbt. O `cod_nfd` da linha remontada passa pela `rr_cod_nfd_numero` (só o número da NFD;
+  o texto de situação vira `''`), aplicada por cima do valor escolhido, como a gold faz. O `statusExecucao` segue o
+  `rr_status_execucao` novo (sem acento; "Realizado com pendência" e "No Prazo"). O `backoffice-hub` de lá não mudou.
+  Testes em `testes/raw.test.ts` (as formas da macro, no PGlite).
+- **O COD NFD só com o número** (`shared/campos.ts`, formato `nfd`, 2026-12-09, decisão do usuário). Lá o COD NFD era
+  texto livre. Aqui o `numeroDaNfd` (a mesma macro, em TS) normaliza ("NF 12.345" vai como 12345) e recusa com 400 o
+  texto de situação, a data e o valor, que a gold levaria à `situacao_nfd` e sumiriam da lista. A cópia do `campos.ts`
+  na tela de lá ainda aceita texto: quem barra é o servidor daqui, com a mensagem. Testes em `testes/campos.test.ts`,
+  `testes/api.test.ts` e `testes/raw.test.ts` (que confere o TS contra o SQL); os "NFD-1"/"NFD-9" dos testes viraram
+  números.
 
 ## Testes
 

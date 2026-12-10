@@ -199,14 +199,14 @@ describe("edição", () => {
 
   it("o caso mostra as edições guardadas e a gold com elas por cima", async () => {
     const { a, chave } = await comUmReembolso();
-    await a.editar(chave, { campos: { cod_nfd: "NFD-1", data_execucao: "2026-11-09" } });
+    await a.editar(chave, { campos: { cod_nfd: "1001", data_execucao: "2026-11-09" } });
     a.relogio.avancar(60_000);
     await a.editar(chave, { campos: { status_execucao: "Cancelado" } });
     const r = await caso(a, chave);
     expect(r.status).toBe(200);
-    expect(r.json.edicoes.map((e: { campos: object }) => e.campos)).toEqual([{ cod_nfd: "NFD-1", data_execucao: "2026-11-09" }, { status_execucao: "Cancelado" }]);
+    expect(r.json.edicoes.map((e: { campos: object }) => e.campos)).toEqual([{ cod_nfd: "1001", data_execucao: "2026-11-09" }, { status_execucao: "Cancelado" }]);
     // Cancelado não tem data de execução (a gold a deixa vazia), e o caso cancelado não se edita mais.
-    expect(r.json.caso).toMatchObject({ status_execucao: "Cancelado", data_execucao: null, cod_nfd: "NFD-1", editavel: false });
+    expect(r.json.caso).toMatchObject({ status_execucao: "Cancelado", data_execucao: null, cod_nfd: "1001", editavel: false });
     expect(r.json.cliente).toBeNull();
   });
 });
@@ -540,6 +540,20 @@ describe("o que não se edita mais (decisões de 11/11 e 23/11/2026)", () => {
     expect(JSON.parse(String((await a.edicoes())[0].campos))).toEqual({ cod_nfd: "123" });
   });
 
+  it("o COD NFD vai só com o número, como a gold o guarda; texto de situação é recusado (400) e nada vai à fila", async () => {
+    const a = await criarAmbiente();
+    const linha = linhaGold({ status_execucao: "Realizado", data_execucao: "2026-11-09" });
+    await a.datamart.inserir(linha);
+    const chave = String(linha.chave_unica);
+    const r = await a.editar(chave, { campos: { cod_nfd: "Pendente" } });
+    expect(r.status).toBe(400);
+    expect(r.json).toMatchObject({ code: "INVALID_REQUEST", message: expect.stringContaining("só o número da NF de devolução") });
+    expect(await a.edicoes()).toHaveLength(0);
+    const ok = await a.editar(chave, { campos: { cod_nfd: " NF 12.345 " } });
+    expect(ok.json.caso).toMatchObject({ cod_nfd: "12345" });
+    expect(JSON.parse(String((await a.edicoes())[0].campos))).toEqual({ cod_nfd: "12345" });
+  });
+
   it("marcar o reembolso como Realizado aqui já trava; desfazer a edição pendente destrava", async () => {
     const a = await criarAmbiente();
     const linha = linhaGold({ status_execucao: null });
@@ -561,7 +575,7 @@ describe("o que não se edita mais (decisões de 11/11 e 23/11/2026)", () => {
       const chave = String(linha.chave_unica);
       expect((await caso(a, chave)).json.caso).toMatchObject({ editavel: false, bloqueio: expect.stringContaining("cancelada"), cancelavel: false });
       expect((await a.editar(chave, { campos: { status_execucao: "Pendente" } })).status).toBe(422);
-      expect((await a.editar(chave, { campos: { cod_nfd: "NFD-1" } })).status).toBe(200);
+      expect((await a.editar(chave, { campos: { cod_nfd: "1001" } })).status).toBe(200);
     }
     expect(await a.edicoes()).toHaveLength(2);
   });
@@ -619,11 +633,11 @@ describe("COD NFD e cancelar (decisão de 23/11/2026)", () => {
     });
     for (const campos of [{ motivo: "Arrependimento" }, { status_execucao: "Realizado" }, { status_execucao: "Pendente" }, { status_execucao: "Cancelado", cod_nfd: "1", motivo: "Arrependimento" }])
       expect((await a.editar("cxhub|antigo", { campos })).status, JSON.stringify(campos)).toBe(422);
-    expect((await a.editar("cxhub|antigo", { campos: { cod_nfd: "NFD-9" } })).status).toBe(200);
+    expect((await a.editar("cxhub|antigo", { campos: { cod_nfd: "9009" } })).status).toBe(200);
     const r = await a.editar("cxhub|antigo", { campos: { status_execucao: "Cancelado" } });
     expect(r.status).toBe(200);
     expect(r.json.caso).toMatchObject({ status_execucao: "Cancelado", cancelavel: false, campos: ["cod_nfd"], bloqueio: expect.stringContaining("cancelada") });
-    expect((await a.edicoes()).map(e => JSON.parse(String(e.campos)))).toEqual([{ cod_nfd: "NFD-9" }, { status_execucao: "Cancelado" }]);
+    expect((await a.edicoes()).map(e => JSON.parse(String(e.campos)))).toEqual([{ cod_nfd: "9009" }, { status_execucao: "Cancelado" }]);
   });
 
   it("cancelar o caso aberto: vai à DAG como status Cancelado, sem data; depois disso, só o COD NFD se edita", async () => {

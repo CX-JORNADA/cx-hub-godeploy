@@ -9358,6 +9358,18 @@ export const ENDPOINTS: Endpoint[] = [
           "type": "string",
           "required": false,
           "description": "Motivo da solicitação; não conferido aqui, devolvido por GET /api/v1/casos/abertos."
+        },
+        {
+          "name": "casos[].observacoes_cifradas",
+          "type": "string",
+          "required": false,
+          "description": "As observações do caso, cifradas pelo CX Hub: \"v1.\" + base64url (IV de 12 bytes, texto cifrado e tag de 16 bytes, AES-256-GCM), até 20 mil caracteres. A fila só confere o formato e nunca decifra. `observacoes` em claro é recusado (400). A DAG só grava o campo a partir da versão do PR #3262 do Airflow; antes dela, a criação o descarta."
+        },
+        {
+          "name": "casos[].chave_pix_cifrada",
+          "type": "string",
+          "required": false,
+          "description": "Só reembolso: a chave Pix cifrada como as observações, até 1000 caracteres. `chave_pix` em claro é recusado (400). Mesma regra de versão da DAG."
         }
       ],
       "example": {
@@ -9405,7 +9417,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 400,
-        "description": "Corpo ou item inválido; nada é guardado. Outras mensagens: \"Corpo maior que 256 KB.\", \"JSON inválido. Confira a sintaxe do corpo.\", \"O corpo precisa ser um objeto JSON.\", \"\\\"casos\\\" precisa ser uma lista.\", \"\\\"casos\\\" precisa ter de 1 a 10 itens.\", \"casos[i] precisa ser um objeto.\", \"casos[i].id_solicitacao precisa casar com ^[A-Za-z0-9-]{1,64}$.\", \"casos[i].tipo precisa ser REENVIO, REEMBOLSO, CANCELAMENTO.\", \"casos[i].marca precisa ser lescent, kokeshi, bysamia, aua, barbours, rituaria, apice, yenzah, denavita, gobeaute.\", \"casos[i].criado_em precisa ser data e hora ISO 8601.\" (i é o índice do item).",
+        "description": "Corpo ou item inválido; nada é guardado. Outras mensagens: \"Corpo maior que 256 KB.\", \"JSON inválido. Confira a sintaxe do corpo.\", \"O corpo precisa ser um objeto JSON.\", \"\\\"casos\\\" precisa ser uma lista.\", \"\\\"casos\\\" precisa ter de 1 a 10 itens.\", \"casos[i] precisa ser um objeto.\", \"casos[i].id_solicitacao precisa casar com ^[A-Za-z0-9-]{1,64}$.\", \"casos[i].tipo precisa ser REENVIO, REEMBOLSO, CANCELAMENTO.\", \"casos[i].marca precisa ser lescent, kokeshi, bysamia, aua, barbours, rituaria, apice, yenzah, denavita, gobeaute.\", \"casos[i].criado_em precisa ser data e hora ISO 8601.\", \"casos[i].observacoes em claro não é aceito: mande observacoes_cifradas, cifrado pelo CX Hub.\" (o mesmo com chave_pix), \"casos[i].observacoes_cifradas fora do formato da cifra (v1.<base64url>).\", \"casos[i].observacoes_cifradas tem N caracteres, acima do teto de 20000.\" (o teto da chave_pix_cifrada é 1000) (i é o índice do item). A mensagem nunca traz o valor recusado.",
         "example": {
           "code": "INVALID_REQUEST",
           "message": "casos[1].numero_pedido precisa ter ao menos um dígito."
@@ -9429,7 +9441,8 @@ export const ENDPOINTS: Endpoint[] = [
       }
     ],
     "notes": [
-      "A fila confere só a identidade (id_solicitacao, tipo, marca, criado_em, numero_pedido); o resto do contrato da DAG é o contrato.ts do CX Hub, e a DAG pode recusar o caso no lote (situacao recusado, visível em GET /api/v1/casos/{id} e /api/v1/estado).",
+      "A fila confere a identidade (id_solicitacao, tipo, marca, criado_em, numero_pedido) e que observações e chave Pix venham só cifradas; o resto do contrato da DAG é o contrato.ts do CX Hub, e a DAG pode recusar o caso no lote (situacao recusado, visível em GET /api/v1/casos/{id} e /api/v1/estado).",
+      "Por que a fila barra o texto em claro, se a DAG também o recusa: o caso vai inteiro ao conf do run, que fica na tabela dag_run e na UI do Airflow. Recusado no lote, o texto (com chave Pix, CPF, telefone ou e-mail) já teria chegado lá. Barrado aqui, ele nem é guardado. Observação vazia ou null passa, como na DAG.",
       "tipo e marca são guardados normalizados (maiúsculas e minúsculas) para as buscas; o caso vai ao conf da DAG exatamente como veio.",
       "id_solicitacao e numero_pedido também aceitam número, que vira texto.",
       "Id repetido na mesma chamada ou já na fila é ignorado sem erro: vale o primeiro guardado.",
@@ -9978,7 +9991,19 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "atualizacoes[].campos",
           "type": "object",
           "required": true,
-          "description": "As colunas que mudam (AtualizacaoCxhub); a fila só confere que é um objeto."
+          "description": "As colunas que mudam (AtualizacaoCxhub); a fila confere que é um objeto e que observações e chave Pix venham só cifradas."
+        },
+        {
+          "name": "atualizacoes[].campos.observacoes_cifradas",
+          "type": "string",
+          "required": false,
+          "description": "As observações editadas, cifradas pelo CX Hub (\"v1.\" + base64url, AES-256-GCM), até 20 mil caracteres. O campo `observacoes` em claro recusa a chamada, mesmo com null. A DAG só aceita o campo a partir da versão do PR #3262 do Airflow; antes dela, a alteração que o traz é recusada no lote."
+        },
+        {
+          "name": "atualizacoes[].campos.chave_pix_cifrada",
+          "type": "string",
+          "required": false,
+          "description": "A chave Pix do reembolso, cifrada da mesma forma, até 1000 caracteres. O campo `chave_pix` em claro recusa a chamada, mesmo com null. Mesma regra de versão da DAG."
         },
         {
           "name": "atualizacoes[].campos.status_execucao",
@@ -10048,7 +10073,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 400,
-        "description": "Corpo ou item inválido; nada é guardado. Outras mensagens: \"Corpo maior que 256 KB.\", \"JSON inválido. Confira a sintaxe do corpo.\", \"O corpo precisa ser um objeto JSON.\", \"\\\"atualizacoes\\\" precisa ser uma lista.\", \"\\\"atualizacoes\\\" precisa ter de 1 a 10 itens.\", \"atualizacoes[i] precisa ser um objeto.\", \"atualizacoes[i].id_atualizacao precisa ser um UUID.\", \"atualizacoes[i].id_solicitacao precisa casar com ^[A-Za-z0-9-]{1,64}$.\", \"atualizacoes[i].campos precisa ser um objeto.\" (i é o índice do item).",
+        "description": "Corpo ou item inválido; nada é guardado. Outras mensagens: \"Corpo maior que 256 KB.\", \"JSON inválido. Confira a sintaxe do corpo.\", \"O corpo precisa ser um objeto JSON.\", \"\\\"atualizacoes\\\" precisa ser uma lista.\", \"\\\"atualizacoes\\\" precisa ter de 1 a 10 itens.\", \"atualizacoes[i] precisa ser um objeto.\", \"atualizacoes[i].id_atualizacao precisa ser um UUID.\", \"atualizacoes[i].id_solicitacao precisa casar com ^[A-Za-z0-9-]{1,64}$.\", \"atualizacoes[i].campos precisa ser um objeto.\", \"atualizacoes[i].campos.observacoes em claro não é aceito: mande observacoes_cifradas, cifrado pelo CX Hub.\" (o mesmo com chave_pix), \"atualizacoes[i].campos.observacoes_cifradas fora do formato da cifra (v1.<base64url>).\", \"atualizacoes[i].campos.observacoes_cifradas tem N caracteres, acima do teto de 20000.\" (o teto da chave_pix_cifrada é 1000) (i é o índice do item). A mensagem nunca traz o valor recusado.",
         "example": {
           "code": "INVALID_REQUEST",
           "message": "atualizacoes[0].atualizado_em precisa ser data e hora ISO 8601 com fuso."
@@ -10072,7 +10097,7 @@ export const ENDPOINTS: Endpoint[] = [
       }
     ],
     "notes": [
-      "O conteúdo de campos é conferido pelo problemaNaAtualizacao do CX Hub antes de enfileirar, não pela fila; campo fora do contrato faz a DAG falhar o run.",
+      "O conteúdo de campos é conferido pelo problemaNaAtualizacao do CX Hub antes de enfileirar, não pela fila; campo fora do contrato faz a DAG falhar o run. A exceção é o texto livre com dado do cliente: `observacoes` e `chave_pix` em claro, ou a cifra fora do formato, a fila recusa na entrada, porque o conf do run fica na tabela dag_run e na UI do Airflow.",
       "No conf da DAG, id_solicitacao, id_atualizacao e atualizado_em do item sobrescrevem chaves iguais dentro de campos.",
       "A alteração de um caso que ainda está pendente na fila espera o lote do caso; se o caso foi recusado, a alteração também é recusada (\"o caso foi recusado: …\").",
       "Caso inexistente (nem na raw, nem no lote) é recusado pela DAG, não por esta rota.",
@@ -11089,6 +11114,7 @@ export const ENDPOINTS: Endpoint[] = [
     "notes": [
       "As colunas de cada linha: chave_unica, sistema_origem, tipo, marca, sigla, data_solicitacao, numero_pedido, cod_nf_original, chave_nf, valor_nf_tratado, sku_produto_problema, produtos_reenvio, escopo_reembolso, motivo, area, uf_origem, uf_destino, status_ocorrencia, transportadora, transportadora_reenvio, ticket_transportadora, lote, erp, parcial_completo, pedido_devolvido_operacao, responsavel_atendimento, origem_solicitacao, id_atendimento, tipo_solicitacao, excecao_politica, status_execucao, data_execucao, responsavel_execucao, cod_nfd, chave_nfd, prazo_execucao, data_pedido, carregado_em.",
       "Datas vêm como texto: `data_solicitacao` em hora de São Paulo, sem fuso; `data_execucao`, `prazo_execucao` e `data_pedido` como aaaa-mm-dd; `carregado_em` em UTC.",
+      "O `cod_nfd` sai só com o número da NF de devolução, como a gold o guarda (macro `rr_cod_nfd_numero` do dbt, PR #3262 do Airflow): ponto de milhar sai (\"123.456\" vira 123456), rótulo e número vira o número (\"NF 12345\" vira 12345) e uma lista de NFDs com 4 ou mais dígitos cada fica como veio. Texto de situação (\"Pendente\", \"% NÃO FATURA\"), data e valor saem vazios: a gold os guarda na `situacao_nfd`, que esta rota não traz. O caso que a gold ainda não mostra sai com a mesma regra. O `status_execucao` \"Realizado com pendência\" e \"No Prazo\" (que só a carga do histórico grava) sai na grafia da gold.",
       "A paginação é por cursor porque o Metabase não pagina SQL nativo, e OFFSET num filtro que muda pula ou repete linha. Para o botão Anterior, guarde a pilha de cursores.",
       "O caso que o CX Hub acabou de registrar aparece na hora: enquanto está na fila do app (até o lote o levar à raw, a cada 10 min), a consulta o soma à raw. Caso que a DAG recusou sai da lista.",
       "A atualização do CX Hub entra por cima enquanto está na fila (pendente ou no lote); a edição do backoffice, até a raw que o Metabase lê mostrá-la (ou até 6 h depois de gravada)."
@@ -11360,7 +11386,7 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "campos.cod_nfd",
           "type": "string",
           "required": false,
-          "description": "Até 60 caracteres."
+          "description": "Só o número da NF de devolução, até 60 caracteres, na forma que a gold guarda (macro `rr_cod_nfd_numero`): ponto de milhar sai (\"123.456\" vira 123456), rótulo e número vira o número (\"NF 12345\" vira 12345) e uma lista de NFDs com 4 ou mais dígitos cada fica como veio. É esse número que vai à DAG. Texto de situação (\"Pendente\", \"Bonificação\"), data ou valor: 400. Vazio apaga."
         },
         {
           "name": "campos.motivo",
@@ -11511,7 +11537,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 400,
-        "description": "Algo do corpo não confere. Outras mensagens: o campo que não se edita no tipo; o valor digitado sem exceção à política; o valor acima do total do pedido; o item que não é do pedido (ou o SKU do kit); o mimo fora do catálogo; os dados do cliente num reembolso; o CEP sem 8 dígitos; o JSON inválido; o corpo acima de 16 KB.",
+        "description": "Algo do corpo não confere. Outras mensagens: o campo que não se edita no tipo; o COD NFD que não é número (\"COD NFD: só o número da NF de devolução (ex.: 12345 ou NF 12.345). A situação da NFD (\\\"Pendente\\\", \\\"Bonificação\\\"...) ainda não se edita aqui.\"); o valor digitado sem exceção à política; o valor acima do total do pedido; o item que não é do pedido (ou o SKU do kit); o mimo fora do catálogo; os dados do cliente num reembolso; o CEP sem 8 dígitos; o JSON inválido; o corpo acima de 16 KB.",
         "example": {
           "code": "INVALID_REQUEST",
           "message": "Motivo fora da lista da rota de dados."

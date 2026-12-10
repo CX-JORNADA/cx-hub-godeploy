@@ -70,9 +70,20 @@ describe("normalizarCampo", () => {
   });
 
   it("texto: aparado e com teto de tamanho", () => {
-    expect(normalizarCampo(def("cod_nfd"), "  123  ", HOJE)).toEqual({ ok: true, valor: "123" });
-    expect(normalizarCampo(def("cod_nfd"), "x".repeat(61), HOJE).ok).toBe(false);
+    expect(normalizarCampo(def("responsavel_execucao"), "  Ana  ", HOJE)).toEqual({ ok: true, valor: "Ana" });
+    expect(normalizarCampo(def("responsavel_execucao"), "x".repeat(121), HOJE).ok).toBe(false);
     expect(normalizarCampo(def("motivo"), { a: 1 }, HOJE).ok).toBe(false);
+  });
+
+  it("COD NFD: só o número, na forma da gold; texto de situação é recusado; vazio limpa", () => {
+    expect(normalizarCampo(def("cod_nfd"), "  123  ", HOJE)).toEqual({ ok: true, valor: "123" });
+    expect(normalizarCampo(def("cod_nfd"), "NF 12.345", HOJE)).toEqual({ ok: true, valor: "12345" });
+    expect(normalizarCampo(def("cod_nfd"), "123456/ 123457", HOJE)).toEqual({ ok: true, valor: "123456/ 123457" });
+    expect(normalizarCampo(def("cod_nfd"), 98765, HOJE)).toEqual({ ok: true, valor: "98765" });
+    expect(normalizarCampo(def("cod_nfd"), "", HOJE)).toEqual({ ok: true, valor: "" });
+    for (const texto of ["Pendente", "Bonificação", "% NÃO FATURA", "15/11", "123,45"])
+      expect(normalizarCampo(def("cod_nfd"), texto, HOJE)).toMatchObject({ ok: false, erro: expect.stringContaining("só o número da NF de devolução") });
+    expect(normalizarCampo(def("cod_nfd"), "1".repeat(61), HOJE)).toMatchObject({ ok: false, erro: expect.stringContaining("até 60") });
   });
 });
 

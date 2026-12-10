@@ -54,8 +54,24 @@ const erp = (x: string) =>
 const opcao = (x: string, opcoes: string[]) =>
   `(case lower(${textoSimples(x)}) ${opcoes.map(o => `when '${o.toLowerCase()}' then '${o}'`).join(" ")} else ${textoSimples(x)} end)`;
 
-const statusExecucao = (x: string) =>
-  `(case lower(${textoSimples(x)}) when 'realizado' then 'Realizado' when 'cancelado' then 'Cancelado' when 'pendente' then 'Pendente' else ${textoSimples(x)} end)`;
+// Sem diferença de maiúscula, acento ou espaço. "Realizado com pendência" e "No Prazo" entraram no vocabulário da DAG em
+// 08/12/2026 (vêm do Supabase, pela carga final; este app não os manda).
+export const statusExecucao = (x: string) =>
+  `(case ${semAcento(textoSimples(x))} when 'realizado' then 'Realizado' when 'cancelado' then 'Cancelado' when 'pendente' then 'Pendente' `
+  + `when 'realizado com pendencia' then 'Realizado com pendência' when 'no prazo' then 'No Prazo' else ${textoSimples(x)} end)`;
+
+// O COD NFD só com o número (rr_cod_nfd_numero, PR #3262 do Airflow, 09/12/2026). Não é limpeza do stg: a gold a aplica
+// sobre o valor que o int escolheu, em todas as origens. Só dígitos fica como veio; ponto de milhar sai ("123.456");
+// lista de NFDs com 4+ dígitos cada fica como veio ("123456/ 123457"); rótulo e número ("NF 12345", "Nº 12345") vira o
+// número. O resto (vazio, texto de situação, data, valor, número no meio do texto) vira '': a gold o leva à
+// situacao_nfd, que este app não lê. Idempotente: aplicá-la ao valor que já saiu da gold não muda nada.
+export const codNfdNumero = (x: string) => {
+  const v = `regexp_replace(btrim(coalesce(${x}, '')), '(?<=[0-9])[.](?=[0-9]{3}([^0-9]|$))', '', 'g')`;
+  return `(case when ${v} ~ '^[0-9]+$' then ${v} `
+    + `when ${v} ~ '^[0-9]{4,}(\\s*[/;,|-]\\s*[0-9]{4,})+$' then ${v} `
+    + `when lower(${v}) ~ '^(nfd|nf-?e|nf|n[º°o]|numero|número)\\s*[.:#º°-]?\\s*[0-9]+$' then substring(${v} from '[0-9]+$') `
+    + "else '' end)";
+};
 
 const idAtendimento = (x: string) =>
   `coalesce((regexp_match(${textoSimples(x)}, 'conversations/(\\d+)'))[1], (regexp_match(${textoSimples(x)}, '^#?\\s*(\\d+)$'))[1])`;
@@ -184,6 +200,8 @@ export function ctesDosCasosFrescos(o: Escopo): string {
     if (c.coluna === "data_pedido_original_coorte") expr = `coalesce(${expr}, g.data_pedido_original_coorte)`;
     // Cancelado não tem data de execução.
     if (c.coluna === "data_execucao") expr = `(case when ${mais("status_execucao")} = 'Cancelado' then null else ${expr} end)`;
+    // A gold guarda só o número da NFD (por cima do valor escolhido; no da gold, não muda nada).
+    if (c.coluna === "cod_nfd") expr = codNfdNumero(expr);
     return `${expr} as ${c.coluna}`;
   }).join(",\n    ");
 

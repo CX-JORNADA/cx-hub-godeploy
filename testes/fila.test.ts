@@ -142,6 +142,69 @@ describe("POST /api/v1/atualizacoes", () => {
   });
 });
 
+describe("observações e chave Pix só cifradas (contrato da DAG desde o PR #3262 do Airflow)", () => {
+  // Fictícios: a fila só confere o formato ("v1." + base64url), nunca decifra.
+  const CIFRA = `v1.${"A".repeat(43)}`;
+  const CLARO = "cliente pediu contato no 85 90000-0000";
+
+  it.each([
+    ["observacoes", { observacoes: CLARO }],
+    ["chave_pix", { chave_pix: "00000000000" }],
+  ])("caso com %s em claro: 400, sem o valor na mensagem, e nada guardado", async (campo, sobre) => {
+    const a = await criarAmbiente();
+    const c = caso(sobre);
+    const r = await a.fila("POST", "/api/v1/casos", { casos: [c] });
+    expect(r.status).toBe(400);
+    expect(r.json.message).toContain(`casos[0].${campo} em claro não é aceito`);
+    expect(r.json.message).not.toContain(Object.values(sobre)[0]);
+    expect((await a.fila("GET", `/api/v1/casos/${c.id_solicitacao}`)).json.caso).toBeNull();
+  });
+
+  it.each([
+    ["texto em claro", CLARO, "fora do formato da cifra"],
+    ["número", 12345, "fora do formato da cifra"],
+    ["v1. curto demais", "v1.abc", "fora do formato da cifra"],
+    ["acima do teto", `v1.${"A".repeat(20_000)}`, "acima do teto de 20000"],
+  ])("observacoes_cifradas com %s: 400 sem o valor na mensagem", async (_, valor, erro) => {
+    const a = await criarAmbiente();
+    const r = await a.fila("POST", "/api/v1/casos", { casos: [caso({ observacoes_cifradas: valor })] });
+    expect(r.status).toBe(400);
+    expect(r.json.message).toContain("casos[0].observacoes_cifradas");
+    expect(r.json.message).toContain(erro);
+    expect(r.json.message).not.toContain(String(valor).slice(0, 20));
+  });
+
+  it("a chave Pix cifrada tem teto de 1000 caracteres", async () => {
+    const a = await criarAmbiente();
+    const r = await a.fila("POST", "/api/v1/casos", { casos: [caso({ chave_pix_cifrada: `v1.${"A".repeat(1_000)}` })] });
+    expect(r.status).toBe(400);
+    expect(r.json.message).toContain("acima do teto de 1000");
+  });
+
+  it("no caso, vazio e null passam (como na DAG); a cifra vai ao conf como veio", async () => {
+    const a = await criarAmbiente();
+    const c = caso({ observacoes: "", chave_pix: null, observacoes_cifradas: ` ${CIFRA} `, chave_pix_cifrada: CIFRA });
+    expect((await a.fila("POST", "/api/v1/casos", { casos: [c] })).status).toBe(200);
+    await a.lote();
+    expect(a.airflow.ultimo()[1].conf.casos).toEqual([c]);
+  });
+
+  it("na atualização, basta o campo em claro vir (até null): 400 e nada guardado; a cifra passa", async () => {
+    const a = await criarAmbiente();
+    for (const campos of [{ observacoes: null }, { chave_pix: "" }, { observacoes: CLARO, status_execucao: "Realizado" }]) {
+      const r = await a.fila("POST", "/api/v1/atualizacoes", { atualizacoes: [atualizacao("caso-1"), atualizacao("caso-1", { campos })] });
+      expect(r.status).toBe(400);
+      expect(r.json.message).toMatch(/^atualizacoes\[1\]\.campos\.(observacoes|chave_pix) em claro não é aceito/);
+      expect(r.json.message).not.toContain(CLARO);
+    }
+    expect((await a.fila("GET", "/api/v1/atualizacoes?ids=caso-1")).json.atualizacoes).toEqual([]);
+    const ruim = await a.fila("POST", "/api/v1/atualizacoes", { atualizacoes: [atualizacao("caso-1", { campos: { observacoes_cifradas: CLARO } })] });
+    expect(ruim.json.message).toContain("atualizacoes[0].campos.observacoes_cifradas fora do formato da cifra");
+    const boa = await a.fila("POST", "/api/v1/atualizacoes", { atualizacoes: [atualizacao("caso-1", { campos: { observacoes_cifradas: CIFRA } })] });
+    expect(boa.status).toBe(200);
+  });
+});
+
 describe("leituras", () => {
   it("GET /casos: por tipo, marca e os dígitos do pedido, o mais novo primeiro, no máximo 20", async () => {
     const a = await criarAmbiente();

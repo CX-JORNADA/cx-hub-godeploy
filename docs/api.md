@@ -6,6 +6,14 @@ mesmo Worker (além do backoffice, da cache da rota dados e da saúde, mais abai
 - `/api/v1/*`: a fila do Metabase, que guarda casos e atualizações e dispara a DAG `gobeaute_reenvio_reembolso_etl`
   em lote a cada 10 min (era 20 até a v9). O contrato está em `docs/fila-cxhub.md`, no repositório do CX Hub. As
   edições do backoffice (abaixo) são atualizações desta fila.
+  - **Observações e chave Pix só cifradas (PR #3262 do Airflow, 09/12/2026).** A fila confere a identidade de cada
+    item e, além dela, só isto: `observacoes` e `chave_pix` em claro recusam a chamada (400), no caso quando vêm
+    preenchidos e na atualização quando vêm (até com `null`), como na DAG. `observacoes_cifradas` (até 20 mil
+    caracteres) e `chave_pix_cifrada` (até 1000) precisam estar no formato da cifra do CX Hub: `v1.` + base64url (IV,
+    texto cifrado e tag, AES-256-GCM). A fila nunca decifra. O motivo de barrar aqui, se a DAG também recusa: o item vai
+    inteiro ao `conf` do run, que fica na tabela `dag_run` e na UI do Airflow, e recusado no lote o texto já teria
+    chegado lá. A mensagem de erro nunca traz o valor. Código: `servidor/validacao.ts` (`problemaDeCifra`). Este app
+    ainda não manda nenhum dos dois: cifrar é o passo seguinte, depois da versão da DAG que os aceita.
 - O resto: as 23 rotas que o CX Hub tem na Vercel, **nos mesmos caminhos, métodos, corpos e respostas**, o
   `GET /api/datamart/order-context` da ADR-018, que a Vercel não tem, e o `GET /api/reenvio/existente`, que só este app
   tem. O código é o do CX Hub (`cxhub/`, com origem
@@ -619,6 +627,17 @@ em `backoffice/ORIGEM.md`; as regras de negócio, no `CLAUDE.md` deste repositó
   caso que ainda está na fila entra na lista como uma raw virtual, montado pelo mesmo SQL do dbt. A rodada da fila
   confere na raw as edições gravadas (`backoffice/servidor/conferencia.ts`); o backoffice não tem lote nem cron
   próprios. As outras tabelas dele no `env.DB` têm o prefixo `bo_`.
+- **O COD NFD só com o número (PR #3262 do Airflow, 09/12/2026):** a gold aplica a macro `rr_cod_nfd_numero` em todas
+  as origens, e a remontagem da raw (`backoffice/servidor/raw.ts`, `codNfdNumero`) aplica a mesma, por cima do valor
+  escolhido. Só dígitos fica como veio; ponto de milhar sai; rótulo e número ("NF 12345") vira o número; uma lista de
+  NFDs com 4 ou mais dígitos cada fica como veio. O resto (texto de situação, data, valor) sai `''`: a gold o leva à
+  `situacao_nfd`, que o backoffice não lê. O `status_execucao` segue o `rr_status_execucao` novo: sem diferença de
+  acento, com "Realizado com pendência" e "No Prazo".
+- **A edição do COD NFD aceita só o número (decisão de 2026-12-09):** o texto de situação digitado ali sumiria da lista
+  depois do lote (a gold o leva à `situacao_nfd`). O `numeroDaNfd` (`backoffice/shared/campos.ts`, formato `nfd`) é a
+  mesma macro em TypeScript (o `testes/raw.test.ts` confere as duas na mesma tabela de formas): "NF 12.345" vai à DAG
+  como 12345, e "Pendente", data ou valor levam 400. Vazio apaga. A situação da NFD ganha campo próprio no backoffice
+  depois do deploy da DAG que aceita a `situacao_nfd`.
 
 ## Cache da rota dados (`POST /api/interno/rota-dados`)
 

@@ -27,7 +27,8 @@ export const TAMANHO_PAGINA = 50;
 // opcao: um dos valores de uma lista que o servidor confere (o motivo, da rota de dados). itens: não se digita, sai dos
 // itens do pedido marcados (shared/itens.ts): o escopo do reembolso e os dois SKUs do reenvio. valor: no reembolso, sai
 // dos mesmos itens marcados do escopo; só se digita com exceção à política, e nunca acima do total do pedido.
-export type Formato = "texto" | "status" | "data" | "valor" | "uf" | "opcao" | "itens";
+// nfd: só o número da NF de devolução (numeroDaNfd).
+export type Formato = "texto" | "status" | "data" | "valor" | "uf" | "opcao" | "itens" | "nfd";
 export type Grupo = "execucao" | "solicitacao" | "cliente";
 
 export interface CampoEditavel {
@@ -46,7 +47,7 @@ export const CAMPOS_EDITAVEIS: readonly CampoEditavel[] = [
   { campo: "status_execucao", coluna: "status_execucao", rotulo: "Status da execução", formato: "status", max: 20, tipos: OS_DOIS, grupo: "execucao" },
   { campo: "data_execucao", coluna: "data_execucao", rotulo: "Data de execução", formato: "data", max: 10, tipos: OS_DOIS, grupo: "execucao" },
   { campo: "responsavel_execucao", coluna: "responsavel_execucao", rotulo: "Responsável pela execução", formato: "texto", max: 120, tipos: OS_DOIS, grupo: "execucao" },
-  { campo: "cod_nfd", coluna: "cod_nfd", rotulo: "COD NFD", formato: "texto", max: 60, tipos: OS_DOIS, grupo: "execucao" },
+  { campo: "cod_nfd", coluna: "cod_nfd", rotulo: "COD NFD", formato: "nfd", max: 60, tipos: OS_DOIS, grupo: "execucao" },
   { campo: "motivo", coluna: "motivo", rotulo: "Motivo", formato: "opcao", max: 300, tipos: OS_DOIS, grupo: "solicitacao" },
   { campo: "skus", coluna: "sku_produto_problema", rotulo: "SKU com problema", formato: "itens", max: 500, tipos: ["REENVIO"], grupo: "solicitacao" },
   { campo: "produtos_reenvio", coluna: "produtos_reenvio", rotulo: "SKU do reenvio", formato: "itens", max: 500, tipos: ["REENVIO"], grupo: "solicitacao" },
@@ -82,6 +83,18 @@ export function lerValor(v: unknown): number | null {
   return Math.round(Number(s.replace(/\./g, "").replace(",", ".")) * 100) / 100;
 }
 
+// O COD NFD só com o número (decisão de 2026-12-09, com o PR #3262 do Airflow). A gold guarda só o número e leva o resto
+// à situacao_nfd, então o texto digitado aqui sumiria da lista depois do lote. A regra é a da macro rr_cod_nfd_numero
+// (servidor/raw.ts, codNfdNumero): só dígitos fica como veio; ponto de milhar sai ("123.456"); lista de NFDs com 4+
+// dígitos cada fica como veio ("123456/ 123457"); rótulo e número ("NF 12345", "Nº 12345") vira o número. null quando
+// não é número: texto de situação, data ("15/11"), valor ("123,45"), número no meio do texto.
+export function numeroDaNfd(texto: string): string | null {
+  const v = texto.trim().replace(/(?<=[0-9])\.(?=[0-9]{3}(?:[^0-9]|$))/g, "");
+  if (/^[0-9]+$/.test(v) || /^[0-9]{4,}(\s*[/;,|-]\s*[0-9]{4,})+$/.test(v)) return v;
+  if (/^(nfd|nf-?e|nf|n[º°o]|numero|número)\s*[.:#º°-]?\s*[0-9]+$/.test(v.toLowerCase())) return v.match(/[0-9]+$/)![0];
+  return null;
+}
+
 const VALOR_MAXIMO = 1_000_000;
 
 // O valor que vai à DAG, ou o erro para a pessoa. `hoje` é o dia em São Paulo (aaaa-mm-dd): data de execução não
@@ -114,6 +127,15 @@ export function normalizarCampo(def: CampoEditavel, bruto: unknown, hoje: string
     }
     case "itens":
       return { ok: false, erro: `${def.rotulo}: não se digita, marque os itens do pedido.` };
+    case "nfd": {
+      // Vazio apaga o COD NFD.
+      if (!texto) return { ok: true, valor: "" };
+      if (texto.length > def.max) return { ok: false, erro: `${def.rotulo}: até ${def.max} caracteres.` };
+      const numero = numeroDaNfd(texto);
+      return numero !== null
+        ? { ok: true, valor: numero }
+        : { ok: false, erro: `${def.rotulo}: só o número da NF de devolução (ex.: 12345 ou NF 12.345). A situação da NFD ("Pendente", "Bonificação"...) ainda não se edita aqui.` };
+    }
     case "opcao":
       // Se está na lista, quem confere é o servidor (a lista vem da rota de dados).
       if (!texto) return { ok: false, erro: `${def.rotulo}: escolha um da lista.` };

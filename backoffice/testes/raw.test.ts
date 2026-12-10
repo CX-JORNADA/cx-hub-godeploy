@@ -3,6 +3,8 @@
 
 import { describe, expect, it } from "vitest";
 import { sqlDaContagem, sqlDaPagina, sqlDoCaso } from "../servidor/gold";
+import { codNfdNumero, statusExecucao } from "../servidor/raw";
+import { numeroDaNfd } from "../shared/campos";
 import { criarAmbiente, linhaGold, type Ambiente } from "./ambiente";
 
 const lista = async (a: Ambiente, q: string) => (await a.chamar("GET", `/api/solicitacoes?${q}`)).json;
@@ -115,9 +117,23 @@ describe("caso da gold que a raw já mudou", () => {
 
   it("no mesmo disparo, a posição maior no conf vence", async () => {
     const { a, id } = await comCaso();
-    await a.datamart.evento({ id, tipo: "atualizacao", carregadoEm: "2026-11-10T14:40:00Z", disparadoEm: "2026-11-10T14:30:00Z", posicao: 1, payload: { cod_nfd: "B" } });
-    await a.datamart.evento({ id, tipo: "atualizacao", carregadoEm: "2026-11-10T14:40:00Z", disparadoEm: "2026-11-10T14:30:00Z", posicao: 0, payload: { cod_nfd: "A" } });
-    expect((await lista(a, "tipo=REEMBOLSO")).itens[0].cod_nfd).toBe("B");
+    await a.datamart.evento({ id, tipo: "atualizacao", carregadoEm: "2026-11-10T14:40:00Z", disparadoEm: "2026-11-10T14:30:00Z", posicao: 1, payload: { cod_nfd: "2002" } });
+    await a.datamart.evento({ id, tipo: "atualizacao", carregadoEm: "2026-11-10T14:40:00Z", disparadoEm: "2026-11-10T14:30:00Z", posicao: 0, payload: { cod_nfd: "1001" } });
+    expect((await lista(a, "tipo=REEMBOLSO")).itens[0].cod_nfd).toBe("2002");
+  });
+
+  it("o COD NFD sai só com o número, como na gold; o texto de situação vira vazio", async () => {
+    const { a, id, chave } = await comCaso();
+    await a.datamart.evento({ id, tipo: "atualizacao", carregadoEm: "2026-11-10T14:40:00Z", payload: { cod_nfd: "NF 12.345" } });
+    expect((await caso(a, chave)).caso.cod_nfd).toBe("12345");
+    await a.datamart.evento({ id, tipo: "atualizacao", carregadoEm: "2026-11-10T14:50:00Z", disparadoEm: "2026-11-10T14:45:00Z", payload: { cod_nfd: "% NÃO FATURA" } });
+    expect((await caso(a, chave)).caso.cod_nfd).toBe("");
+  });
+
+  it("o status novo da DAG (Realizado com pendência, No Prazo) sai na grafia da gold", async () => {
+    const { a, id } = await comCaso();
+    await a.datamart.evento({ id, tipo: "atualizacao", carregadoEm: "2026-11-10T14:40:00Z", payload: { status_execucao: " realizado com  PENDENCIA " } });
+    expect((await lista(a, "tipo=REEMBOLSO")).itens[0].status_execucao).toBe("Realizado com pendência");
   });
 
   it("caso sem criação na raw (não deveria existir) fica como na gold, em vez de sumir", async () => {
@@ -149,6 +165,52 @@ describe("paginação com gold e raw juntas", () => {
     expect(chaves).toHaveLength(75);
     expect(new Set(chaves).size).toBe(75);
     expect(chaves.filter(c => c.startsWith("cxhub|fresco-"))).toHaveLength(15);
+  });
+});
+
+// As formas da macro rr_cod_nfd_numero (dbt/gobeaute_reenvio_reembolso/macros/rr_limpeza.sql), no Postgres de verdade.
+describe("as macros novas do dbt (PR #3262 do Airflow), expressão a expressão", () => {
+  const avaliar = async (a: Ambiente, expr: (x: string) => string, entradas: (string | null)[]) => {
+    const valores = entradas.map(e => (e === null ? "(null::text)" : `('${e.replace(/'/g, "''")}')`)).join(", ");
+    const r = await a.datamart.pg.query<{ v: string | null }>(`select ${expr("t.x")} as v from (values ${valores}) as t(x)`);
+    return r.rows.map(l => l.v);
+  };
+
+  it.each([
+    ["12345", "12345"],
+    ["123", "123"],
+    [" 123.456 ", "123456"],
+    ["1.234.567", "1234567"],
+    ["123456/ 123457", "123456/ 123457"],
+    ["123456;123457", "123456;123457"],
+    ["NF 12345", "12345"],
+    ["Nº 12345", "12345"],
+    ["NFD: 12345", "12345"],
+    ["nf-e 12345", "12345"],
+    ["NF 12.345", "12345"],
+    ["Pendente", ""],
+    ["% NÃO FATURA", ""],
+    ["15/11", ""],
+    ["15/11/2026", ""],
+    ["123,45", ""],
+    ["123.456,78", ""],
+    ["12.34", ""],
+    ["bug item 98765", ""],
+    ["", ""],
+    [null, ""],
+  ])("cod_nfd %j vira %j, e aplicar de novo não muda nada; a edição (numeroDaNfd) diz o mesmo", async (entrada, esperado) => {
+    const a = await criarAmbiente();
+    const [uma] = await avaliar(a, codNfdNumero, [entrada]);
+    expect(uma).toBe(esperado);
+    expect(await avaliar(a, x => codNfdNumero(codNfdNumero(x)), [entrada])).toEqual([esperado]);
+    // A edição recusa o que a gold esvaziaria: o número que ela manda é o que a gold vai mostrar.
+    expect(numeroDaNfd(entrada ?? "") ?? "").toBe(esperado);
+  });
+
+  it("status_execucao: sem diferença de maiúscula, acento ou espaço; fora do vocabulário, como veio", async () => {
+    const a = await criarAmbiente();
+    expect(await avaliar(a, statusExecucao, ["realizado com pendencia", "NO  PRAZO", " Realizado com Pendência ", "pendente", "outro status", "-"]))
+      .toEqual(["Realizado com pendência", "No Prazo", "Realizado com pendência", "Pendente", "outro status", null]);
   });
 });
 

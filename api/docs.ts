@@ -566,7 +566,10 @@ const GUIA_HTML = `
     <tbody>
       <tr><td><code>status_execucao</code></td><td>sim</td><td>sim</td><td>Pendente, Realizado ou Cancelado</td></tr>
       <tr><td><code>data_execucao</code></td><td>sim</td><td>sim</td><td>aaaa-mm-dd, até hoje</td></tr>
-      <tr><td><code>responsavel_execucao</code>, <code>cod_nfd</code></td><td>sim</td><td>sim</td><td>Texto</td></tr>
+      <tr><td><code>responsavel_execucao</code></td><td>sim</td><td>sim</td><td>Texto</td></tr>
+      <tr><td><code>cod_nfd</code></td><td>sim</td><td>sim</td>
+        <td>Só o número da NFD, como a gold o guarda (&quot;NF 12.345&quot; vira 12345); texto de situação
+        (&quot;Pendente&quot;, &quot;Bonificação&quot;) é recusado</td></tr>
       <tr><td><code>motivo</code></td><td>sim</td><td>sim</td><td>Um da lista da rota dados</td></tr>
       <tr><td><code>skus</code>, <code>produtos_reenvio</code></td><td>sim</td><td>—</td>
         <td>Itens marcados do pedido (do kit, os itens); no SKU do reenvio, também o mimo do catálogo, de 1 a 10</td></tr>
