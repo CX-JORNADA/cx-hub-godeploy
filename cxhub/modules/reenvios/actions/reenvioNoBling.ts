@@ -139,12 +139,17 @@ export interface OpcoesDaEtapa {
 
 const dormirDeVerdade = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-function manualPelaRecusa(r: Recusado, reenviosAntes: number | null): DesfechoNoBling {
+/**
+ * `naEmissaoDaNfd`: o 409 da emissão tem dois sentidos desde a v43 do bling-resender (2026-12-10), o pedido com mais de um
+ * pedido no Bling ou a NFD que já existe, e vai com o texto dele (`emitirNfdNoBling`). Na busca e no reenvio, o 409 só
+ * quer dizer mais de um pedido.
+ */
+function manualPelaRecusa(r: Recusado, reenviosAntes: number | null, naEmissaoDaNfd = false): DesfechoNoBling {
     if (r.status === 401 || r.status === 403) {
         return { tipo: 'manual', motivo: `o bling-resender recusou a chave do CX Hub (HTTP ${r.status})`, reenviosAntes, avisar: true };
     }
     if (r.status === 404) return { tipo: 'manual', motivo: 'o pedido não foi achado no Bling', reenviosAntes, avisar: false };
-    if (r.status === 409) return { tipo: 'manual', motivo: 'o pedido da Shopify tem mais de um pedido no Bling', reenviosAntes, avisar: false };
+    if (r.status === 409 && !naEmissaoDaNfd) return { tipo: 'manual', motivo: 'o pedido da Shopify tem mais de um pedido no Bling', reenviosAntes, avisar: false };
     return { tipo: 'manual', motivo: r.motivo, reenviosAntes, avisar: false };
 }
 
@@ -193,7 +198,7 @@ export async function levarAoBling(c: ChamadaAoBling, estado: EstadoNoBling, opc
             }
             const emissao = await emitirNfdNoBling(c, estado.shopifyOrderId);
             // A recusa (o pedido que ele não acha, mais de um, a chave) seria a mesma no reenvio: vai à operação.
-            if (emissao.tipo === 'recusado') return manualPelaRecusa(emissao, antes);
+            if (emissao.tipo === 'recusado') return manualPelaRecusa(emissao, antes, true);
             if (emissao.tipo === 'emitida') {
                 nfd = emissao.nfd;
                 if (nfdQueNaoSai(nfd)) return { tipo: 'manual', motivo: `a NFD de devolução saiu ${situacaoDaNfd(nfd)} no Bling`, reenviosAntes: antes, avisar: false };

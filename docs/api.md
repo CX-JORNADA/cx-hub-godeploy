@@ -551,7 +551,10 @@ quer dizer "registrado, não repita", e o chamador depende disso.
       bling-resender confirmou a NFD; sem a confirmação, o comentário e a resposta dizem "a NFD de devolução foi pedida
       ao Bling uma vez, sem confirmação: confira no Bling";
     - o caso vai à fila Realizado. O pendente vai Pendente com "Automação", com a nota "NÃO crie à mão";
-    - o que não sai leva a nota "faça à mão" e fica para a operação;
+    - o que não sai leva a nota "faça à mão" e fica para a operação. O 409 da emissão da NFD vai com o texto do
+      bling-resender, porque desde a v43 dele (2026-12-10) quer dizer o pedido com mais de um pedido no Bling **ou** a
+      NFD que já existe; sem texto, o motivo diz os dois. O 409 da busca e do reenvio continua "o pedido da Shopify tem
+      mais de um pedido no Bling";
     - a Gobeaute não tem planilha: o desfecho fica no caso e na resposta;
     - o COD NFD fica vazio, porque o bling-resender devolve o id da NF no Bling, não o número.
   - **O cron** (`api/reenviosNoBling.ts`, no `waitUntil` do lote, com teto de 25 s): pega até 10 pendentes por rodada,

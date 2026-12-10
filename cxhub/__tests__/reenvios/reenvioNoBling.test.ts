@@ -182,14 +182,23 @@ describe('levarAoBling', () => {
         expect(chamadas.map(c => c.rota)).toEqual(['busca']);
     });
 
-    it('a recusa da NFD (mais de um pedido no Bling) vai à operação, sem o reenvio', async () => {
+    it('o 409 da NFD vai à operação com o texto do bling-resender (a NFD que já existe, desde a v43 dele), sem o reenvio', async () => {
         responder('busca', [200, { returnInvoice: null, reshipmentsCount: 0 }]);
-        responder('emissao', [409, { error: 'more than one Bling order' }]);
+        responder('emissao', [409, { error: 'NFD de devolução já emitida para este pedido' }]);
+
+        expect(await levarAoBling(chamada(), estado, { esperarNfdMs: 0 })).toMatchObject({
+            tipo: 'manual', motivo: 'a emissão da NFD: HTTP 409 (NFD de devolução já emitida para este pedido)', avisar: false,
+        });
+        expect(chamadas.map(c => c.rota)).toEqual(['busca', 'emissao']);
+    });
+
+    it('o 409 do reenvio continua sendo o pedido com mais de um pedido no Bling', async () => {
+        responder('busca', [200, { returnInvoice: NFD_AUTORIZADA, reshipmentsCount: 0 }]);
+        responder('reenvio', [409, { error: 'more than one Bling order' }]);
 
         expect(await levarAoBling(chamada(), estado, { esperarNfdMs: 0 })).toMatchObject({
             tipo: 'manual', motivo: 'o pedido da Shopify tem mais de um pedido no Bling', avisar: false,
         });
-        expect(chamadas.map(c => c.rota)).toEqual(['busca', 'emissao']);
     });
 
     it('com a NFD já emitida, não emite outra', async () => {

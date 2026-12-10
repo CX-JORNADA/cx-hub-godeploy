@@ -601,6 +601,15 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
   - **Testes:** `reenvios/reenvioNoBling` (a anotação antes da emissão, o 502 da NFD seguido do reenvio, o
     `nfdPedida` que pula a emissão, a anotação que falha e o 409 da NFD), `reenvios/processResendNoBling` e
     `testes/reenviosNoBling` (a anotação, a migração da tabela, o cron e o texto sem a NFD).
+- **O 409 da NFD com o texto do bling-resender (2026-12-10):** a v43 do bling-resender (PR goca-se/bling-resender#9) grava
+  a NFD logo depois de criá-la, e a nova emissão do mesmo pedido responde 409. Antes, o 409 só queria dizer o pedido da
+  Shopify com mais de um pedido no Bling, e o CX Hub escrevia sempre esse motivo. Na emissão, o motivo passou a ser o
+  texto do bling-resender (`a emissão da NFD: HTTP 409 (…)`); sem texto, `NFD_EM_CONFLITO` diz os dois sentidos. O
+  desfecho não mudou: vai à operação, sem o reenvio. Na busca e no reenvio, o 409 continua com o texto de antes.
+  - **O que mudou:** `shared/lib/bling/blingResender.ts` (`falha` com o texto padrão, `NFD_EM_CONFLITO`) e
+    `modules/reenvios/actions/reenvioNoBling.ts` (`manualPelaRecusa` com `naEmissaoDaNfd`).
+  - **Testes:** `shared/blingResender` (o 409 da emissão com e sem texto) e `reenvios/reenvioNoBling` (o 409 da NFD com
+    o texto dele e o 409 do reenvio com o texto de antes).
 
 ## Testes
 
