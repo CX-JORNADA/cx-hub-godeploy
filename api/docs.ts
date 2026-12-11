@@ -402,7 +402,7 @@ const GUIA_HTML = `
     <thead><tr><th>Assunto</th><th>O que muda</th></tr></thead>
     <tbody>
       <tr><td>Planilhas das marcas (desde 11/12/2026)</td><td>O app <strong>não escreve nem lê planilha</strong>: as
-        agentes, a operação e o financeiro deixaram as planilhas, e o registro é só a <strong>fila do Metabase</strong>,
+        agentes deixaram as planilhas (quem precisar do dado o tem no Metabase), e o registro é só a <strong>fila do Metabase</strong>,
         como sempre foi na Gobeaute. Nenhuma resposta traz mais erro de planilha (<code>SHEET_WRITE_FAILED</code>,
         <code>SHEET_ROW_NOT_FOUND</code>, <code>SHEET_READ_FAILED</code>), e nenhum aviso de planilha vai ao Slack. Os
         códigos de sempre continuam: <code>SUCCESS_SHEETS_ONLY</code> é o registro sem automação, o
