@@ -20,6 +20,10 @@ import type { CelulaDaPlanilha } from './refundSheetPort';
  * marcou na planilha e a regra de "fila e planilha andam juntas" — a alteração vai à fila primeiro (ADR-012), e a
  * planilha só é tocada depois que a fila aceitou.
  *
+ * Com as planilhas desligadas (`deps.planilha` nulo, o padrão desde 2026-12-11), a fila é tudo: a leitura volta
+ * `desligada` (a trava "a planilha vence" não age), a escrita não tem o que fazer, e nenhuma resposta leva `reason` de
+ * planilha, então também não há aviso dela.
+ *
  * ⚠️ Server-only — fora do barrel de `modules/reembolsos/actions`. Importe pelo caminho completo.
  */
 
@@ -87,13 +91,14 @@ export interface ExecucaoNaPlanilha {
 }
 
 /**
+ * - `desligada`: as planilhas estão desligadas (`deps.planilha` nulo, o padrão desde 2026-12-11): nada foi lido;
  * - `leitura`: a planilha não respondeu;
  * - `linha`: nenhuma linha da planilha tem o pedido e um carimbo a até 2 min do `criado_em` do caso;
  * - `coluna`: o cabeçalho não tem alguma das colunas de status, data e responsável (`faltando` diz quais).
  */
 export type LeituraDaPlanilha =
     | { ok: true; execucao: ExecucaoNaPlanilha }
-    | { ok: false; motivo: 'leitura' | 'linha' }
+    | { ok: false; motivo: 'desligada' | 'leitura' | 'linha' }
     | { ok: false; motivo: 'coluna'; faltando: string[] };
 
 const texto = (celula: CelulaDaPlanilha | undefined): string =>
@@ -110,15 +115,17 @@ export async function lerExecucaoDoCaso(
     brand: SupportedBrand,
     caso: CasoDaLinha,
 ): Promise<LeituraDaPlanilha> {
+    const planilha = deps.planilha;
+    if (!planilha) return { ok: false, motivo: 'desligada' };
     const prazo = deps.prazoDaPlanilha();
     let cabecalho: CelulaDaPlanilha[] = [];
     let valores: CelulaDaPlanilha[] = [];
     let linha: number | null;
     try {
-        linha = await deps.planilha.acharLinhaDoCaso(brand, caso, prazo);
+        linha = await planilha.acharLinhaDoCaso(brand, caso, prazo);
         if (linha !== null) {
-            cabecalho = await deps.planilha.lerCabecalho(brand, prazo);
-            valores = await deps.planilha.lerLinha(brand, linha, prazo);
+            cabecalho = await planilha.lerCabecalho(brand, prazo);
+            valores = await planilha.lerLinha(brand, linha, prazo);
         }
     } catch (erro) {
         console.error(`${LOG} Falha ao ler a planilha (${brand}, ${caso.idSolicitacao}): ${descreverErro(erro)}`);
@@ -161,8 +168,9 @@ export const trancadaPelaPlanilha = (): RefundManagementResult => falha(422, 'AL
 
 // ─── Escrever na planilha, depois da fila ────────────────────────────
 
+/** `desligada`: as planilhas estão desligadas, e não havia o que escrever (não é falha: nenhum aviso, nenhum `reason`). */
 export type DesfechoDaPlanilha =
-    | { ok: true }
+    | { ok: true; desligada?: true }
     | { ok: false; reason: Extract<RefundManagementReason, 'SHEET_WRITE_FAILED' | 'SHEET_ROW_NOT_FOUND'>; detalhe: string };
 
 /** O que reescrever na linha do caso, montado a partir do cabeçalho. `faltando` são os nomes de coluna que não existem. */
@@ -187,14 +195,16 @@ export async function atualizarLinhaDoCaso(
         return { ok: false, reason, detalhe };
     };
 
+    const planilha = deps.planilha;
+    if (!planilha) return { ok: true, desligada: true };
     const prazo = deps.prazoDaPlanilha();
     try {
-        const linha = await deps.planilha.acharLinhaDoCaso(brand, caso, prazo);
+        const linha = await planilha.acharLinhaDoCaso(brand, caso, prazo);
         if (linha === null) return naoAtualizada('SHEET_ROW_NOT_FOUND', 'a linha do caso não está na planilha');
 
-        const { alteracoes, faltando } = montar(await deps.planilha.lerCabecalho(brand, prazo));
+        const { alteracoes, faltando } = montar(await planilha.lerCabecalho(brand, prazo));
         if (alteracoes.length > 0) {
-            await deps.planilha.atualizarCelulas(brand, alteracoes.map((alteracao) => ({ linha, ...alteracao })), prazo);
+            await planilha.atualizarCelulas(brand, alteracoes.map((alteracao) => ({ linha, ...alteracao })), prazo);
         }
         if (faltando.length > 0) {
             const colunas = faltando.map((nome) => `"${nome}"`).join(', ');
@@ -267,6 +277,8 @@ export function travaComAPlanilhaAcertada(
     planilha: DesfechoDaPlanilha,
     estado: 'Realizado' | 'Cancelado',
 ): RefundManagementResult {
+    // Sem planilha a acertar, a trava é só a trava.
+    if (planilha.ok && planilha.desligada) return trava;
     if (planilha.ok) {
         return { status: trava.status, body: { ...trava.body, message: `${trava.body.message} A planilha foi atualizada para ${estado}.` } };
     }

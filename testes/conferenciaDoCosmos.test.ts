@@ -7,6 +7,7 @@ import {
   casosACConferir,
   celulasResolvidas,
   conferirACConferir,
+  dependenciasDaConferencia,
   ESPERA_ANTES_DE_DESISTIR_MS,
   type DepsDaConferencia,
 } from "../api/conferenciaDoCosmos";
@@ -218,5 +219,31 @@ describe("as células da linha", () => {
     for (const coluna of colunas.comentarios) linha[coluna] = "Conferi no Cosmos, saiu o R-1";
 
     expect(celulasResolvidas(colunas, linha, { status: "Reenvio não realizado (x)", nota: "[CXHub] não", realizado: false })).toEqual([]);
+  });
+});
+
+describe("as planilhas desligadas (o padrão desde 2026-12-11)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  it("a linha nunca é lida nem reescrita: sem_linha, sem chamar o Google (o desfecho vai só à fila)", async () => {
+    // Tudo configurado, menos o interruptor: se ele não valesse, haveria chamada ao Google.
+    vi.stubEnv("PLANILHAS", "");
+    vi.stubEnv("SHEETS_ENV", "prod");
+    vi.stubEnv("GOOGLE_PLANILHAS_EMAIL", "cxhub@projeto-teste.iam.gserviceaccount.com");
+    vi.stubEnv("GOOGLE_PLANILHAS_TOKEN", "chave-de-teste");
+    const rede = vi.spyOn(globalThis, "fetch");
+    const agora = Date.now();
+
+    const resultado = await dependenciasDaConferencia({} as never).reescreverLinha(
+      { idSolicitacao: "x", marca: "barbours", numeroPedido: "SH1BB", criadoEm: agora, marcadoEm: agora, proximoEm: null },
+      { status: "Realizado", nota: "[CXHub] ok", realizado: true },
+      agora + 10_000,
+    );
+
+    expect(resultado).toBe("sem_linha");
+    expect(rede).not.toHaveBeenCalled();
   });
 });

@@ -401,6 +401,16 @@ const GUIA_HTML = `
   <div class="tabela-rolavel"><table class="marca">
     <thead><tr><th>Assunto</th><th>O que muda</th></tr></thead>
     <tbody>
+      <tr><td>Planilhas das marcas (desde 11/12/2026)</td><td>O app <strong>não escreve nem lê planilha</strong>: as
+        agentes, a operação e o financeiro deixaram as planilhas, e o registro é só a <strong>fila do Metabase</strong>,
+        como sempre foi na Gobeaute. Nenhuma resposta traz mais erro de planilha (<code>SHEET_WRITE_FAILED</code>,
+        <code>SHEET_ROW_NOT_FOUND</code>, <code>SHEET_READ_FAILED</code>), e nenhum aviso de planilha vai ao Slack. Os
+        códigos de sempre continuam: <code>SUCCESS_SHEETS_ONLY</code> é o registro sem automação, o
+        <code>SHEETS_ERROR</code> com <code>RECORD_UNAVAILABLE</code> é a fila que recusou (pode repetir), e a fila incerta
+        volta com o <code>idSolicitacao</code> (<code>ROW_UNCERTAIN</code> no reenvio, <code>API_TIMEOUT</code> no
+        reembolso e no cancelamento: não repita). Na gestão do reembolso, a trava "a planilha vence" saiu e o
+        <code>/api/refund/sync</code> responde <code>NO_CHANGE</code>; na lista, o <code>naPlanilha</code> vem sempre
+        <code>null</code>. <code>PLANILHAS=on</code> religa tudo como era, sem deploy.</td></tr>
       <tr><td>Toda marca no <code>/api/shopify/orders</code></td><td>O pedido vem do <strong>gateway da Shopify</strong>,
         com o nome da marca, e não do token da loja: o app não usa chave da Shopify. Nas 6 marcas do Cosmos, a resposta
         traz <strong>0 ou 1 pedido</strong> e só os campos do formulário, como nas sem Cosmos (antes, o objeto completo da
@@ -432,12 +442,12 @@ const GUIA_HTML = `
       <tr><td>NF do reenvio e do reembolso das 6 marcas do Cosmos</td><td>O pedido do Cosmos V3 (desde 21/10/2026) vem sem a
         NF. Quando a NF chega vazia, <code>-</code> ou <code>na</code>, o servidor grava a da <strong>primeira remessa da
         Intelipost</strong> no Data Mart ou, sem ela, a do metacampo <code>custom.nf_numero</code> da Shopify ou a da
-        Intelipost ao vivo, sem os zeros à esquerda, na planilha e na fila. A NF que veio nunca é trocada, e sem resposta
+        Intelipost ao vivo, sem os zeros à esquerda, na fila. A NF que veio nunca é trocada, e sem resposta
         fica a que veio. Na Vercel, valia o que a tela mandava.</td></tr>
       <tr><td>Reenvio automático no Cosmos (<code>/api/sheets/append</code> e o bot)</td><td>Antes de criar o reenvio, o
         servidor pergunta ao Cosmos se o pedido já tem um das <strong>últimas 24 h</strong>, não cancelado. Com um, a
         solicitação é registrada com ele e <strong>nenhum outro é criado</strong>: a resposta é a de sucesso, a mensagem
-        diz qual reenvio já existia, e a linha da planilha leva a nota <code>[REENVIO JÁ EXISTIA NO COSMOS: …]</code>. Sem
+        diz qual reenvio já existia, e os comentários do caso levam a nota <code>[REENVIO JÁ EXISTIA NO COSMOS: …]</code>. Sem
         resposta do Cosmos em duas tentativas, vale a Intelipost do Data Mart, que só recebe o reenvio cerca de 1 h depois;
         sem ele lá, nada é criado nem registrado (<code>API_ERROR</code>), e repetir é seguro. Assim, repetir depois de
         "o reenvio PODE ter sido criado" não cria uma segunda caixa. Na Vercel, a repetição criava outro reenvio.</td></tr>
@@ -457,8 +467,8 @@ const GUIA_HTML = `
       <tr><td>Reenvio pela DiasLog SP (<code>/api/sheets/append</code> e o bot, desde 08/12/2026)</td><td>A DiasLog SP
         (<code>EXPRESSO_DIASLOG_SP</code> e <code>NORMAL_DIASLOG_SP</code>) está <strong>desativada</strong>: o CD SP fechou
         em 03/2026. Nas 6 marcas do Cosmos, o reenvio com ela nunca chega ao Cosmos: é registrado sem automação, com
-        <code>SUCCESS_SHEETS_ONLY</code>, <code>reason: CARRIER_DISABLED</code> e o motivo na mensagem e nos comentários da
-        linha, e quem trata a linha escolhe outra transportadora. No bot com a cotação ligada, ela nunca é escolhida e é
+        <code>SUCCESS_SHEETS_ONLY</code>, <code>reason: CARRIER_DISABLED</code> e o motivo na mensagem e nos comentários do
+        caso, e quem trata o caso escolhe outra transportadora. No bot com a cotação ligada, ela nunca é escolhida e é
         trocada pela opção de menor frete do site antes disso. No bot, "Diaslog", "Dias Log" e "DiasLog SP" nunca viram a SP: com o
         serviço do pedido, vale o dele; sem ele, a cotação decide. Na Vercel, o reenvio saía pela SP.</td></tr>
       <tr><td>Pedido da Gocreators (<code>GC104306BB</code>) em toda rota que recebe o pedido</td><td>Mande o

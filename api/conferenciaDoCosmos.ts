@@ -14,12 +14,12 @@
 // Roda no waitUntil do cron do lote (worker.ts), depois da resposta: o cron não espera o Cosmos. Nunca lança.
 
 import { getCosmosServiceToken } from "../cxhub/shared/lib/cosmos/server";
-import { registraNaPlanilha, temOrganizacaoNoCosmos, type SupportedBrand } from "../cxhub/shared/lib/constants";
+import { temOrganizacaoNoCosmos, temPlanilha, type SupportedBrand } from "../cxhub/shared/lib/constants";
 import { enfileirarAtualizacao, execucaoDoSemExecucao, notaDoSemExecucao } from "../cxhub/shared/lib/fila/index";
 import { acharLinhaDoCaso } from "../cxhub/shared/lib/sheets/casoNaPlanilha";
 import { letraDaColuna } from "../cxhub/shared/lib/sheets/a1";
 import { abaA1, atualizarCelulas, lerAba } from "../cxhub/shared/lib/sheets/server";
-import { resolverPlanilha } from "../cxhub/shared/lib/sheets/targets";
+import { planilhasLigadas, resolverPlanilha } from "../cxhub/shared/lib/sheets/targets";
 import type { SheetCell } from "../cxhub/shared/lib/sheets/types";
 import { colunasDaAutomacao } from "../cxhub/modules/reenvios/actions/buildResendRow";
 import { A_CONFERIR_NO_COSMOS, ENVIE_DE_NOVO } from "../cxhub/modules/reenvios/actions/processResend";
@@ -195,7 +195,8 @@ export async function rodadaDaConferenciaDoCosmos(d: DepsDaConferencia): Promise
 
 /** Reescreve na linha do caso só o que o CX Hub escreveu (ver o topo). */
 async function reescreverLinhaNaPlanilha(caso: CasoACConferir, linha: LinhaResolvida, prazo: number): Promise<"reescrita" | "sem_linha"> {
-  if (!registraNaPlanilha(caso.marca)) return "sem_linha";
+  // Planilhas desligadas (o padrão desde 2026-12-11): o desfecho vai só à fila.
+  if (!planilhasLigadas() || !temPlanilha(caso.marca)) return "sem_linha";
   const destino = resolverPlanilha("reenvio", caso.marca);
   const numero = await acharLinhaDoCaso("reenvio", caso.marca, { pedido: caso.numeroPedido, criadoEm: new Date(caso.criadoEm) }, prazo);
   if (numero === null) return "sem_linha";

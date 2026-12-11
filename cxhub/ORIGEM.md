@@ -666,6 +666,39 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
     `integration/api-refund-management` reescreveram as `notes`. Fora do `cxhub/`, `testes/cifra.test.ts` (a chave, o
     formato conferido pelo `node:crypto`, a adulteração, o teto e os corpos que vão à rede) e
     `backoffice/testes/sigilo.test.ts`.
+- **As planilhas das marcas desligadas (2026-12-11, decisão do usuário: "as agentes pararam de utilizar as planilhas
+  […] nenhum erro de escrever nas planilhas deve retornar mais"):** o registro termina na fila em toda marca, como já
+  era na Gobeaute (ADR-014), e nenhuma planilha é lida nem gravada. `PLANILHAS=on` religa tudo sem deploy (o usuário
+  escolheu desligar com volta pela env, não apagar o código). O resto está em `docs/api.md` ("Planilhas das marcas
+  desligadas").
+  - **O interruptor:** `planilhasLigadas()` em `shared/lib/sheets/targets.ts` (exportada pelo `index.ts`), lida a cada
+    chamada. O `registraNaPlanilha` de `shared/lib/constants.ts` virou `temPlanilha`, um type guard puro (a marca tem
+    planilha). Cada ponto de uso pergunta `planilhasLigadas() && temPlanilha(marca)`, para o estreitamento do tipo no
+    ramo falso continuar correto.
+  - **`shared/lib/backendDireto.ts`:** `configuracaoQueFalta` só exige o Google com as planilhas ligadas (o padrão do
+    `comPlanilha` é `planilhasLigadas()`).
+  - **`modules/reenvios/actions/processResend.ts`:** a resposta de sucesso é montada uma vez, antes de saber se há
+    planilha, e o caminho sem planilha (`respostaSemPlanilha`) a devolve quando a fila aceitou. Assim o reenvio sem
+    planilha mantém o `SUCCESS_SHEETS_ONLY`, o `CARRIER_DISABLED`, o "já no Cosmos" e o texto do Bling. A fila incerta
+    responde `SHEETS_ERROR` + `ROW_UNCERTAIN` sem falar de planilha. O `registrarSemExecucao` só grava linha com as
+    planilhas ligadas.
+  - **`modules/reembolsos/actions/processRefund.ts`:** o mesmo interruptor no registro, na configuração e no
+    `registrarSemExecucao`. A chave Pix continua lida pelo `temPlanilha` (vai cifrada à fila com as planilhas
+    desligadas; a Gobeaute segue sem ela).
+  - **`shared/lib/cancellation/processCancellation.ts`:** sem planilha, a fila aceita responde `SUCCESS`, e a incerta
+    `504 API_TIMEOUT` com o `idSolicitacao`, sem falar de planilha.
+  - **A gestão do reembolso:** `refundGestaoDeps.ts` passa `planilha: null` com as planilhas desligadas.
+    `refundGestaoComum.ts` lê `desligada` (a leitura) e `{ ok: true, desligada: true }` (a escrita), e a trava da
+    planilha deixa passar. `refundExecucao.ts` faz o `sync` responder `NO_CHANGE` (`SEM_PLANILHA`), e o incerto do
+    `complete` e do `refundGold.ts` (cancelar e editar) só fala de planilha quando há uma (`planilhaAcompanha`).
+  - **`shared/lib/sheets/presencaNaPlanilha.ts`:** com as planilhas desligadas, todo `naPlanilha` é `null`, sem ler.
+  - **Fora do `cxhub/`:** `api/conferenciaDoCosmos.ts` e `api/reenviosNoBling.ts` não leem nem reescrevem linha, e o
+    `.env.example` ganhou a `PLANILHAS`.
+  - **Testes:** `helpers/registro-env.ts` liga a `PLANILHAS`, porque os testes de antes conferem a planilha. A gestão
+    do reembolso e a presença ligam no `beforeEach` e ganharam o caso desligado. `shared/planilhasDesligadas.test.ts`
+    (novo) cobre o caminho desligado do reenvio, do reembolso, do cancelamento e da gestão, sem rede do Google, sem
+    gravação e sem aviso `SHEET_*`. Fora do `cxhub/`, `testes/conferenciaDoCosmos` e `testes/reenviosNoBling` ganharam o
+    caso desligado.
 
 ## Testes
 

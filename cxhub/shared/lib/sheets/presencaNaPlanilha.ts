@@ -1,4 +1,4 @@
-import { registraNaPlanilha, type MarcaCxHub } from '../constants';
+import { temPlanilha, type MarcaCxHub } from '../constants';
 import type { SolicitacaoListada } from '../solicitacoes/types';
 import {
     casoComparavel,
@@ -8,7 +8,7 @@ import {
     type ColunasLidas,
 } from './casoNaPlanilha';
 import { planilhasConfiguradas } from './googleAuth';
-import { resolverPlanilha } from './targets';
+import { planilhasLigadas, resolverPlanilha } from './targets';
 import type { FluxoPlanilha } from './types';
 
 /**
@@ -27,7 +27,8 @@ import type { FluxoPlanilha } from './types';
  *
  * Nunca lança: a marca cuja planilha não responde (ou cujo cabeçalho não confere) fica `null` — sem tag —, e as outras
  * seguem; o que falhou não fica guardado. Sem a configuração do Google, tudo fica `null`. A marca sem planilha (a
- * Gobeaute, ADR-014) também fica `null`, sem leitura nenhuma.
+ * Gobeaute, ADR-014) também fica `null`, sem leitura nenhuma, e assim fica toda marca com as planilhas desligadas
+ * (`planilhasLigadas`, o padrão desde 2026-12-11): sem tag, nunca "Falhou".
  *
  * ⚠️ Server-only (fala com o Google): fora do barrel de `shared/lib/sheets`.
  */
@@ -126,7 +127,7 @@ export async function comPresencaNaPlanilha(
     deps: PresencaDeps = PADRAO,
 ): Promise<SolicitacaoListada[]> {
     if (solicitacoes.length === 0) return solicitacoes;
-    if (!deps.planilhasConfiguradas()) return solicitacoes.map((item) => ({ ...item, naPlanilha: null }));
+    if (!planilhasLigadas() || !deps.planilhasConfiguradas()) return solicitacoes.map((item) => ({ ...item, naPlanilha: null }));
 
     // O que venceu sai: são poucas chaves (fluxo × marca), mas cada uma guarda duas colunas inteiras.
     const agora = Date.now();
@@ -142,7 +143,7 @@ export async function comPresencaNaPlanilha(
     await Promise.all([...porGrupo.values()].map(async (itens) => {
         const { tipo, marca } = itens[0];
         // Sem planilha (ADR-014) não há o que ler: sem tag do envio, e sem um aviso no log a cada carga da lista.
-        if (!registraNaPlanilha(marca)) {
+        if (!temPlanilha(marca)) {
             itens.forEach((item) => presenca.set(item.idSolicitacao, null));
             return;
         }

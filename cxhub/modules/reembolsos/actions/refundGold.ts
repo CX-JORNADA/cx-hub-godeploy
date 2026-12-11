@@ -199,7 +199,7 @@ async function alterarNaGold(
     }
 
     const fila = await deps.enfileirarAtualizacao(alvo.idSolicitacao, alteracao.atualizacao);
-    if (fila.status !== 'enfileirado') return falhaDaGravacao(fila, brand, ecommerceOrderId, { planilhaAcompanha: true });
+    if (fila.status !== 'enfileirado') return falhaDaGravacao(fila, brand, ecommerceOrderId, { planilhaAcompanha: deps.planilha !== null });
 
     const planilha = await atualizarLinhaDoCaso(deps, brand, caso, alteracao.naPlanilha);
     return comAvisoDaPlanilha(deps, contexto, sucessoComPlanilha(alteracao.mensagem, alteracao.feito, planilha));

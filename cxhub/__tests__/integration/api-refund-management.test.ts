@@ -49,6 +49,8 @@ function editar(body: unknown, headers: Record<string, string> = { Authorization
 
 beforeEach(() => {
     vi.stubEnv('COSMOS_API_URL', COSMOS);
+    // As planilhas ligadas (desligadas por padrão desde 2026-12-11): o caso desligado tem o teste dele, no fim.
+    vi.stubEnv('PLANILHAS', 'on');
     tokenCosmos = 200;
     cancelarNaGoldMock.mockReset();
     editarNaGoldMock.mockReset();
@@ -174,5 +176,15 @@ describe.each([
         const deps = acao.mock.calls[0][1];
         expect(deps).not.toHaveProperty('gravarAtualizacaoNaGold');
         expect(deps).not.toHaveProperty('prazoDaGravacao');
+    });
+
+    it('com as planilhas desligadas (o padrão desde 2026-12-11), a gestão vai sem planilha', async () => {
+        vi.stubEnv('PLANILHAS', '');
+        instalarFetch();
+        acao.mockResolvedValue({ status: 200, body: { code: 'SUCCESS', message: 'feito' } });
+
+        await chamar(corpo);
+
+        expect(acao.mock.calls[0][1]).toMatchObject({ planilha: null });
     });
 });

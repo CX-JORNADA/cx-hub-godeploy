@@ -28,14 +28,14 @@
 import { sendAlert } from "../cxhub/shared/lib/alerts/gchatAlert";
 import type { AlertContext } from "../cxhub/shared/lib/alerts/types";
 import { acessoAoBlingResender, type AcessoAoBlingResender, type CorpoDoReenvio, type NfdNoBling } from "../cxhub/shared/lib/bling/blingResender";
-import { registraNaPlanilha, type MarcaComPlanilha } from "../cxhub/shared/lib/constants";
+import { temPlanilha, type MarcaComPlanilha } from "../cxhub/shared/lib/constants";
 import { enfileirarAtualizacao } from "../cxhub/shared/lib/fila/index";
 import { formatarDataSP } from "../cxhub/shared/lib/format";
 import { letraDaColuna } from "../cxhub/shared/lib/sheets/a1";
 import { colunaDoCabecalho } from "../cxhub/shared/lib/sheets/cabecalhos";
 import { acharLinhaDoCaso } from "../cxhub/shared/lib/sheets/casoNaPlanilha";
 import { abaA1, atualizarCelulas, lerAba } from "../cxhub/shared/lib/sheets/server";
-import { resolverPlanilha } from "../cxhub/shared/lib/sheets/targets";
+import { planilhasLigadas, resolverPlanilha } from "../cxhub/shared/lib/sheets/targets";
 import type { SheetCell } from "../cxhub/shared/lib/sheets/types";
 import { colunasDaAutomacao } from "../cxhub/modules/reenvios/actions/buildResendRow";
 import {
@@ -352,7 +352,8 @@ export function celulasDoDesfechoNoBling(
 
 async function lerLinhaNaPlanilha(p: PendenciaNoBling, prazo: number): Promise<LinhaNaPlanilha | null> {
   const marca = p.marca;
-  if (!registraNaPlanilha(marca)) return null;
+  // Planilhas desligadas (o padrão desde 2026-12-11): sem linha a ler nem a anotar, o desfecho vai só à fila.
+  if (!planilhasLigadas() || !temPlanilha(marca)) return null;
   const destino = resolverPlanilha("reenvio", marca);
   const numero = await acharLinhaDoCaso("reenvio", marca, { pedido: p.numeroPedido, criadoEm: new Date(p.criadoEm) }, prazo);
   if (numero === null) return null;

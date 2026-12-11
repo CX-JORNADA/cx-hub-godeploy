@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   celulasDoDesfechoNoBling,
+  dependenciasDaRodadaNoBling,
   DESISTE_DEPOIS_DE_MS,
   EM_ANDAMENTO_ESQUECIDO_MS,
   guardaDoBlingNoBanco,
@@ -12,6 +13,7 @@ import {
   terminarReenviosNoBling,
   type DepsDaRodadaNoBling,
   type LinhaNaPlanilha,
+  type PendenciaNoBling,
 } from "../api/reenviosNoBling";
 import { colunasDaAutomacao } from "../cxhub/modules/reenvios/actions/buildResendRow";
 import {
@@ -366,5 +368,27 @@ describe("as células do desfecho", () => {
       coluna: OPERACAO("Comentários Gerais"),
       valor: "04/11/2026 Bia: liguei para a cliente | 05/11/2026 CX Hub: reenvio não criado no Bling (SKU recusado). Faça à mão.",
     });
+  });
+});
+
+describe("as planilhas desligadas (o padrão desde 2026-12-11)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  it("a linha da Denavita nunca é lida: null, sem chamar o Google (o desfecho vai só à fila)", async () => {
+    // Tudo configurado, menos o interruptor: se ele não valesse, haveria chamada ao Google.
+    vi.stubEnv("PLANILHAS", "");
+    vi.stubEnv("SHEETS_ENV", "prod");
+    vi.stubEnv("GOOGLE_PLANILHAS_EMAIL", "cxhub@projeto-teste.iam.gserviceaccount.com");
+    vi.stubEnv("GOOGLE_PLANILHAS_TOKEN", "chave-de-teste");
+    const rede = vi.spyOn(globalThis, "fetch");
+    const pendencia = { idSolicitacao: "x", marca: "denavita", numeroPedido: "SH1DN", criadoEm: Date.now() } as PendenciaNoBling;
+
+    const linha = await dependenciasDaRodadaNoBling({} as never).lerLinha(pendencia, Date.now() + 10_000);
+
+    expect(linha).toBeNull();
+    expect(rede).not.toHaveBeenCalled();
   });
 });

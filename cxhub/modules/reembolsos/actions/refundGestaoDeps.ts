@@ -10,6 +10,7 @@ import {
     reembolsoMaisRecenteNoRegistro,
     type ResultadoFila,
 } from '../../../shared/lib/fila/index';
+import { planilhasLigadas } from '../../../shared/lib/sheets/targets';
 import type { PlanilhaDoReembolso } from './refundSheetPort';
 import { planilhaDoReembolsoGoogle } from './refundSheetPortGoogle';
 
@@ -29,7 +30,8 @@ export const JANELA_ETAPA_DA_GESTAO_MS = 15_000;
  * ⚠️ Server-only — fora do barrel de `modules/reembolsos/actions`. Importe pelo caminho completo.
  */
 export interface RefundGestaoDeps {
-    planilha: PlanilhaDoReembolso;
+    /** `null` com as planilhas desligadas (`planilhasLigadas`, o padrão desde 2026-12-11): a gestão é só a fila. */
+    planilha: PlanilhaDoReembolso | null;
     /**
      * A solicitação de reembolso mais recente do pedido, na raw ou ainda na fila, com o status que a atualização mais
      * recente deu (`reembolsoMaisRecenteNoRegistro`).
@@ -53,10 +55,10 @@ export interface RefundGestaoDeps {
     agora: () => Date;
 }
 
-/** O que as rotas usam: a raw, a fila e a planilha do Google de verdade. */
+/** O que as rotas usam: a raw, a fila e, com as planilhas ligadas, a planilha do Google de verdade. */
 export function depsDaGestaoDoReembolso(): RefundGestaoDeps {
     return {
-        planilha: planilhaDoReembolsoGoogle(),
+        planilha: planilhasLigadas() ? planilhaDoReembolsoGoogle() : null,
         buscarReembolsoMaisRecente: (marca, pedido) => reembolsoMaisRecenteNoRegistro(marca, pedido),
         buscarCasoPorId: (idSolicitacao) => casoNoRegistro(idSolicitacao),
         enfileirarAtualizacao: (idSolicitacao, atualizacao) => enfileirarAtualizacao(idSolicitacao, atualizacao, prazoDaFila()),

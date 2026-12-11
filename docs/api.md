@@ -64,14 +64,14 @@ não é `gdk_`.
 | GET | `/api/datamart/products?brand=apice\|yenzah\|denavita` | O catálogo de produtos avulsos da marca no Data Mart, no formato dos produtos do Cosmos: o mimo e a troca do reenvio das marcas sem Cosmos. Na Ápice, só o SKU com prova de que existe no Tiny do varejo (ativo na cópia do cadastro ou vendido no varejo em 180 dias; desde 2026-11-30). Sai da cópia do `env.DB`, que o cron renova de hora em hora (ver "Cópia do catálogo") |
 | GET | `/api/datamart/order-context?brand=apice\|yenzah\|denavita&order=` | O que o servidor vai gravar para o pedido (ADR-018): `nf` e `nfStatus` (`achada`, com o `nfOrigem`: `datamart`, `shopify` ou `intelipost`; `ausente`; ou `desconhecida`, com o `nfMotivo`: `sem_resposta`, `nf_fora_do_data_mart` ou `pedido_cancelado_no_tiny`), `cd`, `statusSugerido`, `avisos`, a composição dos `kits` e o que ficou em `naoConferidos`. Data Mart fora dá 200 com `desconhecida`, não erro. Sem cache |
 | GET | `/api/resend/data?origin=reenvio\|reembolso\|logistica` | Os dropdowns do formulário (app `rota-dados-cxhub`) |
-| POST | `/api/sheets/append` | Registra um reenvio da tela: dedup de 24 h (com a conferência no Data Mart junto, nas três sem Cosmos com planilha), Cosmos (`POST /resend`), fila e planilha. `testMode: true` não grava. O `data.fotoAvaria` (booleano, opcional) vai à fila como `foto_avaria`. `travaChargeback: true` barra o pedido com chargeback (`CHARGEBACK_EXISTS`, veja abaixo) |
+| POST | `/api/sheets/append` | Registra um reenvio da tela: dedup de 24 h (com a conferência no Data Mart junto, nas três sem Cosmos com planilha), Cosmos (`POST /resend`) e fila (a planilha só com `PLANILHAS=on`; veja "Planilhas das marcas desligadas"). `testMode: true` não grava. O `data.fotoAvaria` (booleano, opcional) vai à fila como `foto_avaria`. `travaChargeback: true` barra o pedido com chargeback (`CHARGEBACK_EXISTS`, veja abaixo) |
 | POST | `/api/reenvio/bot` | O reenvio do Typebot: busca o pedido, aplica as guardas e registra; toda dúvida vira registro sem automação. `testMode: true` não grava. `crossDedup: true` barra o pedido com reembolso (`REFUND_EXISTS`, veja abaixo). `travaChargeback: true` barra o pedido com chargeback (`CHARGEBACK_EXISTS`). Com a cotação ligada, `retryNoCoverage: true` faz o "nenhuma transportadora atende" responder `CARRIER_NO_COVERAGE` sem gravar nada, e a decisão da cotação volta no `cotacao` (veja "A cotação do reenvio do bot") |
-| POST | `/api/refund/submit` | Registra um reembolso: chave Pix gravada como veio (toda marca com planilha), dedup de 24 h com a conferência no Data Mart junto, fila e planilha. O `data.damagePhotoSent` (booleano, opcional) vai à fila como `foto_avaria`. `crossDedup: true` barra o pedido com reenvio (`RESEND_EXISTS`, veja abaixo). `travaChargeback: true` barra o pedido com chargeback (`CHARGEBACK_EXISTS`) |
-| POST | `/api/cancellation/submit` | Registra um cancelamento junto do reenvio ou do reembolso: fila e planilha |
-| POST | `/api/refund/cancel` | Cancela o reembolso mais recente do pedido (fila, depois planilha) |
+| POST | `/api/refund/submit` | Registra um reembolso: chave Pix como veio (cifrada na fila), dedup de 24 h com a conferência no Data Mart junto e fila (a planilha só com `PLANILHAS=on`). O `data.damagePhotoSent` (booleano, opcional) vai à fila como `foto_avaria`. `crossDedup: true` barra o pedido com reenvio (`RESEND_EXISTS`, veja abaixo). `travaChargeback: true` barra o pedido com chargeback (`CHARGEBACK_EXISTS`) |
+| POST | `/api/cancellation/submit` | Registra um cancelamento junto do reenvio ou do reembolso: fila (a planilha só com `PLANILHAS=on`) |
+| POST | `/api/refund/cancel` | Cancela o reembolso mais recente do pedido (fila; depois a planilha, só com `PLANILHAS=on`) |
 | POST | `/api/refund/update` | Edita valor e motivo do reembolso |
 | POST | `/api/refund/complete` | Marca o reembolso como Realizado (pelo `idSolicitacao`) |
-| POST | `/api/refund/sync` | Leva à fila o Realizado ou o Cancelado que o backoffice marcou na planilha |
+| POST | `/api/refund/sync` | Leva à fila o Realizado ou o Cancelado que o backoffice marcou na planilha. Com as planilhas desligadas (o padrão desde 2026-12-11), responde `NO_CHANGE` |
 | GET | `/api/solicitacoes?tipo=[&marca=][&pedido=][&pagina=]` | Uma página (20) das solicitações dos últimos 30 dias, raw e fila juntas |
 | GET | `/api/registro?ids=` | Onde estão até 20 casos: `gravado`, `aguardando` ou `recusado` |
 | GET | `/api/reenvio/existente?marca=&pedido=` | **Só deste app.** Se o pedido já tem reenvio, nas 10 marcas: `bloqueiaNovo` (o mesmo bloqueio de 24 h do `DUPLICATE_RESEND`) e a lista do registro do CX Hub (raw + fila) com o histórico de antes dele (a gold, fora do `cxhub\|`). Veja abaixo |
@@ -615,6 +615,48 @@ Três leituras em paralelo (`cxhub/modules/reenvios/actions/reenviosDoPedido.ts`
   loja). Nas marcas do Cosmos, o reenvio criado lá (`-R-n`) se confere no `GET /api/cosmos/resends`, e o POST do
   reenvio com automação também pergunta ao Cosmos (v19). Esta rota não pergunta.
 
+## Planilhas das marcas desligadas (2026-12-11)
+
+As agentes deixaram de usar as planilhas de reenvio, reembolso e cancelamento das marcas. Por isso, o app não lê nem
+grava nenhuma delas, a não ser com `PLANILHAS=on`. A env é lida a cada chamada, então religar não pede deploy. O código
+das planilhas fica dormente, e tirá-lo é trabalho de outra versão.
+
+- **O registro termina na fila**, como sempre foi na Gobeaute (ADR-014).
+  - O interruptor é `planilhasLigadas()`, em `cxhub/shared/lib/sheets/targets.ts`.
+  - Cada ponto que decidia pela marca passa a perguntar `planilhasLigadas() && temPlanilha(marca)`. O `temPlanilha` é o
+    antigo `registraNaPlanilha`: ele diz só se a marca tem planilha, não se ela é usada.
+- **Nenhum erro de planilha volta:**
+  - `SHEET_WRITE_FAILED`, `SHEET_ROW_NOT_FOUND` e `SHEET_READ_FAILED` só existem com `PLANILHAS=on`, e os avisos de
+    planilha no Slack também;
+  - na `/api/saude`, o `dep_sheets` (que não é crítico) fica `ok`, com "sem chamadas".
+- **Os códigos de contrato ficam:**
+  - o reenvio sem execução continua `SUCCESS_SHEETS_ONLY`;
+  - a fila que recusa continua `SHEETS_ERROR` (no reenvio, com `RECORD_UNAVAILABLE`);
+  - a fila incerta continua `SHEETS_ERROR` + `ROW_UNCERTAIN` no reenvio, e `API_TIMEOUT` no reembolso e no
+    cancelamento, sempre com o `idSolicitacao`. A Central de Tickets trata esses desfechos como registrados, sem
+    repetir.
+- **A gestão do reembolso:**
+  - no `/api/refund/cancel`, no `update` e no `complete`, a planilha não trava ("a planilha vence" só vale com
+    `PLANILHAS=on`), e a mensagem do incerto não fala de planilha;
+  - o `/api/refund/sync`, depois de achar o caso, responde `NO_CHANGE` ("As planilhas não são mais usadas…") sem
+    enfileirar nada.
+- **`/api/solicitacoes`:** o `naPlanilha` vem sempre `null`, e nenhuma planilha é lida.
+- **Os crons:** nenhuma linha é lida nem reescrita, nem no "a conferir" do Cosmos (`api/conferenciaDoCosmos.ts`) nem no
+  reenvio no Bling (`api/reenviosNoBling.ts`).
+- **A trava `REGISTRAR_FALHA_DA_TELA`:** o caso sem execução continua indo à fila. A linha com a nota `[CXHub]` só existe
+  com `PLANILHAS=on`.
+- **O orçamento de tempo** do bot e das rotas continua reservando os 25 s da planilha. É conservador, e assim nada muda
+  ao religar.
+- **O que só a planilha guardava**, e que deixa de ser guardado:
+  - no reenvio: o nome, o telefone, o endereço e o CEP da cliente. A fila leva só a UF, e o `bo_clientes` só recebe
+    as edições do backoffice e a importação;
+  - no reembolso e no cancelamento: o nome da cliente;
+  - sem a `CIFRA_CASO_KEY`, também as observações e a chave Pix.
+- **Quem lia as planilhas de fora** deixa de receber os casos novos por elas:
+  - o Portal de Reembolso, cujo "sincronizar" lê as planilhas de reembolso;
+  - a base centralizada de MC&Dados: a carga das planilhas no Supabase e a regra R34, que completa com os casos do
+    CX Hub.
+
 ## Observações e chave Pix cifradas (v45, 2026-12-11)
 
 Até a v44, as observações e a chave Pix ficavam só na planilha: a gold não guardava texto livre. Com o PR #3262 do
@@ -629,10 +671,11 @@ guarda assim. Só este app tem a chave e decifra.
   qualquer log. Assim nenhuma rota manda texto em claro por esquecimento, e a recusa da fila (400) fica de rede de
   segurança. Os montadores do caso (`casoDoReenvio`, `casoDoReembolso`, `casoDoCancelamento`) só põem o texto.
 - **O que vai:** as observações (os comentários) do reenvio, do reembolso e do cancelamento, com as notas que o
-  servidor põe na frente, e a chave Pix do reembolso (a que a planilha recebe, já normalizada). A planilha continua
-  recebendo os dois em claro, como antes. A Gobeaute, sem planilha, não lê a chave Pix e não a manda.
+  servidor põe na frente, e a chave Pix do reembolso (já normalizada). Com `PLANILHAS=on`, a planilha recebe os dois em
+  claro, como antes; desde 2026-12-11, com as planilhas desligadas, a fila cifrada é o único lugar deles. A Gobeaute
+  não lê a chave Pix e não a manda.
 - **Teto:** o texto que passa do teto da DAG cifrado (20 mil caracteres nas observações, ~14,9 mil bytes de texto) é
-  cortado na fila, com aviso no log; a planilha fica com ele inteiro.
+  cortado na fila, com aviso no log (com `PLANILHAS=on`, a planilha fica com ele inteiro).
 - **Vazio:** no caso, fica de fora. Na atualização (o `notes` do `POST /api/refund/update`), vai como cifra vazia
   (`""`), que apaga o campo na gold.
 - **Sem a chave:** nada vai em claro. As observações e a chave Pix ficam fora da fila, o resto do caso vai, e o log diz

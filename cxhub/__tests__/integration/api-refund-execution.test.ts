@@ -49,6 +49,8 @@ const ROTAS = [
 
 beforeEach(() => {
     vi.stubEnv('COSMOS_API_URL', COSMOS);
+    // As planilhas ligadas (desligadas por padrão desde 2026-12-11): o caso desligado tem o teste dele, no fim.
+    vi.stubEnv('PLANILHAS', 'on');
     tokenCosmos = 200;
     concluirMock.mockReset();
     sincronizarMock.mockReset();
@@ -170,5 +172,15 @@ describe.each(ROTAS)('POST /api/refund/$nome', ({ rota, url, acao, outra }) => {
         expect((await res.json()).code).toBe('INVALID_REQUEST');
         expect(fetchSpy).not.toHaveBeenCalled();
         expect(acao).not.toHaveBeenCalled();
+    });
+
+    it('com as planilhas desligadas (o padrão desde 2026-12-11), a ação vai sem planilha', async () => {
+        vi.stubEnv('PLANILHAS', '');
+        instalarFetch();
+        acao.mockResolvedValue({ status: 200, body: { code: 'SUCCESS', message: 'feito' } });
+
+        await chamar(CORPO);
+
+        expect(acao.mock.calls[0][1]).toMatchObject({ planilha: null });
     });
 });

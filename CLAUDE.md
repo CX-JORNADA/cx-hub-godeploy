@@ -64,7 +64,8 @@ publicado no GoDeploy.
   `refund/update`) e a chave Pix do reembolso vão à fila cifradas com a `CIFRA_CASO_KEY` (`servidor/cifra.ts`, WebCrypto).
   A cifra mora num ponto só, o cliente da fila (`semTextoEmClaro` em `cxhub/shared/lib/fila/client.ts`), antes do
   contrato e do log: os montadores do caso põem o texto em claro, e nenhuma rota cifra por conta própria. Sem a chave,
-  os dois ficam fora da fila (nunca em claro) e o resto do caso vai. A planilha continua com o texto. Só este app
+  os dois ficam fora da fila (nunca em claro) e o resto do caso vai. Só com `PLANILHAS=on` a planilha fica com o
+  texto; desligada (o padrão desde 2026-12-11), a fila cifrada é o único lugar dele. Só este app
   decifra, e só para a tela do `backoffice-hub` (`sigilo`, abaixo). Perder ou trocar a chave deixa ilegíveis as cifras
   já gravadas: troca de chave pede plano antes.
 - **Escrita idempotente:** um `INSERT … ON CONFLICT DO NOTHING` por chamada. Repetir o mesmo id não duplica nem
@@ -102,7 +103,12 @@ O contrato é o da Vercel: os mesmos caminhos, métodos, corpos e respostas de s
 - **`testMode: true`** não grava nada. É o jeito de ensaiar, porque o `COSMOS_RESEND_SIMULADO` da Vercel não vale aqui:
   este app é a produção.
 - **Duplicatas:** o `/api/sheets/append` e o `/api/refund/submit` bloqueiam a mesma solicitação dentro de 24 h.
-- **Planilha junto da fila:** cada registro grava a linha na planilha da marca junto com a fila (ADR-010).
+- **Planilhas desligadas (decisão de 2026-12-11):** as agentes deixaram de usar as planilhas, e o registro termina na
+  fila em toda marca, como na Gobeaute. Nenhuma planilha é lida nem gravada, e nenhum erro de planilha volta
+  (`SHEET_WRITE_FAILED`, `SHEET_ROW_NOT_FOUND`, `SHEET_READ_FAILED`, nem os avisos). `PLANILHAS=on` religa a regra de
+  antes (ADR-010: a linha na planilha da marca junto com a fila) sem deploy, e o código fica dormente até sair numa
+  versão própria. Cada ponto que mexe em planilha pergunta `planilhasLigadas() && temPlanilha(marca)`. Os códigos
+  `SHEETS_ERROR` e `SUCCESS_SHEETS_ONLY` ficam: são contrato com a Central e o Typebot.
 - **Marcas sem Cosmos:** Ápice, Yenzah e Denavita leem a Shopify pelo gateway, que só enxerga os últimos 60 dias. A
   Gobeaute registra só na fila. As marcas que o bot aceita vêm da rota dados (ADR-015).
 - **Nenhuma chave da Shopify (decisão de 2026-11-17):** o app não usa token de loja. No `/api/shopify/orders`, o pedido

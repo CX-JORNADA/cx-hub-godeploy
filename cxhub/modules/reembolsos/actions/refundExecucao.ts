@@ -36,6 +36,9 @@ import { dataDaPlanilha } from './refundSheetColumns';
  * sincronizar leva `Realizado` ou `Cancelado` da planilha ao Metabase **mesmo que ele diga outra coisa**; e o
  * concluir não passa por cima de um `Realizado` que a planilha já tem.
  *
+ * Com as planilhas desligadas (o padrão desde 2026-12-11) não há planilha a vencer nem a acompanhar: o concluir só
+ * enfileira, e o sincronizar responde `NO_CHANGE`.
+ *
  * O id é amarrado ao que a rota espera: a raw ou a fila tem de ter a criação do caso, do tipo `REEMBOLSO` e da marca
  * do corpo. Id de outro tipo ou de outra marca responde `404`, sem enfileirar nada.
  *
@@ -135,7 +138,7 @@ export async function concluirReembolso(
         data_execucao: hoje,
         responsavel_execucao: handledBy,
     });
-    if (fila.status !== 'enfileirado') return falhaDaGravacao(fila, brand, idSolicitacao, { planilhaAcompanha: true });
+    if (fila.status !== 'enfileirado') return falhaDaGravacao(fila, brand, idSolicitacao, { planilhaAcompanha: deps.planilha !== null });
 
     // Escreve as colunas que existirem e avisa das que faltam, como a edição.
     const planilha = await atualizarLinhaDoCaso(deps, brand, linhaDoCaso(caso), (cabecalho) =>
@@ -148,6 +151,8 @@ export async function concluirReembolso(
 
 const SEM_MUDANCA_NA_PLANILHA =
     'A planilha ainda não marca o reembolso como Realizado nem como Cancelado: nada para levar ao Metabase.';
+const SEM_PLANILHA =
+    'As planilhas não são mais usadas: o acompanhamento do reembolso é o do Metabase, e não há o que levar a ele. Nada foi alterado.';
 
 export async function sincronizarReembolso(
     pedido: RefundExecutionRequest,
@@ -168,6 +173,8 @@ export async function sincronizarReembolso(
 
     const leitura = await lerExecucaoDoCaso(deps, brand, linhaDoCaso(caso));
     if (!leitura.ok) {
+        // Planilhas desligadas (2026-12-11): não há fonte a levar ao Metabase, que já é o acompanhamento. Sem erro.
+        if (leitura.motivo === 'desligada') return { status: 200, body: { code: 'NO_CHANGE', message: SEM_PLANILHA } };
         // Não se altera nada sem a planilha, que aqui é a fonte.
         if (leitura.motivo === 'linha') {
             return comAvisoDaPlanilha(

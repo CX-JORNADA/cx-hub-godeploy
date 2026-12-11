@@ -3,6 +3,7 @@ import { configuracaoQueFalta } from '../backendDireto';
 import { enfileirarCasos, prazoDaFila, solicitacaoRecenteNoRegistro } from '../fila/index';
 import { formatarCarimboSP } from '../format';
 import { gravarNasPlanilhas } from '../sheets/gravarLinha';
+import { planilhasLigadas } from '../sheets/targets';
 import { buildCancellationRow, prepararCancelamento } from './buildCancellationRow';
 import { casoDoCancelamento } from './casoDoCancelamento';
 import type { CancellationPayload, CancellationResponse } from './types';
@@ -30,6 +31,9 @@ export interface ProcessCancellationOptions {
  * A planilha só é gravada depois da fila, e só se a fila não recusou. Com a fila `incerto` a linha vai também, e a
  * resposta diz para NÃO repetir. Planilha que falha depois da fila não desfaz nada: responde dizendo para NÃO
  * repetir, deixa a linha no log e avisa no Chat.
+ *
+ * Com as planilhas desligadas (`planilhasLigadas`, o padrão desde 2026-12-11) o registro termina na fila: a configuração
+ * confere só a fila, a fila incerta responde `API_TIMEOUT` com o id (como hoje), e nunca há `SHEET_WRITE_FAILED`.
  *
  * ⚠️ Server-only (fala com a fila e com o Google) — fora do barrel de `shared/lib/cancellation`, que é importado pelas
  * páginas. Importe por `@shared/lib/cancellation/processCancellation`.
@@ -84,6 +88,26 @@ export async function processCancellation(
     if (fila.status === 'recusado') {
         console.error(`${LOG} Fila recusou (${brand}): ${fila.motivo}`);
         return { body: { code: 'UNKNOWN_ERROR', message: `Erro ao registrar o cancelamento (${fila.motivo}).` }, status: 500 };
+    }
+
+    // Planilhas desligadas: o registro termina na fila.
+    if (!planilhasLigadas()) {
+        if (fila.status === 'incerto') {
+            console.error(`${LOG} Fila incerta, sem planilha (${brand}): ${fila.motivo}`);
+            return {
+                body: {
+                    code: 'API_TIMEOUT',
+                    message: `Não deu para confirmar a entrada do cancelamento na fila do Metabase (${fila.motivo}). NÃO repita a solicitação: confira na lista em alguns minutos ou avise o suporte.`,
+                    idSolicitacao,
+                },
+                status: 504,
+            };
+        }
+        console.log(`${LOG} Cancelamento registrado (${brand}, sem planilha)`);
+        return {
+            body: { code: 'SUCCESS', message: 'Cancelamento registrado com sucesso', idSolicitacao },
+            status: 200,
+        };
     }
 
     const planilha = await gravarNasPlanilhas(

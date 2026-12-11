@@ -133,6 +133,17 @@ const PLANILHAS: Record<AmbientePlanilha, PlanilhasDoAmbiente> = {
     },
 };
 
+/**
+ * As planilhas estão ligadas? Só com `PLANILHAS=on` (lida a cada chamada: religar não pede deploy). Desde 2026-12-11
+ * (decisão do usuário) o padrão é desligado: as agentes, a operação e o financeiro deixaram as planilhas, e o registro é
+ * só a fila do Metabase, como sempre foi na Gobeaute (ADR-014). Desligadas, o app não escreve nem lê planilha nenhuma:
+ * a criação, a falha da tela registrada, a gestão do reembolso, a lista e as rodadas do cron passam direto à fila, e
+ * nenhuma resposta leva erro de planilha (`SHEET_WRITE_FAILED`, `SHEET_ROW_NOT_FOUND`, `SHEET_READ_FAILED`).
+ */
+export function planilhasLigadas(): boolean {
+    return process.env.PLANILHAS === 'on';
+}
+
 /** Lança se `SHEETS_ENV` não for `prod` ou `staging` — falha fechada (ver `AmbientePlanilha`). */
 export function ambienteDasPlanilhas(): AmbientePlanilha {
     const valor = process.env.SHEETS_ENV;

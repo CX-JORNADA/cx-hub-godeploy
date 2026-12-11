@@ -1,8 +1,8 @@
 import {
     BRAND_TO_ORG_ID,
     ehMarcaSemCosmosComPlanilha,
-    registraNaPlanilha,
     temOrganizacaoNoCosmos,
+    temPlanilha,
     type MarcaCxHub,
     type SupportedBrand,
 } from '../../../shared/lib/constants';
@@ -25,7 +25,7 @@ import {
 } from '../../../shared/lib/fila/index';
 import { formatarCarimboSP, formatarDataSP } from '../../../shared/lib/format';
 import { linhaDoServicoDesativado, servicoDesativado, type ServicoDesativado } from '../../../shared/lib/servicosDesativados';
-import { planilhaQueFalta } from '../../../shared/lib/sheets/index';
+import { planilhaQueFalta, planilhasLigadas } from '../../../shared/lib/sheets/index';
 import { colunaDoCabecalho } from '../../../shared/lib/sheets/cabecalhos';
 import { gravarNasPlanilhas } from '../../../shared/lib/sheets/gravarLinha';
 import type { AtualizacaoCxhub, CasoCxhub } from '../../../shared/lib/airflow/types';
@@ -145,8 +145,10 @@ export const A_CONFERIR_NO_COSMOS: SemExecucao = {
  *    (`ROW_UNCERTAIN`: o agente NÃO repete). Planilha que falha depois da fila não desfaz nada: responde
  *    `SHEET_WRITE_FAILED` (o agente NÃO repete), deixa a linha no log e avisa no Chat.
  *
- * A marca **sem planilha** (a Gobeaute, ADR-014) não tem os passos da planilha: a configuração confere só a fila, e o
- * registro termina na fila, com as mesmas respostas (`ROW_UNCERTAIN` quando a fila fica incerta).
+ * O registro **sem planilha** não tem os passos da planilha: a configuração confere só a fila, e o registro termina na
+ * fila, com as mesmas respostas (`ROW_UNCERTAIN` quando a fila fica incerta). É o da Gobeaute (ADR-014) e, desde
+ * 2026-12-11, o de toda marca enquanto as planilhas estiverem desligadas (`planilhasLigadas`): nunca há
+ * `SHEET_WRITE_FAILED`.
  *
  * Devolve os mesmos códigos do n8n, para a tela, o bot e o Portal não perceberem a troca. Quem chama é o
  * `postResendWebhook`, que continua aplicando a guarda do INV-02 por cima. Como no n8n, a recusa do ERP volta
@@ -199,8 +201,9 @@ export async function processResend(input: ProcessResendInput): Promise<{ body: 
 
     // ─── 0. Configuração: fila e planilha andam juntas ───────────────────────────────────────────
     // O ensaio não grava em nenhum dos dois, então não precisa de nenhum. A planilha da marca também tem de existir no
-    // ambiente (as marcas sem Cosmos ainda não têm cópia de staging). A marca sem planilha (ADR-014) só precisa da fila.
-    const comPlanilha = registraNaPlanilha(brand);
+    // ambiente (as marcas sem Cosmos ainda não têm cópia de staging). Sem planilha (a Gobeaute, ADR-014, ou as planilhas
+    // desligadas, 2026-12-11), só a fila.
+    const comPlanilha = planilhasLigadas() && temPlanilha(brand);
     const faltaConfiguracao = testMode
         ? null
         : comPlanilha
@@ -411,9 +414,22 @@ export async function processResend(input: ProcessResendInput): Promise<{ body: 
     // a linha vai assim mesmo e é o único registro (a resposta diz para não repetir, como na fila incerta).
     if (fila.status === 'recusado' && (!registrarFalha || !comPlanilha)) return respostaDaFilaRecusada(executado, textoDaExecucao, fila.motivo);
 
-    // Marca sem planilha (ADR-014): o registro termina na fila.
+    // O registro que deu certo, com ou sem planilha: o serviço desativado e o reenvio que o Cosmos já tinha vão nos dois.
+    const sucesso: Resultado = {
+        body: {
+            code: executado ? 'SUCCESS' : 'SUCCESS_SHEETS_ONLY',
+            message: (desativado ? `${desativado.motivo} — registrado sem automação. ` : '')
+                + (jaNoCosmos ? `${noCosmos}. ` : '') + mensagemDoRegistroNoBling(bling, SUCESSO_DO_REGISTRO),
+            sentToAPI: executado,
+            idSolicitacao: id,
+            ...(desativado ? { reason: 'CARRIER_DISABLED' as const } : {}),
+        },
+        status: 200,
+    };
+
+    // Sem planilha (a Gobeaute, ADR-014, ou as planilhas desligadas): o registro termina na fila.
     if (!comPlanilha) {
-        return respostaSemPlanilha(fila as Exclude<ResultadoFila, { status: 'recusado' }>, id, { executado, bling, textoDaExecucao });
+        return respostaSemPlanilha(fila as Exclude<ResultadoFila, { status: 'recusado' }>, id, { executado, textoDaExecucao }, sucesso);
     }
 
     // ─── 4. Linha na planilha ─────────────────────────────────────────────────────────────────────
@@ -485,17 +501,7 @@ export async function processResend(input: ProcessResendInput): Promise<{ body: 
         };
     }
 
-    return {
-        body: {
-            code: executado ? 'SUCCESS' : 'SUCCESS_SHEETS_ONLY',
-            message: (desativado ? `${desativado.motivo} — registrado sem automação. ` : '')
-                + (jaNoCosmos ? `${noCosmos}. ` : '') + mensagemDoRegistroNoBling(bling, SUCESSO_DO_REGISTRO),
-            sentToAPI: executado,
-            idSolicitacao: id,
-            ...(desativado ? { reason: 'CARRIER_DISABLED' as const } : {}),
-        },
-        status: 200,
-    };
+    return sucesso;
 }
 
 const SUCESSO_DO_REGISTRO = 'Reenvio registrado com sucesso. O Metabase recebe no próximo lote (até 20 min).';
@@ -582,7 +588,7 @@ async function registrarSemExecucao(p: {
     const fila = await entregarAFila(caso, execucaoDoSemExecucao(sem.desfecho), anterior, p.prazoFila ?? prazoDaFila());
     console.warn(`${LOG} ${id}: registrado sem execução (${sem.status}), fila ${fila.status}${anterior ? ', por cima da tentativa anterior' : ''}`);
 
-    if (registraNaPlanilha(brand)) {
+    if (planilhasLigadas() && temPlanilha(brand)) {
         await gravarNasPlanilhas(
             [{
                 fluxo: 'reenvio',
@@ -605,18 +611,20 @@ async function registrarSemExecucao(p: {
 }
 
 /**
- * O fim do registro da marca sem planilha (ADR-014), que nunca executa no Cosmos (desde 2026-12-08, a Gobeaute pode criar
- * o reenvio no Bling): a fila aceitou ⇒ registrado; ficou incerta ⇒ `ROW_UNCERTAIN`, como nas outras marcas — a tela
- * trata como enviado e acompanha pela tag do Metabase, e o caso inteiro está no log da fila para o suporte repor.
+ * O fim do registro sem planilha: o da Gobeaute (ADR-014) e, com as planilhas desligadas (2026-12-11), o de toda marca,
+ * com o reenvio já feito ou não (no Cosmos, ou no Bling desde 2026-12-08). A fila aceitou ⇒ registrado; ficou incerta ⇒
+ * `ROW_UNCERTAIN` com o `idSolicitacao`, que a Central trata como enviado (acompanha pela tag do Metabase), e o caso
+ * inteiro está no log da fila para o suporte repor.
  */
 function respostaSemPlanilha(
     fila: Exclude<ResultadoFila, { status: 'recusado' }>,
     idSolicitacao: string,
-    execucao: { executado: boolean; bling: ResultadoNoBling | null; textoDaExecucao: string },
-): { body: SheetsAppendResponse; status: number } {
-    const { executado, bling, textoDaExecucao } = execucao;
+    execucao: { executado: boolean; textoDaExecucao: string },
+    sucesso: Resultado,
+): Resultado {
+    const { executado, textoDaExecucao } = execucao;
     if (fila.status === 'incerto') {
-        console.error(`${LOG} ${idSolicitacao}: fila incerta, marca sem planilha (sentToAPI=${executado}) — ${fila.motivo}`);
+        console.error(`${LOG} ${idSolicitacao}: fila incerta, sem planilha (sentToAPI=${executado}) — ${fila.motivo}`);
         return {
             body: {
                 code: 'SHEETS_ERROR',
@@ -629,15 +637,7 @@ function respostaSemPlanilha(
             status: 200,
         };
     }
-    return {
-        body: {
-            code: executado ? 'SUCCESS' : 'SUCCESS_SHEETS_ONLY',
-            message: mensagemDoRegistroNoBling(bling, SUCESSO_DO_REGISTRO),
-            sentToAPI: executado,
-            idSolicitacao,
-        },
-        status: 200,
-    };
+    return sucesso;
 }
 
 /**

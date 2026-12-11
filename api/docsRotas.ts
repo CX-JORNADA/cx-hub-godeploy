@@ -1925,7 +1925,7 @@ export const ENDPOINTS: Endpoint[] = [
       "Pelo gateway, só os últimos 60 dias de pedidos aparecem. Nas sem Cosmos, procura SH{n}{sufixo} (AP, YE, DN, GB) e depois só os dígitos; nas 6 do Cosmos, só os dígitos. O pedido da Gocreators, em toda marca, só pelo nome inteiro (name:GC104306BB).",
       "O nome do pedido achado é conferido: pelos dígitos no SH, e nunca um nome que comece com GC; pelo nome exato no GC. O reenvio do Cosmos (SH1452727BB-R-1, um pedido da loja), que o filtro da Shopify devolve junto, não é escolhido no lugar do original.",
       "No Data Mart, o GC é lido pelo order_name (o order_number dele é o interno da Shopify: 2901055 no GC104306BB), com a marca e o created_at desde 01/09/2026, porque o order_name não tem índice: de 0,5 a 2,6 s, medidos em 26/11/2026.",
-      "O pedido que o gateway não acha (mais de 60 dias) ou com o gateway fora do ar vem do Data Mart (api.vw_shopify_orders, pela chave do Metabase), no mesmo formato e com os mesmos campos. Vale para as 9 marcas com planilha; a Gobeaute não está no Data Mart. Não achado nos dois é 200 {\"orders\": []}; com o gateway com erro e o pedido fora do Data Mart, vale o erro do gateway.",
+      "O pedido que o gateway não acha (mais de 60 dias) ou com o gateway fora do ar vem do Data Mart (api.vw_shopify_orders, pela chave do Metabase), no mesmo formato e com os mesmos campos. Vale para as 9 marcas além da Gobeaute, que não está no Data Mart. Não achado nos dois é 200 {\"orders\": []}; com o gateway com erro e o pedido fora do Data Mart, vale o erro do gateway.",
       "Ficam de fora tags, note e os atributos com CPF e endereço; de note_attributes só passa o nf_number, que é a NF do metacampo custom.nf_numero (2026-11-19: o atributo nf_number não existe em nenhum pedido consultado). O reenvio SH…-R-1, que vem junto no filtro com a NF dele, não é escolhido.",
       "Um 429 do gateway tem uma nova tentativa depois do Retry-After (até 3 s).",
       "Nas marcas do Cosmos, o gateway só substitui a busca na Shopify; nas rotas do Cosmos elas seguem como marcas do Cosmos.",
@@ -2093,7 +2093,7 @@ export const ENDPOINTS: Endpoint[] = [
     "path": "/api/datamart/order-context",
     "tag": "Shopify e Data Mart",
     "summary": "O que o servidor vai gravar para o pedido de uma marca sem Cosmos: NF, CD, status sugerido, avisos e kits",
-    "description": "Confere o token no Cosmos (na org da Lescent, como o catálogo) e lê o pedido no Data Mart pelo Metabase, com as mesmas consultas e regras que o /api/sheets/append, o /api/refund/submit e o /api/reenvio/bot usam ao gravar (ADR-018): a Intelipost, a Shopify, os itens explodidos e, na Ápice, o pedido e a NF no Tiny. Sem a NF no Data Mart, procura fora dele antes de concluir: o metacampo custom.nf_numero da Shopify (só na Yenzah, das três) e a Intelipost ao vivo, as duas pelo gateway. Serve para a tela mostrar, antes de enviar, a NF e o CD que vão para a planilha, e para avisar quando o pedido não tem NF de venda (o registro seria recusado com 422) ou quando a NF ainda não dá para conferir (o registro grava a NF que vier, com a nota do motivo). A leitura tem teto de 12 s; o que não for conferido volta em naoConferidos, ainda com 200, o motivo da NF, em nfMotivo, e onde a NF foi achada, em nfOrigem.",
+    "description": "Confere o token no Cosmos (na org da Lescent, como o catálogo) e lê o pedido no Data Mart pelo Metabase, com as mesmas consultas e regras que o /api/sheets/append, o /api/refund/submit e o /api/reenvio/bot usam ao gravar (ADR-018): a Intelipost, a Shopify, os itens explodidos e, na Ápice, o pedido e a NF no Tiny. Sem a NF no Data Mart, procura fora dele antes de concluir: o metacampo custom.nf_numero da Shopify (só na Yenzah, das três) e a Intelipost ao vivo, as duas pelo gateway. Serve para a tela mostrar, antes de enviar, a NF e o CD que vão para o registro, e para avisar quando o pedido não tem NF de venda (o registro seria recusado com 422) ou quando a NF ainda não dá para conferir (o registro grava a NF que vier, com a nota do motivo). A leitura tem teto de 12 s; o que não for conferido volta em naoConferidos, ainda com 200, o motivo da NF, em nfMotivo, e onde a NF foi achada, em nfOrigem.",
     "routeHeader": "x-cosmos-token",
     "params": [
       {
@@ -2101,7 +2101,7 @@ export const ENDPOINTS: Endpoint[] = [
         "in": "query",
         "type": "string",
         "required": true,
-        "description": "Marca sem Cosmos com planilha (sem diferenciar maiúsculas; espaços nas pontas são ignorados). A gobeaute e as marcas do Cosmos dão 400.",
+        "description": "Ápice, Yenzah ou Denavita (sem diferenciar maiúsculas; espaços nas pontas são ignorados). A gobeaute e as marcas do Cosmos dão 400.",
         "enum": [
           "apice",
           "yenzah",
@@ -2132,7 +2132,7 @@ export const ENDPOINTS: Endpoint[] = [
             "name": "order",
             "type": "string",
             "required": true,
-            "description": "O número como a planilha o guarda: SH, os dígitos e o sufixo da marca (AP, YE, DE); o pedido da Gocreators, inteiro (GC104306YE)."
+            "description": "O número como o registro o guarda: SH, os dígitos e o sufixo da marca (AP, YE, DE); o pedido da Gocreators, inteiro (GC104306YE)."
           },
           {
             "name": "nf",
@@ -2333,7 +2333,7 @@ export const ENDPOINTS: Endpoint[] = [
     "notes": [
       "Erros em {error}, não em {code, message}.",
       "Nada da marca vai ao Cosmos: ele só confere o token, na org da Lescent.",
-      "As funções são as da gravação (conferirPedidoNoDataMart): o que esta rota mostra é o que vai para a planilha, a menos que o Data Mart mude entre a leitura e o envio.",
+      "As funções são as da gravação (conferirPedidoNoDataMart): o que esta rota mostra é o que vai para o registro, a menos que o Data Mart mude entre a leitura e o envio.",
       "nfStatus ausente não é erro desta rota: avisa que o registro seria recusado com 422.",
       "O pedido da Gocreators (decisão de 2026-11-27) é lido pelo nome inteiro em todas as fontes: a Intelipost do Data Mart e a ao vivo pelo sales_order_number (GC104306YE), a Shopify pelo order_name (com created_at desde 01/09/2026) e o metacampo por name:GC104306YE. Os dígitos dele são os de outro pedido da loja, e o shopify_order_number dele na Intelipost é o número interno da Shopify. Os GC não têm envio na Intelipost; a NF deles está no metacampo da Shopify (conferido ao vivo em 27/11/2026).",
       "O Data Mart tem atraso de carga: a Intelipost chega ao gold cerca de 1 h depois da NF, e a tabela de NFs do Tiny, em lotes, horas depois. Por isso, sem a NF no Data Mart, a rota procura no metacampo custom.nf_numero da Shopify (só na Yenzah: a Ápice e a Denavita não o preenchem, medido em 19/11/2026) e depois na Intelipost ao vivo, pelo SH da marca (GET {INTELIPOST_GATEWAY_URL}/{marca}/shipment_order/sales_order_number/SH…; se o gateway não conhece a marca, a conta antiga: lescent ou beautyhub), até 4 s cada. Só com as duas respondendo sem NF a prova do Data Mart vale como ausente; uma delas sem resposta dá desconhecida (sem_resposta). Na Ápice, o pedido ativo que já tem o id da NF no Tiny dá desconhecida (nf_fora_do_data_mart), e não ausente.",
@@ -2499,7 +2499,7 @@ export const ENDPOINTS: Endpoint[] = [
     "path": "/api/sheets/append",
     "tag": "Reenvio",
     "summary": "Registra o reenvio montado pela tela do CX Hub e, com automação, executa no Cosmos.",
-    "description": "Recebe a solicitação já montada pela tela (data); se data.automacao vier preenchida numa marca com Cosmos e fora do modo de teste, chama POST /resend no Cosmos com o token do agente, depois entrega o caso à fila do Metabase e grava a linha na planilha da marca (a gobeaute só vai à fila). Antes de tudo barra duplicata do mesmo pedido e marca nas últimas 24 h (fila e raw). Com automação, antes do POST /resend, pergunta ao Cosmos se o pedido já tem reenvio criado nas últimas 24 h e não cancelado: com um, registra a solicitação com ele, sem criar outro (SUCCESS); sem conseguir saber (o Cosmos sem resposta em duas tentativas e o reenvio fora do Data Mart), não cria nem registra nada (API_ERROR), e repetir é seguro. Na apice, na yenzah e na denavita, junto do dedup, o pedido é conferido no Data Mart (ADR-018): pedido sem NF de venda é recusado com 422, e a NF, o CD e o valor da NF de reenvio do Data Mart entram no lugar dos que vieram (o que o /api/datamart/order-context mostra). testMode: true roda o dedup e a conferência mas não chama o Cosmos nem grava nada; a rota foi dimensionada para caber em 120 s. Desde 2026-12-07 a rota espera o Cosmos mais que o bot: 40 s para o dedup, a consulta do reenvio que o pedido já tem (até 8 s por tentativa) e o POST /resend; se o POST ficar sem resposta, pergunta ao Cosmos por mais 20 s se o reenvio apareceu e, achando, responde SUCCESS. O pior caso fica em ~101 s. Com a trava REGISTRAR_FALHA_DA_TELA=on (desligada por padrão; 2026-11-27), a solicitação que não deu certo também é registrada, sem execução, e a nova tentativa reaproveita o caso e a linha dela, pelo idSolicitacao ou, sem ele, pelo pedido (veja a resposta REGISTRADO_SEM_EXECUCAO). Na denavita e na gobeaute, com REENVIO_NO_BLING=on (desligado por padrão; 2026-12-08), o reenvio é criado no Bling pelo app bling-resender, em nome do x-usuario-email (ou do e-mail do login no gateway): a NFD de devolução e o pedido de reenvio. A NFD é pedida uma vez só por solicitação (2026-12-09), e o reenvio sai logo depois, mesmo quando o pedido da NFD fica sem resposta; nem a chamada nem o cron pedem outra. Quando sai, a resposta é SUCCESS com sentToAPI true. O reenvio que o Bling ainda não aceita porque a NFD não foi autorizada (o 202) é tentado de novo por até 25 s; depois disso, a solicitação é registrada pendente, e o cron do lote termina o reenvio em até 24 h. O que não dá para criar é registrado como antes, com a nota para a operação fazer à mão.",
+    "description": "Recebe a solicitação já montada pela tela (data); se data.automacao vier preenchida numa marca com Cosmos e fora do modo de teste, chama POST /resend no Cosmos com o token do agente e depois entrega o caso à fila do Metabase, que é o registro (desde 2026-12-11 nenhuma linha vai à planilha da marca, e nenhuma resposta traz erro de planilha; com PLANILHAS=on, a linha volta a ser gravada depois da fila, menos na gobeaute). Antes de tudo barra duplicata do mesmo pedido e marca nas últimas 24 h (fila e raw). Com automação, antes do POST /resend, pergunta ao Cosmos se o pedido já tem reenvio criado nas últimas 24 h e não cancelado: com um, registra a solicitação com ele, sem criar outro (SUCCESS); sem conseguir saber (o Cosmos sem resposta em duas tentativas e o reenvio fora do Data Mart), não cria nem registra nada (API_ERROR), e repetir é seguro. Na apice, na yenzah e na denavita, junto do dedup, o pedido é conferido no Data Mart (ADR-018): pedido sem NF de venda é recusado com 422, e a NF, o CD e o valor da NF de reenvio do Data Mart entram no lugar dos que vieram (o que o /api/datamart/order-context mostra). testMode: true roda o dedup e a conferência mas não chama o Cosmos nem grava nada; a rota foi dimensionada para caber em 120 s. Desde 2026-12-07 a rota espera o Cosmos mais que o bot: 40 s para o dedup, a consulta do reenvio que o pedido já tem (até 8 s por tentativa) e o POST /resend; se o POST ficar sem resposta, pergunta ao Cosmos por mais 20 s se o reenvio apareceu e, achando, responde SUCCESS. O pior caso fica em ~101 s. Com a trava REGISTRAR_FALHA_DA_TELA=on (desligada por padrão; 2026-11-27), a solicitação que não deu certo também é registrada, sem execução, e a nova tentativa reaproveita o caso e a linha dela, pelo idSolicitacao ou, sem ele, pelo pedido (veja a resposta REGISTRADO_SEM_EXECUCAO). Na denavita e na gobeaute, com REENVIO_NO_BLING=on (desligado por padrão; 2026-12-08), o reenvio é criado no Bling pelo app bling-resender, em nome do x-usuario-email (ou do e-mail do login no gateway): a NFD de devolução e o pedido de reenvio. A NFD é pedida uma vez só por solicitação (2026-12-09), e o reenvio sai logo depois, mesmo quando o pedido da NFD fica sem resposta; nem a chamada nem o cron pedem outra. Quando sai, a resposta é SUCCESS com sentToAPI true. O reenvio que o Bling ainda não aceita porque a NFD não foi autorizada (o 202) é tentado de novo por até 25 s; depois disso, a solicitação é registrada pendente, e o cron do lote termina o reenvio em até 24 h. O que não dá para criar é registrado como antes, com a nota para a operação fazer à mão.",
     "routeHeader": null,
     "params": [],
     "requestBody": {
@@ -2509,7 +2509,7 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "brand",
           "type": "string",
           "required": true,
-          "description": "Marca em minúsculas e sem acento; escolhe a planilha e a organização no Cosmos (comparação exata, \"Kokeshi\" dá 400).",
+          "description": "Marca em minúsculas e sem acento; escolhe a organização no Cosmos (e a planilha, com PLANILHAS=on) (comparação exata, \"Kokeshi\" dá 400).",
           "enum": [
             "lescent",
             "kokeshi",
@@ -2563,7 +2563,7 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "data.dataSolicitacao",
           "type": "string",
           "required": false,
-          "description": "Data da solicitação (dd/mm/aaaa), gravada na planilha."
+          "description": "Data da solicitação (dd/mm/aaaa). Só a planilha a gravava (com PLANILHAS=on): desligadas, o caso leva o instante do registro (criado_em)."
         },
         {
           "name": "data.data_criacao",
@@ -2575,7 +2575,7 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "data.tipoSolicitacao",
           "type": "string",
           "required": false,
-          "description": "Tipo de solicitação; \"Reenvio\" ou \"Cashback\" vão à fila, outro valor só à planilha.",
+          "description": "Tipo de solicitação; \"Reenvio\" ou \"Cashback\" vão à fila; outro valor fica de fora dela (e vai só à planilha, com PLANILHAS=on).",
           "enum": [
             "Reenvio",
             "Cashback"
@@ -2585,7 +2585,7 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "data.responsavel",
           "type": "string",
           "required": false,
-          "description": "Agente responsável, gravado na planilha e na fila."
+          "description": "Agente responsável, gravado na fila (e na planilha, com PLANILHAS=on)."
         },
         {
           "name": "data.origemReclamacao",
@@ -2597,7 +2597,7 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "data.idAtendimento",
           "type": "string",
           "required": false,
-          "description": "ID do atendimento, gravado na planilha e na fila."
+          "description": "ID do atendimento, gravado na fila (e na planilha, com PLANILHAS=on)."
         },
         {
           "name": "data.cdOrigem",
@@ -2609,31 +2609,31 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "data.nomeCliente",
           "type": "string",
           "required": false,
-          "description": "Nome da cliente; vai à planilha e ao Cosmos, nunca à fila."
+          "description": "Nome da cliente; vai ao Cosmos (com a automação) e à planilha (com PLANILHAS=on), nunca à fila. Com as planilhas desligadas (o padrão desde 2026-12-11), o reenvio sem automação não o guarda."
         },
         {
           "name": "data.telefoneCliente",
           "type": "string",
           "required": false,
-          "description": "Telefone da cliente; vai à planilha e ao Cosmos (só dígitos e +)."
+          "description": "Telefone da cliente; vai ao Cosmos (com a automação, só dígitos e +) e à planilha (com PLANILHAS=on), nunca à fila. Com as planilhas desligadas, o reenvio sem automação não o guarda."
         },
         {
           "name": "data.enderecoCliente",
           "type": "string",
           "required": false,
-          "description": "Endereço de entrega em uma linha, gravado na planilha."
+          "description": "Endereço de entrega em uma linha. Vai à planilha (com PLANILHAS=on), nunca à fila: com as planilhas desligadas (o padrão desde 2026-12-11), não fica no registro."
         },
         {
           "name": "data.cep",
           "type": "string",
           "required": false,
-          "description": "CEP do endereço de entrega, gravado na planilha."
+          "description": "CEP do endereço de entrega. Vai à planilha (com PLANILHAS=on), nunca à fila: com as planilhas desligadas, não fica no registro."
         },
         {
           "name": "data.estado",
           "type": "string",
           "required": false,
-          "description": "UF do endereço de entrega, gravada na planilha e na fila."
+          "description": "UF do endereço de entrega, gravada na fila (e na planilha, com PLANILHAS=on)."
         },
         {
           "name": "data.numeroPedido",
@@ -2731,7 +2731,7 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "data.valorReenvio",
           "type": "string",
           "required": false,
-          "description": "Valor do reenvio no formato 1234,56 (vai como número à planilha; fora desse formato a célula fica vazia). Na apice, na yenzah e na denavita o servidor o calcula pelos itens originais do reenvio: o pedido completo vale o total da NF; o parcial, os itens com desconto e frete proporcionais. Sem como calcular, fica em branco. Na apice e na yenzah ele vai também para a coluna da operação \"Valor da NF de reenvio (R$)\"."
+          "description": "Valor do reenvio no formato 1234,56; vai à fila (o valor do caso) e, com PLANILHAS=on, como número à planilha (fora desse formato a célula fica vazia). Na apice, na yenzah e na denavita o servidor o calcula pelos itens originais do reenvio: o pedido completo vale o total da NF; o parcial, os itens com desconto e frete proporcionais. Sem como calcular, fica em branco. Com PLANILHAS=on, na apice e na yenzah ele vai também para a coluna da operação \"Valor da NF de reenvio (R$)\"."
         },
         {
           "name": "data.status",
@@ -2761,13 +2761,13 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "data.comentarios",
           "type": "string",
           "required": false,
-          "description": "Comentários gerais; vão à planilha e, só cifrados (observacoes_cifradas, AES-256-GCM com a CIFRA_CASO_KEY), à fila. Sem a chave da cifra no app, ficam só na planilha; o que passa de ~14,9 mil bytes é cortado na fila, não na planilha. Na apice, na yenzah e na denavita, o que não deu para conferir no Data Mart ganha uma nota na frente com o motivo, como [CD/NF/VALOR NÃO CONFERIDOS: DATA MART SEM RESPOSTA], [NF NÃO CONFERIDA: AINDA FORA DO DATA MART] ou [CD/NF NÃO CONFERIDOS: PEDIDO CANCELADO NO TINY]."
+          "description": "Comentários gerais; vão à fila só cifrados (observacoes_cifradas, AES-256-GCM com a CIFRA_CASO_KEY), e a tela do backoffice-hub os mostra decifrados. Sem a chave da cifra no app, ficam fora da fila (e, com PLANILHAS=on, só na planilha); o que passa de ~14,9 mil bytes é cortado na fila. Na apice, na yenzah e na denavita, o que não deu para conferir no Data Mart ganha uma nota na frente com o motivo, como [CD/NF/VALOR NÃO CONFERIDOS: DATA MART SEM RESPOSTA], [NF NÃO CONFERIDA: AINDA FORA DO DATA MART] ou [CD/NF NÃO CONFERIDOS: PEDIDO CANCELADO NO TINY]."
         },
         {
           "name": "data.fotoAvaria",
           "type": "boolean",
           "required": false,
-          "description": "Com o motivo \"Avaria informada pelo cliente\": true quando o cliente mandou foto da caixa ou do produto, false quando não mandou. Vai à fila do Metabase como foto_avaria (a coluna da gold, para o controle de ressarcimento); a planilha não muda. Opcional: sem ele, ou com um valor que não é booleano, o caso vai sem o campo."
+          "description": "Com o motivo \"Avaria informada pelo cliente\": true quando o cliente mandou foto da caixa ou do produto, false quando não mandou. Vai à fila do Metabase como foto_avaria (a coluna da gold, para o controle de ressarcimento); nunca à planilha. Opcional: sem ele, ou com um valor que não é booleano, o caso vai sem o campo."
         },
         {
           "name": "data.itensOriginaisReenviados",
@@ -2943,7 +2943,7 @@ export const ENDPOINTS: Endpoint[] = [
     "responses": [
       {
         "status": 200,
-        "description": "SUCCESS: o Cosmos criou o reenvio (ou o pedido já tinha um das últimas 24 h, e nenhum outro foi criado), ou, na denavita e na gobeaute com REENVIO_NO_BLING=on, o bling-resender o criou no Bling (ou outra solicitação do mesmo pedido já o tinha criado nas 24 h); o caso entrou na fila do Metabase e a linha na planilha; não repita (repetir despacharia outra caixa).",
+        "description": "SUCCESS: o Cosmos criou o reenvio (ou o pedido já tinha um das últimas 24 h, e nenhum outro foi criado), ou, na denavita e na gobeaute com REENVIO_NO_BLING=on, o bling-resender o criou no Bling (ou outra solicitação do mesmo pedido já o tinha criado nas 24 h); o caso entrou na fila do Metabase (e a linha na planilha, com PLANILHAS=on); não repita (repetir despacharia outra caixa).",
         "fields": [
           {
             "name": "code",
@@ -2958,7 +2958,7 @@ export const ENDPOINTS: Endpoint[] = [
             "name": "message",
             "type": "string",
             "required": true,
-            "description": "Frase em português para exibir à pessoa. Quando o pedido já tinha reenvio no Cosmos, começa por \"O reenvio <SH…-R-n> já estava no Cosmos (nenhum outro foi criado).\", e a linha da planilha leva na frente das observações a nota [REENVIO JÁ EXISTIA NO COSMOS: <SH…-R-n>]. Com o Bling, começa por \"O reenvio <#n-R-1> foi criado no Bling, com a NFD de devolução.\" (sem a NFD confirmada, \"O reenvio <#n-R-1> foi criado no Bling (a NFD de devolução foi pedida ao Bling uma vez, sem confirmação: confira no Bling).\") ou, quando outra solicitação do pedido já o tinha criado, \"O reenvio … deste pedido já tinha sido criado no Bling (nenhum outro foi criado).\""
+            "description": "Frase em português para exibir à pessoa. Quando o pedido já tinha reenvio no Cosmos, começa por \"O reenvio <SH…-R-n> já estava no Cosmos (nenhum outro foi criado).\", e as observações do caso levam na frente a nota [REENVIO JÁ EXISTIA NO COSMOS: <SH…-R-n>]. Com o Bling, começa por \"O reenvio <#n-R-1> foi criado no Bling, com a NFD de devolução.\" (sem a NFD confirmada, \"O reenvio <#n-R-1> foi criado no Bling (a NFD de devolução foi pedida ao Bling uma vez, sem confirmação: confira no Bling).\") ou, quando outra solicitação do pedido já o tinha criado, \"O reenvio … deste pedido já tinha sido criado no Bling (nenhum outro foi criado).\""
           },
           {
             "name": "sentToAPI",
@@ -2982,7 +2982,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 200,
-        "description": "SUCCESS_SHEETS_ONLY: registrado na fila e na planilha sem executar no Cosmos (data.automacao vazia ou marca sem Cosmos); não repita. Na denavita e na gobeaute com REENVIO_NO_BLING=on, é também o reenvio que ficou pendente no Bling (a mensagem diz que o CX Hub tenta sozinho por até 24 h e pede para não criar à mão) e o que não foi criado no Bling (a mensagem diz o motivo e que a operação faz à mão).",
+        "description": "SUCCESS_SHEETS_ONLY (o nome ficou do tempo da planilha; desde 2026-12-11 o registro é só a fila, ou também a planilha com PLANILHAS=on): registrado sem executar no Cosmos (data.automacao vazia ou marca sem Cosmos); não repita. Na denavita e na gobeaute com REENVIO_NO_BLING=on, é também o reenvio que ficou pendente no Bling (a mensagem diz que o CX Hub tenta sozinho por até 24 h e pede para não criar à mão) e o que não foi criado no Bling (a mensagem diz o motivo e que a operação faz à mão).",
         "fields": [
           {
             "name": "code",
@@ -3021,7 +3021,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 200,
-        "description": "SUCCESS_SHEETS_ONLY com reason CARRIER_DISABLED (desde 08/12/2026): o reenvio pedia a automação num serviço de transportadora desativado (hoje só a DiasLog SP, EXPRESSO_DIASLOG_SP ou NORMAL_DIASLOG_SP: o CD SP fechou em 03/2026). Nas 6 marcas do Cosmos, o Cosmos não recebe o reenvio: ele é registrado sem automação (fila e planilha), com o motivo no message e nos comentários da linha ([CXHub] … (EXPRESSO_DIASLOG_SP barrado)). Quem trata a linha cria o reenvio à mão por outra transportadora; não repita igual, porque o dedup de 24 h devolveria DUPLICATE_RESEND.",
+        "description": "SUCCESS_SHEETS_ONLY com reason CARRIER_DISABLED (desde 08/12/2026): o reenvio pedia a automação num serviço de transportadora desativado (hoje só a DiasLog SP, EXPRESSO_DIASLOG_SP ou NORMAL_DIASLOG_SP: o CD SP fechou em 03/2026). Nas 6 marcas do Cosmos, o Cosmos não recebe o reenvio: ele é registrado sem automação, com o motivo no message e nas observações do caso ([CXHub] … (EXPRESSO_DIASLOG_SP barrado)). Quem trata o caso cria o reenvio à mão por outra transportadora; não repita igual, porque o dedup de 24 h devolveria DUPLICATE_RESEND.",
         "fields": [
           {
             "name": "code",
@@ -3239,7 +3239,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 200,
-        "description": "SHEETS_ERROR com reason RECORD_UNAVAILABLE: a fila do Metabase recusou o caso, então nada foi registrado (nem na planilha; com a trava REGISTRAR_FALHA_DA_TELA, a linha vai e a resposta é ROW_UNCERTAIN); com sentToAPI false pode repetir, com sentToAPI true o reenvio já está no Cosmos e repetir só o registraria (nenhum outro é criado).",
+        "description": "SHEETS_ERROR com reason RECORD_UNAVAILABLE: a fila do Metabase recusou o caso, então nada foi registrado (o nome do code ficou do tempo da planilha: é a fila; só com PLANILHAS=on e a trava REGISTRAR_FALHA_DA_TELA a linha vai à planilha e a resposta é ROW_UNCERTAIN); com sentToAPI false pode repetir, com sentToAPI true o reenvio já está no Cosmos e repetir só o registraria (nenhum outro é criado).",
         "fields": [
           {
             "name": "code",
@@ -3281,7 +3281,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 200,
-        "description": "SHEETS_ERROR com reason ROW_UNCERTAIN: a linha entrou na planilha, mas a entrada na fila do Metabase não foi confirmada ou, com a trava REGISTRAR_FALHA_DA_TELA, a fila a recusou (na gobeaute, que não tem planilha, só a fila ficou incerta); não repita.",
+        "description": "SHEETS_ERROR com reason ROW_UNCERTAIN: a entrada do caso na fila do Metabase não foi confirmada (pode ter entrado); vem com o idSolicitacao, e a Central de Tickets trata como enviado; não repita. Com PLANILHAS=on, a linha também entrou na planilha ou, com a trava REGISTRAR_FALHA_DA_TELA, a fila recusou e a linha ficou como o único registro.",
         "fields": [
           {
             "name": "code",
@@ -3322,7 +3322,7 @@ export const ENDPOINTS: Endpoint[] = [
         ],
         "example": {
           "code": "SHEETS_ERROR",
-          "message": "O reenvio foi processado com sucesso no Cosmos e a solicitação foi registrada na planilha, mas não deu para confirmar a entrada na fila do Metabase (a fila respondeu HTTP 502). NÃO repita a solicitação: avise o suporte.",
+          "message": "O reenvio foi processado com sucesso no Cosmos, mas não deu para confirmar a entrada da solicitação na fila do Metabase (a fila respondeu HTTP 502). NÃO repita a solicitação: confira na lista de reenvios em alguns minutos ou avise o suporte.",
           "sentToAPI": true,
           "reason": "ROW_UNCERTAIN",
           "idSolicitacao": "3f1c9a2e-7b4d-4e8a-9c1f-2a6b8d0e5f71"
@@ -3330,7 +3330,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 200,
-        "description": "SHEETS_ERROR com reason SHEET_WRITE_FAILED: o caso entrou (ou pode ter entrado) na fila do Metabase, mas a linha não chegou à planilha ou entrou sem as fórmulas; o suporte é avisado; não repita.",
+        "description": "Só com PLANILHAS=on (desde 2026-12-11 as planilhas estão desligadas, e esta resposta não acontece). SHEETS_ERROR com reason SHEET_WRITE_FAILED: o caso entrou (ou pode ter entrado) na fila do Metabase, mas a linha não chegou à planilha ou entrou sem as fórmulas; o suporte é avisado; não repita.",
         "fields": [
           {
             "name": "code",
@@ -3585,7 +3585,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 503,
-        "description": "Fila ou planilha sem configuração no ambiente (fora do modo de teste), ou o dedup não conseguiu ler a fila (com o Data Mart fora, o dedup decide só pela fila e não recusa); nada foi registrado nem enviado; pode repetir.",
+        "description": "Fila sem configuração no ambiente (ou, com PLANILHAS=on, a planilha) (fora do modo de teste), ou o dedup não conseguiu ler a fila (com o Data Mart fora, o dedup decide só pela fila e não recusa); nada foi registrado nem enviado; pode repetir.",
         "fields": [
           {
             "name": "code",
@@ -3629,17 +3629,17 @@ export const ENDPOINTS: Endpoint[] = [
     "notes": [
       "Decida pelo code (e pelo reason) do corpo, não pelo status HTTP: DUPLICATE_RESEND, OUT_OF_STOCK, API_ERROR e SHEETS_ERROR chegam como 200.",
       "A rota não confere credencial própria: o token do Cosmos vai no corpo (token), e o header x-cosmos-token não é lido aqui.",
-      "Ordem do processamento: configuração → dedup de 24 h (só pela fila com o Data Mart fora, 2026-12-01; com a conferência no Data Mart junto, nas sem Cosmos com planilha, a busca da NF que não veio e a do reenvio que o pedido já tem, nas do Cosmos) → com travaChargeback true, o chargeback do pedido (CHARGEBACK_EXISTS, 2026-12-04) → POST /resend no Cosmos, só sem reenvio anterior (na denavita e na gobeaute com REENVIO_NO_BLING=on, o reenvio no Bling) → fila do Metabase → planilha; recusa ou silêncio do Cosmos voltam sem registro nenhum (diferente do /api/reenvio/bot, que garante a linha), a não ser com a trava REGISTRAR_FALHA_DA_TELA.",
-      "A solicitação sem execução (trava REGISTRAR_FALHA_DA_TELA=on, desligada por padrão; 2026-11-27, depois de o Cosmos lento barrar reenvios na Black sem deixar rastro), só nas 6 marcas do Cosmos (2026-12-07: nas outras, o reenvio é da operação, e a linha \"não realizado\" o tirava do fluxo): o caso vai à fila sem automação e com status_execucao Cancelado e responsavel_execucao \"CX Hub\" (a DAG só aceita Realizado, Cancelado e Pendente), o que tira o caso dos indicadores e libera o dedup. O \"a conferir\" (o Cosmos não respondeu depois do POST) vai Pendente: se o reenvio foi criado, a gold casa o -R-n do Cosmos e o mostra Realizado. A linha vai à planilha sem os campos da automação, com o status na célula de status da linha e a nota [CXHub] <status>: <o que fazer> nos comentários. A nova tentativa (com o idSolicitacao ou, sem ele, pelo pedido: o caso sem execução mais recente dele nas últimas 24 h, 2026-12-07) atualiza o mesmo caso (Pendente, com \"Automação\" de responsável quando o Cosmos fez o reenvio) e reescreve a mesma linha; ela passa de novo pela consulta do reenvio que o pedido já tem, então o \"a conferir\" que o Cosmos criou é só registrado. O \"a conferir\" também se resolve sozinho (2026-12-07): depois de cada rodada do lote, o cron pergunta ao Cosmos se o pedido tem um reenvio criado desde o caso (e antes do caso seguinte do mesmo pedido, se ele foi refeito em outra linha); com ele, a linha vira Realizado (com a automação) e o caso, Pendente com \"Automação\"; sem ele 1 h depois do envio, a linha vira \"Reenvio não realizado (o Cosmos não criou o reenvio)\" e o caso, Cancelado com \"CX Hub\". Só a célula de status que ainda diz \"a conferir\" e a nota [CXHub] mudam. A fila que recusa não tira a linha da planilha (ROW_UNCERTAIN). Sem a trava, nada disso muda.",
+      "Ordem do processamento: configuração → dedup de 24 h (só pela fila com o Data Mart fora, 2026-12-01; com a conferência no Data Mart junto, na apice, na yenzah e na denavita, a busca da NF que não veio e a do reenvio que o pedido já tem, nas do Cosmos) → com travaChargeback true, o chargeback do pedido (CHARGEBACK_EXISTS, 2026-12-04) → POST /resend no Cosmos, só sem reenvio anterior (na denavita e na gobeaute com REENVIO_NO_BLING=on, o reenvio no Bling) → fila do Metabase (→ planilha, só com PLANILHAS=on); recusa ou silêncio do Cosmos voltam sem registro nenhum (diferente do /api/reenvio/bot, que garante o registro), a não ser com a trava REGISTRAR_FALHA_DA_TELA.",
+      "A solicitação sem execução (trava REGISTRAR_FALHA_DA_TELA=on, desligada por padrão; 2026-11-27, depois de o Cosmos lento barrar reenvios na Black sem deixar rastro), só nas 6 marcas do Cosmos (2026-12-07: nas outras, o reenvio é da operação, e a linha \"não realizado\" o tirava do fluxo): o caso vai à fila sem automação e com status_execucao Cancelado e responsavel_execucao \"CX Hub\" (a DAG só aceita Realizado, Cancelado e Pendente), o que tira o caso dos indicadores e libera o dedup. O \"a conferir\" (o Cosmos não respondeu depois do POST) vai Pendente: se o reenvio foi criado, a gold casa o -R-n do Cosmos e o mostra Realizado. A nota [CXHub] <status>: <o que fazer> vai nas observações do caso (e, com PLANILHAS=on, a linha vai à planilha sem os campos da automação, com o status na célula de status). A nova tentativa (com o idSolicitacao ou, sem ele, pelo pedido: o caso sem execução mais recente dele nas últimas 24 h, 2026-12-07) atualiza o mesmo caso (Pendente, com \"Automação\" de responsável quando o Cosmos fez o reenvio) (e, com PLANILHAS=on, reescreve a mesma linha); ela passa de novo pela consulta do reenvio que o pedido já tem, então o \"a conferir\" que o Cosmos criou é só registrado. O \"a conferir\" também se resolve sozinho (2026-12-07): depois de cada rodada do lote, o cron pergunta ao Cosmos se o pedido tem um reenvio criado desde o caso (e antes do caso seguinte do mesmo pedido, se ele foi refeito em outra linha); com ele, o caso vira Pendente com \"Automação\"; sem ele 1 h depois do envio, Cancelado com \"CX Hub\" (com PLANILHAS=on, a linha acompanha: Realizado com a automação, ou \"Reenvio não realizado (o Cosmos não criou o reenvio)\", mudando só a célula de status que ainda diz \"a conferir\" e a nota [CXHub]; e a fila que recusa não tira a linha da planilha, ROW_UNCERTAIN). Com as planilhas desligadas, a fila que recusa deixa a falha sem registro, e a resposta é a de antes. Sem a trava, nada disso muda.",
       "O reenvio que o pedido já tem: com automação, a rota lista os reenvios do pedido no Cosmos (GET /organizations/{org}/orders?external_id=<dígitos, ou o GC inteiro>, de qualquer origem desde 27/11/2026, com o token do agente, até 5 s por tentativa e duas tentativas quando o Cosmos não responde ou dá 5xx) e conta o criado nas últimas 24 h e não cancelado. Sem resposta do Cosmos, procura a remessa do reenvio na Intelipost do Data Mart, que só a recebe cerca de 1 h depois; sem ela lá, a resposta é API_ERROR, porque o reenvio pode ser de minutos atrás. O motivo: em 19/11/2026 o Cosmos criou reenvios de 10 a 50 s depois de a rota desistir do POST, e a repetição do agente criava outro.",
       "A conferência no Data Mart (apice, yenzah, denavita) tem teto de 12 s e nunca impede o registro: o que não deu para conferir fica com o valor que veio, e a nota com o motivo vai na frente dos comentários. Sem a NF no Data Mart, ela é procurada no metacampo da Shopify (yenzah) e na Intelipost ao vivo, no mesmo teto. Só o pedido que o Data Mart prova não faturado, e que essas fontes confirmam sem NF, é recusado (422). O pedido da Gocreators (GC104306YE) sem NF não é recusado: é registrado com a nota [NF NÃO CONFERIDA: PEDIDO DA GOCREATORS SEM NF]. As 6 marcas do Cosmos e a gobeaute não passam por ela.",
       "Pedido da Gocreators (decisão de 2026-11-27): o GC vai inteiro (GC104306BB) e é tratado como o pedido inteiro em toda parte: no Cosmos (o external_id dele), no reenvio que o Cosmos cria (GC104306BB-R-n), na NF (Intelipost pelo sales_order_number) e no dedup, que compara os dígitos e o lado. O GC e o #n/SH de mesmos dígitos são pedidos diferentes: um nunca barra nem acha o outro.",
       "O dedup procura o mesmo tipo (REENVIO), marca e data.numeroPedido nas últimas 24 h, na fila e na raw; um reenvio cancelado libera o pedido.",
       "O POST /resend no Cosmos não é retentado; o prazo dele é a env TIMEOUT (10 s sem ela), contado do início da requisição, e a consulta do reenvio anterior gasta desse mesmo prazo.",
-      "Marcas sem Cosmos (apice, yenzah, denavita, gobeaute) nunca executam no Cosmos, mesmo com data.automacao preenchida; a gobeaute não tem planilha e o registro termina na fila.",
+      "Marcas sem Cosmos (apice, yenzah, denavita, gobeaute) nunca executam no Cosmos, mesmo com data.automacao preenchida; o registro termina na fila, como em toda marca desde 2026-12-11 (com PLANILHAS=on, a gobeaute continua sem planilha).",
       "Reenvio no Bling (denavita e gobeaute, REENVIO_NO_BLING=on, 2026-12-08). Fora do modo de teste, depois do dedup e da trava do chargeback e antes da fila, o CX Hub reserva o pedido no env.DB, para duas solicitações do mesmo pedido nunca irem juntas. Depois lê o id do pedido na Shopify (gateway ou Data Mart) e chama o bling-resender (BLING_RESENDER_URL e BLING_RESENDER_API_KEY, com o X-On-Behalf-Of do e-mail de quem pediu). Primeiro a busca: a NFD que já existe e quantos reenvios o pedido tem. Depois a NFD de devolução, se faltar, pedida uma vez só por solicitação (2026-12-09): o pedido fica anotado no env.DB antes de sair, e nem a nova tentativa nem o cron pedem outra, mesmo quando a busca não mostra a NFD (o bling-resender que respondeu 502 com o 429 do Bling depois de criar a nota não a enxerga). Por fim, logo em seguida, o reenvio, também quando o pedido da NFD ficou sem resposta, com os SKUs do produto a reenviar (o substituto e o mimo também; o bling-resender não recebe quantidade) e a transportadora do reenvio só quando a agente trocou a do pedido.",
       "O que vai para a operação no Bling: o pedido que já tem reenvio no Bling antes da primeira tentativa, a NFD cancelada, rejeitada ou denegada, a recusa do bling-resender (4xx; com 401 ou 403, também um aviso no Slack; o 409 da emissão da NFD vai com o texto do bling-resender, porque quer dizer mais de um pedido no Bling ou a NFD que já existe) e a solicitação sem e-mail de quem pediu. Na denavita, o reenvio criado sai com o Reenvio Feito marcado, a Data de Execução, o Executor e o Responsável Reenvio \"Automação\" e o comentário nos Comentários Gerais, e o caso vai à fila Realizado. A Data NFD só é preenchida quando o bling-resender confirmou a NFD; sem a confirmação, o comentário pede para conferir a NFD no Bling. O COD NFD fica vazio: o bling-resender devolve o id da NF no Bling, não o número.",
-      "O pendente no Bling vai à fila Pendente, com \"Automação\" de responsável, e à planilha com a nota \"NÃO crie à mão\". O cron do lote (a cada 10 min, depois da resposta) tenta de novo e, quando sai, marca a linha e o caso como no reenvio criado. Ele para sem escrever nada se alguém já cuidou: outra execução na fila, ou o Reenvio Feito marcado ou o Status do Reenvio cancelado na planilha. Depois de 24 h, devolve à operação, com aviso no Slack.",
+      "O pendente no Bling vai à fila Pendente, com \"Automação\" de responsável, com a nota \"NÃO crie à mão\" nas observações (e na planilha, com PLANILHAS=on). O cron do lote (a cada 10 min, depois da resposta) tenta de novo e, quando sai, marca o caso como no reenvio criado (e a linha, com PLANILHAS=on). Ele para sem escrever nada se alguém já cuidou: outra execução na fila (ou, com PLANILHAS=on, o Reenvio Feito marcado ou o Status do Reenvio cancelado na planilha). Depois de 24 h, devolve à operação, com aviso no Slack.",
       "Corpo que não é JSON válido responde 500, não 400.",
       "O código API_TIMEOUT existe no tipo WebhookResponseCode, mas esta rota não o produz mais.",
       "Campos extras no corpo (ex.: assincrono, da tela antiga) são ignorados sem erro.",
@@ -3681,7 +3681,7 @@ export const ENDPOINTS: Endpoint[] = [
     "path": "/api/reenvio/bot",
     "tag": "Reenvio",
     "summary": "Reenvio pedido pelo Typebot: busca o pedido, aplica as guardas e registra, executando no Cosmos quando tudo confere.",
-    "description": "Confere o x-bot-secret, busca o pedido real (no Cosmos para lescent, kokeshi, bysamia, aua, barbours e rituaria; na Shopify pelo gateway para apice, yenzah, denavita e gobeaute) e monta o reenvio do pedido inteiro ou dos itens de reshipment.items; se todas as guardas passam, executa POST /resend no Cosmos e registra na fila do Metabase e na planilha da marca, e qualquer dúvida degrada para registro sem automação com o motivo em reason (recusa do Cosmos também: a linha é garantida por uma segunda postagem). Na apice, na yenzah e na denavita o registro confere o pedido no Data Mart (ADR-018): a NF, o CD e o valor da NF de reenvio vêm de lá, e o pedido sem NF de venda volta 422 ORDER_NOT_INVOICED, sem gravar nada. Vale o dedup de 24 h por marca e pedido; testMode: true percorre o caminho inteiro sem chamar o Cosmos nem gravar nada e devolve apiPreview. O orçamento interno da rota é de 150 s. Com o secret COTACAO_NO_BOT (2026-12-08), a transportadora do reenvio é cotada para o CEP de entrega antes do Cosmos, na API de cotação do site da Gobeaute (a do checkout, desde 2026-12-10; antes, a Intelipost): em simular, a decisão só vai ao log (e à resposta no modo de teste); em ligado, a original dos Correios (Sedex ou PAC) fica sem cotar, a que o site não trouxe para o CEP é trocada pela opção de menor frete do site, nenhuma opção registra sem automação (CARRIER_NO_COVERAGE; com retryNoCoverage true, responde CARRIER_NO_COVERAGE sem gravar nada), e o site sem resposta volta 424 CARRIER_QUOTE_UNAVAILABLE sem gravar nada. Quando a cotação roda antes da resposta (ligado, ou o modo de teste), a decisão volta no campo cotacao. Na denavita e na gobeaute, com REENVIO_NO_BLING=on (desligado por padrão; 2026-12-08), o pedido achado na Shopify tem o reenvio criado no Bling pelo app bling-resender, como no /api/sheets/append, em nome do e-mail do dono da gdk_ (ou do x-usuario-email, se vier): a NFD de devolução (pedida uma vez só por solicitação, 2026-12-09) e, logo depois, o pedido de reenvio, com SUCCESS quando sai. O reenvio que espera a NFD ser autorizada (o 202) é tentado de novo por até 25 s, e depois o cron do lote o termina, sem pedir outra NFD. O registro que degradou (o pedido não achado ou a Shopify fora) não vai ao Bling.",
+    "description": "Confere o x-bot-secret, busca o pedido real (no Cosmos para lescent, kokeshi, bysamia, aua, barbours e rituaria; na Shopify pelo gateway para apice, yenzah, denavita e gobeaute) e monta o reenvio do pedido inteiro ou dos itens de reshipment.items; se todas as guardas passam, executa POST /resend no Cosmos e registra na fila do Metabase (desde 2026-12-11 sem a planilha da marca; com PLANILHAS=on, também nela), e qualquer dúvida degrada para registro sem automação com o motivo em reason (recusa do Cosmos também: o registro é garantido por uma segunda postagem). Na apice, na yenzah e na denavita o registro confere o pedido no Data Mart (ADR-018): a NF, o CD e o valor da NF de reenvio vêm de lá, e o pedido sem NF de venda volta 422 ORDER_NOT_INVOICED, sem gravar nada. Vale o dedup de 24 h por marca e pedido; testMode: true percorre o caminho inteiro sem chamar o Cosmos nem gravar nada e devolve apiPreview. O orçamento interno da rota é de 150 s. Com o secret COTACAO_NO_BOT (2026-12-08), a transportadora do reenvio é cotada para o CEP de entrega antes do Cosmos, na API de cotação do site da Gobeaute (a do checkout, desde 2026-12-10; antes, a Intelipost): em simular, a decisão só vai ao log (e à resposta no modo de teste); em ligado, a original dos Correios (Sedex ou PAC) fica sem cotar, a que o site não trouxe para o CEP é trocada pela opção de menor frete do site, nenhuma opção registra sem automação (CARRIER_NO_COVERAGE; com retryNoCoverage true, responde CARRIER_NO_COVERAGE sem gravar nada), e o site sem resposta volta 424 CARRIER_QUOTE_UNAVAILABLE sem gravar nada. Quando a cotação roda antes da resposta (ligado, ou o modo de teste), a decisão volta no campo cotacao. Na denavita e na gobeaute, com REENVIO_NO_BLING=on (desligado por padrão; 2026-12-08), o pedido achado na Shopify tem o reenvio criado no Bling pelo app bling-resender, como no /api/sheets/append, em nome do e-mail do dono da gdk_ (ou do x-usuario-email, se vier): a NFD de devolução (pedida uma vez só por solicitação, 2026-12-09) e, logo depois, o pedido de reenvio, com SUCCESS quando sai. O reenvio que espera a NFD ser autorizada (o 202) é tentado de novo por até 25 s, e depois o cron do lote o termina, sem pedir outra NFD. O registro que degradou (o pedido não achado ou a Shopify fora) não vai ao Bling.",
     "routeHeader": "x-bot-secret",
     "params": [
       {
@@ -3747,7 +3747,7 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "handledBy",
           "type": "string",
           "required": false,
-          "description": "Responsável gravado na planilha e na fila (identifica o bot, ex.: \"Typebot\")."
+          "description": "Responsável gravado na fila (e na planilha, com PLANILHAS=on; identifica o bot, ex.: \"Typebot\")."
         },
         {
           "name": "sourceChannel",
@@ -3759,13 +3759,13 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "supportTicketId",
           "type": "string",
           "required": false,
-          "description": "ID do atendimento, gravado na planilha e na fila."
+          "description": "ID do atendimento, gravado na fila (e na planilha, com PLANILHAS=on)."
         },
         {
           "name": "notes",
           "type": "string",
           "required": false,
-          "description": "Comentários gerais da linha; a causa de uma degradação é anexada depois, com o prefixo [CXHub]. Vão à planilha e, só cifrados (observacoes_cifradas, com a CIFRA_CASO_KEY), à fila; sem a chave da cifra no app, ficam só na planilha."
+          "description": "Comentários gerais da linha; a causa de uma degradação é anexada depois, com o prefixo [CXHub]. Vão à fila só cifrados (observacoes_cifradas, com a CIFRA_CASO_KEY) e, com PLANILHAS=on, também à planilha; sem a chave da cifra no app, ficam fora da fila (com PLANILHAS=on, só na planilha)."
         },
         {
           "name": "externalRequestId",
@@ -3801,7 +3801,7 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "order.batchNumber",
           "type": "string",
           "required": false,
-          "description": "Lote do produto, gravado na planilha e na fila."
+          "description": "Lote do produto, gravado na fila (e na planilha, com PLANILHAS=on)."
         },
         {
           "name": "order.originWarehouse",
@@ -3831,7 +3831,7 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "reshipment.reason",
           "type": "string",
           "required": false,
-          "description": "Problema do produto; vai à planilha e à fila e é o motivo enviado ao Cosmos no reenvio."
+          "description": "Problema do produto; vai à fila (e à planilha, com PLANILHAS=on) e é o motivo enviado ao Cosmos no reenvio."
         },
         {
           "name": "reshipment.carrier.name",
@@ -3933,7 +3933,7 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "return.carrierTicketId",
           "type": "string",
           "required": false,
-          "description": "ID do ticket aberto com a transportadora, gravado na planilha e na fila."
+          "description": "ID do ticket aberto com a transportadora, gravado na fila (e na planilha, com PLANILHAS=on)."
         }
       ],
       "example": {
@@ -3980,7 +3980,7 @@ export const ENDPOINTS: Endpoint[] = [
     "responses": [
       {
         "status": 200,
-        "description": "SUCCESS: todas as guardas passaram, o Cosmos criou o reenvio (na denavita e na gobeaute com REENVIO_NO_BLING=on, o bling-resender o criou no Bling, ou outra solicitação do pedido já o tinha criado nas 24 h) e a solicitação entrou na fila e na planilha; não repita (repetir despacharia outra caixa).",
+        "description": "SUCCESS: todas as guardas passaram, o Cosmos criou o reenvio (na denavita e na gobeaute com REENVIO_NO_BLING=on, o bling-resender o criou no Bling, ou outra solicitação do pedido já o tinha criado nas 24 h) e a solicitação entrou na fila (e na planilha, com PLANILHAS=on); não repita (repetir despacharia outra caixa).",
         "fields": [
           {
             "name": "code",
@@ -4031,7 +4031,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 200,
-        "description": "SUCCESS_SHEETS_ONLY sem reason: marca sem Cosmos (apice, yenzah, denavita, gobeaute) com o pedido achado na Shopify; a solicitação só é registrada (fila e planilha; a gobeaute só na fila), que é o caminho normal dessas marcas; não repita. Na denavita e na gobeaute com REENVIO_NO_BLING=on, é o reenvio que ficou pendente no Bling (o CX Hub tenta sozinho por até 24 h) ou que não foi criado lá (a operação faz à mão); o message diz qual.",
+        "description": "SUCCESS_SHEETS_ONLY sem reason: marca sem Cosmos (apice, yenzah, denavita, gobeaute) com o pedido achado na Shopify; a solicitação só é registrada (na fila; com PLANILHAS=on, também na planilha, menos a gobeaute), que é o caminho normal dessas marcas; não repita. Na denavita e na gobeaute com REENVIO_NO_BLING=on, é o reenvio que ficou pendente no Bling (o CX Hub tenta sozinho por até 24 h) ou que não foi criado lá (a operação faz à mão); o message diz qual.",
         "fields": [
           {
             "name": "code",
@@ -4103,7 +4103,7 @@ export const ENDPOINTS: Endpoint[] = [
             "name": "reason",
             "type": "string",
             "required": true,
-            "description": "Por que não executou, em nome estável para o Typebot ramificar (nunca pelo message); se o registro também falhou, o reason do registro (SHEET_WRITE_FAILED, ROW_UNCERTAIN, RECORD_UNAVAILABLE) prevalece sobre o da guarda. Todos os valores de AlertReason:\n- GATE_CLOSED: o BOT_RESEND_SECRET falta no ambiente; só vai ao aviso do Slack, porque o 503 da porta fechada não traz reason.\n- INVALID_PAYLOAD: corpo inválido (JSON torto, marca ausente ou não aceita, testMode não booleano, sem order.ecommerceOrderId fora do teste), respondido com 400 e solicitação descartada, então corrija e reenvie.\n- INVALID_ITEMS: reenvio parcial com lista vazia ou itens que não conferem com o pedido, respondido com 422 sem gravar nada, então corrija os itens e reenvie.\n- ORDER_NOT_INVOICED: apice, yenzah ou denavita, e o Data Mart respondeu que o pedido não tem NF de venda (ADR-018), respondido com 422 sem gravar nada e sem aviso ao time, então diga à cliente que o pedido ainda não foi faturado.\n- COSMOS_UNAVAILABLE: o Cosmos ficou inacessível ou mal configurado depois das retentativas, a solicitação foi registrada sem automação e o time foi avisado.\n- SHOPIFY_UNAVAILABLE: marca sem Cosmos e o gateway da Shopify falhou, a solicitação foi registrada com o que o bot mandou e o time foi avisado.\n- ORDER_NOT_FOUND: o pedido não foi achado no Cosmos (ou, nas marcas sem Cosmos, na Shopify nem no Data Mart), a linha ficou para tratativa manual e não há aviso, então confirme o número com a cliente.\n- NOT_ELIGIBLE: o pedido não é elegível à automação (pedido da Shopify, só brindes ou extras que não são brinde) e foi registrado sem automação, sem aviso.\n- CARRIER_UNRESOLVED: a transportadora não está no mapa da marca e o pedido não trouxe ID de transportadora, registrado sem automação com aviso ao time.\n- CARRIER_NO_COVERAGE: com COTACAO_NO_BOT ligado, a cotação do site não trouxe nenhuma transportadora para o CEP de entrega (ou só trouxe as que não estão no mapa do CX Hub), registrado sem automação e sem aviso, porque é dado do endereço, então confira o CEP com a cliente (com retryNoCoverage true, nada é registrado: veja o 200 CARRIER_NO_COVERAGE).\n- CARRIER_QUOTE_UNAVAILABLE: com COTACAO_NO_BOT ligado, a cotação do site ficou sem resposta (sem a COTACAO_GOBEAUTE_API_KEY, chave recusada, limite, 5xx ou tempo, depois de uma nova tentativa), respondido com 424 sem gravar nada e com aviso ao time; repetir é seguro.\n- CARRIER_DISABLED: a transportadora do reenvio é um serviço desativado (hoje só a DiasLog SP: o CD SP fechou em 03/2026). Com COTACAO_NO_BOT ligado, a cotação já a troca pela de menor frete (ou responde CARRIER_NO_COVERAGE); sem a cotação, o reenvio é registrado sem automação, sem aviso e com o motivo nos comentários da linha, e quem trata a linha cria o reenvio por outra transportadora.\n- AUTOMATION_DATA_MISSING: os dados para o Cosmos não foram montados a partir do pedido, registrado sem automação com aviso ao time.\n- CARRIER_ID_MISSING: a transportadora ficou sem ID no Cosmos, registrado sem automação com aviso ao time.\n- NO_RESEND_ITEMS: nenhum item de reenvio foi resolvido no pedido, registrado sem automação com aviso ao time.\n- PRODUCT_ID_MISSING: um item ficou sem ID de produto no Cosmos (SKU sem cadastro), registrado sem automação com aviso ao time.\n- ORDER_ADDRESS_NO_CEP: o endereço do próprio pedido está sem CEP, registrado sem automação com aviso ao time.\n- NEW_ADDRESS_INCOMPLETE: troca de endereço com campo faltando (o message diz qual), registrado sem automação e sem aviso, porque é dado a coletar com a cliente.\n- NEW_ADDRESS_CEP_INVALID: troca de endereço com CEP que não tem 8 dígitos, registrado sem automação e sem aviso, então peça o CEP de novo.\n- AUTOMATION_OFF: a execução está desligada (BOT_RESEND_EXECUTE=off no ambiente ou executeResend false no corpo), registrado sem automação e sem aviso.\n- INTERNAL_ERROR: exceção inesperada no CX Hub, que com 200 foi registrada sem automação e com 500 não gravou nada, com aviso ao time nos dois casos.\n- ERP_REFUSED: o Cosmos recusou o reenvio ou não respondeu (aí a remessa pode ter saído), e o CX Hub garantiu a linha sem automação e avisou o time, então não repita.\n- ROW_UNCERTAIN: a linha entrou na planilha mas a entrada na fila do Metabase não foi confirmada (na gobeaute, só a fila ficou incerta), então não repita.\n- RECORD_UNAVAILABLE: o registro não foi feito (fila ou planilha sem configuração, dedup sem leitura ou fila recusou), e com sentToAPI false pode repetir, com true a remessa já saiu e não deve repetir.\n- TEST_MODE_VIOLATION: o modo de teste recebeu resposta de fluxo real, respondido com 502, e um reenvio pode ter saído, então pare e avise o time.\n- GOLD_UPDATE_FAILED: só existe nos avisos de outras rotas (atualização da gold) e não aparece nesta resposta.\n- GOLD_UPDATE_NO_CASE: só existe nos avisos de outras rotas (nenhum caso na gold casou com o pedido) e não aparece nesta resposta.\n- BLING_UNAVAILABLE: só existe nos avisos (o reenvio no Bling da denavita e da gobeaute não sai: o bling-resender sem configuração, a chave recusada, ou o reenvio pendente há 24 h) e não aparece nesta resposta.\n- SHEET_WRITE_FAILED: a solicitação entrou (ou pode ter entrado) na fila do Metabase mas a linha não chegou à planilha, e o suporte repõe, então não repita.\n- SHEET_ROW_NOT_FOUND: só existe nos avisos da gestão de reembolso e não aparece nesta resposta.",
+            "description": "Por que não executou, em nome estável para o Typebot ramificar (nunca pelo message); se o registro também falhou, o reason do registro (SHEET_WRITE_FAILED, ROW_UNCERTAIN, RECORD_UNAVAILABLE) prevalece sobre o da guarda. Todos os valores de AlertReason:\n- GATE_CLOSED: o BOT_RESEND_SECRET falta no ambiente; só vai ao aviso do Slack, porque o 503 da porta fechada não traz reason.\n- INVALID_PAYLOAD: corpo inválido (JSON torto, marca ausente ou não aceita, testMode não booleano, sem order.ecommerceOrderId fora do teste), respondido com 400 e solicitação descartada, então corrija e reenvie.\n- INVALID_ITEMS: reenvio parcial com lista vazia ou itens que não conferem com o pedido, respondido com 422 sem gravar nada, então corrija os itens e reenvie.\n- ORDER_NOT_INVOICED: apice, yenzah ou denavita, e o Data Mart respondeu que o pedido não tem NF de venda (ADR-018), respondido com 422 sem gravar nada e sem aviso ao time, então diga à cliente que o pedido ainda não foi faturado.\n- COSMOS_UNAVAILABLE: o Cosmos ficou inacessível ou mal configurado depois das retentativas, a solicitação foi registrada sem automação e o time foi avisado.\n- SHOPIFY_UNAVAILABLE: marca sem Cosmos e o gateway da Shopify falhou, a solicitação foi registrada com o que o bot mandou e o time foi avisado.\n- ORDER_NOT_FOUND: o pedido não foi achado no Cosmos (ou, nas marcas sem Cosmos, na Shopify nem no Data Mart), a linha ficou para tratativa manual e não há aviso, então confirme o número com a cliente.\n- NOT_ELIGIBLE: o pedido não é elegível à automação (pedido da Shopify, só brindes ou extras que não são brinde) e foi registrado sem automação, sem aviso.\n- CARRIER_UNRESOLVED: a transportadora não está no mapa da marca e o pedido não trouxe ID de transportadora, registrado sem automação com aviso ao time.\n- CARRIER_NO_COVERAGE: com COTACAO_NO_BOT ligado, a cotação do site não trouxe nenhuma transportadora para o CEP de entrega (ou só trouxe as que não estão no mapa do CX Hub), registrado sem automação e sem aviso, porque é dado do endereço, então confira o CEP com a cliente (com retryNoCoverage true, nada é registrado: veja o 200 CARRIER_NO_COVERAGE).\n- CARRIER_QUOTE_UNAVAILABLE: com COTACAO_NO_BOT ligado, a cotação do site ficou sem resposta (sem a COTACAO_GOBEAUTE_API_KEY, chave recusada, limite, 5xx ou tempo, depois de uma nova tentativa), respondido com 424 sem gravar nada e com aviso ao time; repetir é seguro.\n- CARRIER_DISABLED: a transportadora do reenvio é um serviço desativado (hoje só a DiasLog SP: o CD SP fechou em 03/2026). Com COTACAO_NO_BOT ligado, a cotação já a troca pela de menor frete (ou responde CARRIER_NO_COVERAGE); sem a cotação, o reenvio é registrado sem automação, sem aviso e com o motivo nos comentários da linha, e quem trata a linha cria o reenvio por outra transportadora.\n- AUTOMATION_DATA_MISSING: os dados para o Cosmos não foram montados a partir do pedido, registrado sem automação com aviso ao time.\n- CARRIER_ID_MISSING: a transportadora ficou sem ID no Cosmos, registrado sem automação com aviso ao time.\n- NO_RESEND_ITEMS: nenhum item de reenvio foi resolvido no pedido, registrado sem automação com aviso ao time.\n- PRODUCT_ID_MISSING: um item ficou sem ID de produto no Cosmos (SKU sem cadastro), registrado sem automação com aviso ao time.\n- ORDER_ADDRESS_NO_CEP: o endereço do próprio pedido está sem CEP, registrado sem automação com aviso ao time.\n- NEW_ADDRESS_INCOMPLETE: troca de endereço com campo faltando (o message diz qual), registrado sem automação e sem aviso, porque é dado a coletar com a cliente.\n- NEW_ADDRESS_CEP_INVALID: troca de endereço com CEP que não tem 8 dígitos, registrado sem automação e sem aviso, então peça o CEP de novo.\n- AUTOMATION_OFF: a execução está desligada (BOT_RESEND_EXECUTE=off no ambiente ou executeResend false no corpo), registrado sem automação e sem aviso.\n- INTERNAL_ERROR: exceção inesperada no CX Hub, que com 200 foi registrada sem automação e com 500 não gravou nada, com aviso ao time nos dois casos.\n- ERP_REFUSED: o Cosmos recusou o reenvio ou não respondeu (aí a remessa pode ter saído), e o CX Hub garantiu a linha sem automação e avisou o time, então não repita.\n- ROW_UNCERTAIN: a entrada na fila do Metabase não foi confirmada (com PLANILHAS=on, a linha entrou na planilha; com as planilhas desligadas e na gobeaute, só a fila ficou incerta), então não repita.\n- RECORD_UNAVAILABLE: o registro não foi feito (fila sem configuração, ou a planilha com PLANILHAS=on, dedup sem leitura ou fila recusou), e com sentToAPI false pode repetir, com true a remessa já saiu e não deve repetir.\n- TEST_MODE_VIOLATION: o modo de teste recebeu resposta de fluxo real, respondido com 502, e um reenvio pode ter saído, então pare e avise o time.\n- GOLD_UPDATE_FAILED: só existe nos avisos de outras rotas (atualização da gold) e não aparece nesta resposta.\n- GOLD_UPDATE_NO_CASE: só existe nos avisos de outras rotas (nenhum caso na gold casou com o pedido) e não aparece nesta resposta.\n- BLING_UNAVAILABLE: só existe nos avisos (o reenvio no Bling da denavita e da gobeaute não sai: o bling-resender sem configuração, a chave recusada, ou o reenvio pendente há 24 h) e não aparece nesta resposta.\n- SHEET_WRITE_FAILED: só com PLANILHAS=on (desde 2026-12-11 as planilhas estão desligadas, e este valor não aparece): a solicitação entrou (ou pode ter entrado) na fila do Metabase mas a linha não chegou à planilha, e o suporte repõe, então não repita.\n- SHEET_ROW_NOT_FOUND: só existe nos avisos da gestão de reembolso, com PLANILHAS=on, e não aparece nesta resposta.",
             "enum": [
               "GATE_CLOSED",
               "INVALID_PAYLOAD",
@@ -4252,7 +4252,7 @@ export const ENDPOINTS: Endpoint[] = [
             "name": "apiPreview.valorReenvio",
             "type": "string",
             "required": "condicional",
-            "description": "Valor do reenvio como vai à planilha (ex.: \"65,00\")."
+            "description": "Valor do reenvio no formato do registro (ex.: \"65,00\")."
           },
           {
             "name": "apiPreview.cotacao",
@@ -4527,7 +4527,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 200,
-        "description": "SHEETS_ERROR com reason SHEET_WRITE_FAILED: a solicitação entrou (ou pode ter entrado) na fila do Metabase, mas a linha não chegou à planilha ou entrou sem as fórmulas; o suporte já foi avisado; não repita.",
+        "description": "Só com PLANILHAS=on (desde 2026-12-11 as planilhas estão desligadas, e esta resposta não acontece). SHEETS_ERROR com reason SHEET_WRITE_FAILED: a solicitação entrou (ou pode ter entrado) na fila do Metabase, mas a linha não chegou à planilha ou entrou sem as fórmulas; o suporte já foi avisado; não repita.",
         "fields": [
           {
             "name": "code",
@@ -4582,7 +4582,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 200,
-        "description": "SHEETS_ERROR com reason ROW_UNCERTAIN: a linha entrou na planilha, mas a entrada na fila do Metabase não foi confirmada (na gobeaute, só a fila ficou incerta); o time é avisado; não repita.",
+        "description": "SHEETS_ERROR com reason ROW_UNCERTAIN: a entrada na fila do Metabase não foi confirmada (o código fica SHEETS_ERROR por contrato: desde 2026-12-11, com as planilhas desligadas, só a fila ficou incerta; com PLANILHAS=on, a linha entrou na planilha); o time é avisado; não repita.",
         "fields": [
           {
             "name": "code",
@@ -4623,7 +4623,7 @@ export const ENDPOINTS: Endpoint[] = [
         ],
         "example": {
           "code": "SHEETS_ERROR",
-          "message": "A solicitação foi registrada na planilha, mas não deu para confirmar a entrada na fila do Metabase (a fila respondeu HTTP 502). NÃO repita a solicitação: avise o suporte.",
+          "message": "Não deu para confirmar a entrada da solicitação na fila do Metabase (a fila respondeu HTTP 502). NÃO repita a solicitação: confira na lista de reenvios em alguns minutos ou avise o suporte.",
           "sentToAPI": false,
           "reason": "ROW_UNCERTAIN",
           "idSolicitacao": "8c5e2f4a-1b3d-4f6e-9a7c-0d2e4b6f8a10"
@@ -5010,7 +5010,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 503,
-        "description": "Registro indisponível: fila ou planilha sem configuração (fora do modo de teste), ou o dedup (ou a checagem do crossDedup) não conseguiu ler a fila (com o Data Mart fora, vale só a fila); nada foi registrado nem enviado e o time é avisado (a falha da checagem do crossDedup vai só ao log); pode repetir.",
+        "description": "Registro indisponível: fila sem configuração (ou a planilha, com PLANILHAS=on; fora do modo de teste), ou o dedup (ou a checagem do crossDedup) não conseguiu ler a fila (com o Data Mart fora, vale só a fila); nada foi registrado nem enviado e o time é avisado (a falha da checagem do crossDedup vai só ao log); pode repetir.",
         "fields": [
           {
             "name": "code",
@@ -5053,7 +5053,7 @@ export const ENDPOINTS: Endpoint[] = [
     ],
     "notes": [
       "Decida pelo code e pelo reason do corpo, nunca pelo status HTTP nem pelo texto do message: DUPLICATE_RESEND, OUT_OF_STOCK e SHEETS_ERROR chegam como 200, e o message muda de redação.",
-      "Ordem das checagens: segredo configurado (503) → x-bot-secret (401) → JSON (400) → brand presente e aceita (400) → testMode booleano (400) → order.ecommerceOrderId fora do teste (400) → reenvio parcial com itens (422) → com crossDedup true, o reembolso do pedido nas 24 h (REFUND_EXISTS, ou 503 se o registro não responder) → busca do pedido e guardas → com COTACAO_NO_BOT ligado, a cotação na Intelipost (424 CARRIER_QUOTE_UNAVAILABLE, ou o registro sem automação CARRIER_NO_COVERAGE; com retryNoCoverage true, 200 CARRIER_NO_COVERAGE sem gravar) → no registro: dedup (DUPLICATE_RESEND) → com travaChargeback true, o chargeback do pedido (CHARGEBACK_EXISTS, 2026-12-04) → Cosmos (na denavita e na gobeaute com REENVIO_NO_BLING=on, o Bling) → fila → planilha.",
+      "Ordem das checagens: segredo configurado (503) → x-bot-secret (401) → JSON (400) → brand presente e aceita (400) → testMode booleano (400) → order.ecommerceOrderId fora do teste (400) → reenvio parcial com itens (422) → com crossDedup true, o reembolso do pedido nas 24 h (REFUND_EXISTS, ou 503 se o registro não responder) → busca do pedido e guardas → com COTACAO_NO_BOT ligado, a cotação na Intelipost (424 CARRIER_QUOTE_UNAVAILABLE, ou o registro sem automação CARRIER_NO_COVERAGE; com retryNoCoverage true, 200 CARRIER_NO_COVERAGE sem gravar) → no registro: dedup (DUPLICATE_RESEND) → com travaChargeback true, o chargeback do pedido (CHARGEBACK_EXISTS, 2026-12-04) → Cosmos (na denavita e na gobeaute com REENVIO_NO_BLING=on, o Bling) → fila → planilha (só com PLANILHAS=on).",
       "Cotação do frete (COTACAO_NO_BOT, 2026-12-08, decisão deste app): só no reenvio que iria ao Cosmos, depois das guardas. Desde 2026-12-10 é a API de cotação do site da Gobeaute, a mesma do checkout (POST cotacao.gobeaute.com.br/api/v1/quote/{marca}, com a chave COTACAO_GOBEAUTE_API_KEY no x-api-key), porque a Intelipost dava respostas inconsistentes; de 08 a 10/12 era a Intelipost pelo GoAccess. Uma pergunta por reenvio, com o CEP de entrega e os SKUs, com o peso da remessa do pedido no Data Mart (sem ela, 1 kg); o CD de origem quem escolhe é o site. O site só devolve o que o checkout venderia para o CEP: a melhor opção de cada modalidade (Normal e Expresso). A original dos Correios (Sedex ou PAC) fica sempre, sem perguntar, porque os Correios atendem todo CEP. A original que o site trouxe segue; a que ele não trouxe é trocada pela opção de menor frete do site que tem cadastro no mapa do CX Hub (empate: o menor prazo), e os comentários da linha ganham \"Original X não atende o CEP 01310-xxx na cotação do site; reenvio por Y (cotação: frete R$ 6,90, 3 dias)\". A resposta do site (inclusive a sem nenhuma opção) vale 3 dias para a mesma marca e o mesmo CEP, inclusive em outro pedido; a falta de resposta nunca é guardada, e o 5xx, o 429 e o tempo esgotado têm uma nova tentativa. Em simular, a cotação roda depois da resposta e não muda nada; no modo de teste, roda antes e a decisão vem no cotacao e no apiPreview.cotacao. Desligado, ou sem o secret, nada muda. Os serviços desativados (hoje só a DiasLog SP, desde 2026-12-08: o CD SP fechou em 03/2026) nunca são escolhidos, nem quando o site os traz: a original desativada vai à troca (porque: desativada), e a anotação diz \"Original X: DiasLog SP desativada (CD SP fechado em 03/2026); reenvio por Y (…)\", sem o CEP. Sem a cotação, o reenvio com ela é registrado sem automação (reason CARRIER_DISABLED). A cotação usa o que sobra da fase do Cosmos (até 25 s), sem tocar na reserva das postagens: o orçamento de 150 s não muda.",
       "A decisão da cotação na resposta (cotacao, 2026-12-08, pedido do extravios-gobeaute): sempre que a cotação roda antes da resposta (COTACAO_NO_BOT ligado, ou o modo de teste), toda resposta que sai depois dela traz o campo cotacao (o sucesso, o registro sem automação, o DUPLICATE_RESEND, o CARRIER_NO_COVERAGE e o 424), menos o CHARGEBACK_EXISTS, que volta sozinho. Nunca leva o CEP nem a chave. Em simular fora do modo de teste não vem, e as marcas sem Cosmos não são cotadas.",
       "retryNoCoverage (2026-12-08, decisão deste app): é opcional porque o Typebot e a tela tratam o \"nenhuma atende\" pelo registro sem automação (reason CARRIER_NO_COVERAGE); quem manda é o extravios-gobeaute, que prefere tentar de novo a deixar uma linha para tratativa manual.",
@@ -5130,7 +5130,7 @@ export const ENDPOINTS: Endpoint[] = [
     "path": "/api/refund/submit",
     "tag": "Reembolso",
     "summary": "Registra uma solicitação de reembolso",
-    "description": "Confere os campos obrigatórios, barra o reembolso do mesmo pedido feito nas últimas 24 h (fila + raw; com o Data Mart fora, só a fila, com a janela 30 min maior), entrega o caso REEMBOLSO à fila do Metabase (o lote o leva à DAG em até 10 min) e, só depois, grava a linha na planilha da marca. A Gobeaute não tem planilha: o registro dela termina na fila. A chave Pix (pixKey) é gravada na planilha de toda marca com planilha, como veio (nunca recusada por formato); só vai normalizada quando vem o pixKeyType e a chave bate com ele. Na apice, na yenzah e na denavita (ADR-018), junto do dedup, o pedido é conferido no Data Mart: pedido sem NF de venda é recusado com 422, e a NF e o CD do Data Mart entram no lugar dos que vieram (o que o /api/datamart/order-context mostra). Não existe modo de teste: toda chamada válida registra de verdade. Com a trava REGISTRAR_FALHA_DA_TELA=on (desligada por padrão; 2026-11-27), o reembolso da tela que não deu certo também é registrada, sem execução, e a nova tentativa manda o idSolicitacao dela (veja a resposta REGISTRADO_SEM_EXECUCAO). Com crossDedup true (2026-11-30), o pedido que já tem reenvio nas 24 h não é registrado (RESEND_EXISTS).",
+    "description": "Confere os campos obrigatórios, barra o reembolso do mesmo pedido feito nas últimas 24 h (fila + raw; com o Data Mart fora, só a fila, com a janela 30 min maior), entrega o caso REEMBOLSO à fila do Metabase (o lote o leva à DAG em até 10 min), e o registro termina na fila: desde 2026-12-11 as planilhas das marcas estão desligadas (com PLANILHAS=on, só depois da fila a linha vai à planilha da marca, menos na Gobeaute, que nunca teve planilha). A chave Pix (pixKey) vai à fila só cifrada (e, com PLANILHAS=on, à planilha de toda marca com planilha), como veio (nunca recusada por formato); só vai normalizada quando vem o pixKeyType e a chave bate com ele. Na apice, na yenzah e na denavita (ADR-018), junto do dedup, o pedido é conferido no Data Mart: pedido sem NF de venda é recusado com 422, e a NF e o CD do Data Mart entram no lugar dos que vieram (o que o /api/datamart/order-context mostra). Não existe modo de teste: toda chamada válida registra de verdade. Com a trava REGISTRAR_FALHA_DA_TELA=on (desligada por padrão; 2026-11-27), o reembolso da tela que não deu certo também é registrada, sem execução, e a nova tentativa manda o idSolicitacao dela (veja a resposta REGISTRADO_SEM_EXECUCAO). Com crossDedup true (2026-11-30), o pedido que já tem reenvio nas 24 h não é registrado (RESEND_EXISTS).",
     "routeHeader": null,
     "params": [],
     "requestBody": {
@@ -5212,13 +5212,13 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "data.customerName",
           "type": "string",
           "required": true,
-          "description": "Nome do cliente; vai só para a planilha, nunca para a fila."
+          "description": "Nome do cliente; nunca vai para a fila. Só a planilha o gravava: desde 2026-12-11 (planilhas desligadas) não é guardado, e com PLANILHAS=on volta a ir à planilha."
         },
         {
           "name": "data.invoiceNumber",
           "type": "string",
           "required": true,
-          "description": "Número da NF do pedido. Na apice, na yenzah e na denavita a planilha grava a NF de venda do Data Mart ou, sem ela, a do metacampo custom.nf_numero da Shopify (yenzah) ou a da Intelipost ao vivo; a que veio e difere só vai para o log, e fica quando a NF não dá para conferir (o Data Mart, a Shopify ou a Intelipost ao vivo não responderam, a NF já emitida ainda não chegou ao Data Mart, ou o Tiny só tem o pedido cancelado). O pedido pago e cancelado na Shopify antes de faturar (sem NF em fonte nenhuma e sem remessa na Intelipost) é gravado com a NF \"0\", seja qual for a que veio (decisão de 2026-12-04). Nas 6 marcas do Cosmos, a NF que vier vazia, \"-\" ou \"na\" (o pedido do Cosmos V3 chega sem ela) é trocada pela da primeira remessa da Intelipost no Data Mart ou, sem ela, pela do metacampo da Shopify ou pela da Intelipost ao vivo, sem os zeros à esquerda; sem nenhuma, fica a que veio."
+          "description": "Número da NF do pedido. Na apice, na yenzah e na denavita o registro grava a NF de venda do Data Mart ou, sem ela, a do metacampo custom.nf_numero da Shopify (yenzah) ou a da Intelipost ao vivo; a que veio e difere só vai para o log, e fica quando a NF não dá para conferir (o Data Mart, a Shopify ou a Intelipost ao vivo não responderam, a NF já emitida ainda não chegou ao Data Mart, ou o Tiny só tem o pedido cancelado). O pedido pago e cancelado na Shopify antes de faturar (sem NF em fonte nenhuma e sem remessa na Intelipost) é gravado com a NF \"0\", seja qual for a que veio (decisão de 2026-12-04). Nas 6 marcas do Cosmos, a NF que vier vazia, \"-\" ou \"na\" (o pedido do Cosmos V3 chega sem ela) é trocada pela da primeira remessa da Intelipost no Data Mart ou, sem ela, pela do metacampo da Shopify ou pela da Intelipost ao vivo, sem os zeros à esquerda; sem nenhuma, fica a que veio."
         },
         {
           "name": "data.nfeAccessKey",
@@ -5302,19 +5302,19 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "data.notes",
           "type": "string | null",
           "required": false,
-          "description": "Observações do agente; vão à planilha e, só cifradas (observacoes_cifradas, AES-256-GCM com a CIFRA_CASO_KEY), à fila. Sem a chave da cifra no app, ficam só na planilha. Na apice, o que não deu para conferir no Data Mart ganha uma nota na frente com o motivo, como [CD/NF NÃO CONFERIDOS: DATA MART SEM RESPOSTA] ou [NF NÃO CONFERIDA: AINDA FORA DO DATA MART]; a planilha de reembolso da yenzah e da denavita não tem observações, e lá elas (com a nota) vão só à fila, cifradas."
+          "description": "Observações do agente; vão à fila só cifradas (observacoes_cifradas, AES-256-GCM com a CIFRA_CASO_KEY) e, com PLANILHAS=on, também à planilha. Sem a chave da cifra no app, ficam fora da fila (com PLANILHAS=on, só na planilha). Na apice, o que não deu para conferir no Data Mart ganha uma nota na frente com o motivo, como [CD/NF NÃO CONFERIDOS: DATA MART SEM RESPOSTA] ou [NF NÃO CONFERIDA: AINDA FORA DO DATA MART]; a planilha de reembolso da yenzah e da denavita não tem observações, e lá elas (com a nota) vão só à fila, cifradas."
         },
         {
           "name": "data.damagePhotoSent",
           "type": "boolean | null",
           "required": false,
-          "description": "Com o motivo \"Avaria informada pelo cliente\": true quando o cliente mandou foto da caixa ou do produto, false quando não mandou. Vai à fila do Metabase como foto_avaria (a coluna da gold, para o controle de ressarcimento); a planilha não muda. Opcional: sem ele, com null ou com um valor que não é booleano, o caso vai sem o campo."
+          "description": "Com o motivo \"Avaria informada pelo cliente\": true quando o cliente mandou foto da caixa ou do produto, false quando não mandou. Vai à fila do Metabase como foto_avaria (a coluna da gold, para o controle de ressarcimento); nunca à planilha. Opcional: sem ele, com null ou com um valor que não é booleano, o caso vai sem o campo."
         },
         {
           "name": "data.pixKey",
           "type": "string | null",
           "required": false,
-          "description": "Chave Pix da cliente, como a agente digitou. É gravada na planilha, em toda marca com planilha (todas menos a gobeaute, que não a lê), e vai à fila só cifrada (chave_pix_cifrada, AES-256-GCM com a CIFRA_CASO_KEY; sem a chave da cifra no app, fica fora da fila). Nunca vai ao log. Aceita qualquer texto: com trim() e sem recusa por formato. Só é normalizada quando vem o pixKeyType e a chave vale para ele (CPF e CNPJ só com dígitos, e-mail em minúsculas, celular +55…, aleatória em minúsculas com hífens). Na lescent, bysamia, aua, barbours e rituaria vai para a coluna \"Recebimento - Chave Pix\"; na kokeshi, cuja planilha está deslocada, vai no fim da célula de Observações da linha (\"Chave Pix: …\"). Vazia passa, a não ser na apice, yenzah e denavita com a env CHAVE_PIX_OBRIGATORIA on (desligada neste app); nas 6 marcas do Cosmos é sempre opcional."
+          "description": "Chave Pix da cliente, como a agente digitou. Vai à fila só cifrada (chave_pix_cifrada, AES-256-GCM com a CIFRA_CASO_KEY; sem a chave da cifra no app, fica fora da fila) e, com PLANILHAS=on, é gravada também na planilha, em toda marca com planilha (todas menos a gobeaute, que não a lê). Nunca vai ao log. Aceita qualquer texto: com trim() e sem recusa por formato. Só é normalizada quando vem o pixKeyType e a chave vale para ele (CPF e CNPJ só com dígitos, e-mail em minúsculas, celular +55…, aleatória em minúsculas com hífens). Com PLANILHAS=on, na lescent, bysamia, aua, barbours e rituaria vai para a coluna \"Recebimento - Chave Pix\"; na kokeshi, cuja planilha está deslocada, vai no fim da célula de Observações da linha (\"Chave Pix: …\"). Vazia passa, a não ser na apice, yenzah e denavita com a env CHAVE_PIX_OBRIGATORIA on (desligada neste app); nas 6 marcas do Cosmos é sempre opcional."
         },
         {
           "name": "data.pixKeyType",
@@ -5360,7 +5360,7 @@ export const ENDPOINTS: Endpoint[] = [
     "responses": [
       {
         "status": 200,
-        "description": "SUCCESS: o caso entrou na fila e a linha na planilha (na Gobeaute, só a fila). Não repita.",
+        "description": "SUCCESS: o caso entrou na fila (com PLANILHAS=on, também a linha na planilha, menos na Gobeaute). Não repita.",
         "fields": [
           {
             "name": "code",
@@ -5467,7 +5467,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 200,
-        "description": "SHEETS_ERROR sem reason: a fila recusou o caso, nada foi gravado (nem fila nem planilha) e pode repetir (com a trava REGISTRAR_FALHA_DA_TELA, a linha vai e a resposta é o API_TIMEOUT abaixo); se o motivo for \"fora do contrato da DAG\", corrija o corpo antes.",
+        "description": "SHEETS_ERROR sem reason: a fila recusou o caso, nada foi gravado e pode repetir (com PLANILHAS=on e a trava REGISTRAR_FALHA_DA_TELA, a linha vai e a resposta é o API_TIMEOUT abaixo); se o motivo for \"fora do contrato da DAG\", corrija o corpo antes.",
         "fields": [
           {
             "name": "code",
@@ -5492,7 +5492,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 200,
-        "description": "SHEETS_ERROR com reason SHEET_WRITE_FAILED: o caso entrou (ou pode ter entrado) na fila, mas a planilha falhou ou ficou sem as fórmulas de prazo e SLA; a solicitação ESTÁ registrada, NÃO repita (o suporte é avisado).",
+        "description": "Só com PLANILHAS=on (desde 2026-12-11 as planilhas estão desligadas, e esta resposta não acontece). SHEETS_ERROR com reason SHEET_WRITE_FAILED: o caso entrou (ou pode ter entrado) na fila, mas a planilha falhou ou ficou sem as fórmulas de prazo e SLA; a solicitação ESTÁ registrada, NÃO repita (o suporte é avisado).",
         "fields": [
           {
             "name": "code",
@@ -5534,7 +5534,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 504,
-        "description": "API_TIMEOUT (marcas com planilha): a linha foi gravada na planilha, mas a entrada na fila não pôde ser confirmada ou, com a trava REGISTRAR_FALHA_DA_TELA, a fila a recusou; NÃO repita, avise o suporte.",
+        "description": "Só com PLANILHAS=on (marcas com planilha): a linha foi gravada na planilha, mas a entrada na fila não pôde ser confirmada ou, com a trava REGISTRAR_FALHA_DA_TELA, a fila a recusou; NÃO repita, avise o suporte.",
         "fields": [
           {
             "name": "code",
@@ -5566,7 +5566,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 504,
-        "description": "API_TIMEOUT (gobeaute, sem planilha): a entrada na fila não pôde ser confirmada; NÃO repita, confira a lista de reembolsos em alguns minutos.",
+        "description": "API_TIMEOUT sem planilha (toda marca desde 2026-12-11, com as planilhas desligadas; com PLANILHAS=on, só a gobeaute): a entrada na fila não pôde ser confirmada; NÃO repita, confira a lista de reembolsos em alguns minutos.",
         "fields": [
           {
             "name": "code",
@@ -5822,7 +5822,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 503,
-        "description": "UNKNOWN_ERROR: falta configuração do app (fila ou planilha da marca); recusado antes do dedup, nada registrado, pode repetir depois de configurar.",
+        "description": "UNKNOWN_ERROR: falta configuração do app (a fila, ou a planilha da marca com PLANILHAS=on); recusado antes do dedup, nada registrado, pode repetir depois de configurar.",
         "fields": [
           {
             "name": "code",
@@ -5901,16 +5901,17 @@ export const ENDPOINTS: Endpoint[] = [
       "Decida pelo code (e pelo reason), não só pelo HTTP: DUPLICATE_REFUND e os dois SHEETS_ERROR vêm com 200.",
       "crossDedup (2026-11-30, decisão deste app): reenvio e reembolso do mesmo pedido não andam juntos. É opcional porque a tela do CX Hub não conhece o RESEND_EXISTS (mostraria \"erro de conexão\"); quem manda é o extravios-gobeaute. A checagem roda antes do dedup do reembolso; o espelho no /api/reenvio/bot é o REFUND_EXISTS.",
       "Só brand, data, idSolicitacao, crossDedup e travaChargeback são lidos; outros campos no topo (ex.: assincrono) e campos extras em data são ignorados.",
-      "O reembolso sem execução (trava REGISTRAR_FALHA_DA_TELA=on, desligada por padrão; 2026-11-27): os 422 (pedido sem NF, pedido da Gocreators sem NF, chave Pix exigida e ausente), o 503 do dedup fora do ar e a fila que recusa deixam de terminar sem registro. O caso vai à fila com status_execucao Cancelado e responsavel_execucao \"CX Hub\", fora dos indicadores e do dedup; a linha vai à planilha com a nota [CXHub] <status>: <o que fazer> nas observações e o status na coluna de onde o financeiro decide o que pagar (a de status das 6 do Cosmos, \"Status Reembolso\" na yenzah e na denavita, que não têm observações). A apice fica de fora (2026-12-07, a mesma regra do reenvio das marcas sem Cosmos): a linha com a nota \"Envie de novo pela Central\" fazia a agente mandar de novo, e lá a falha volta sem registro. A nova tentativa (com o idSolicitacao ou, sem ele, pelo pedido: o caso sem execução mais recente dele nas últimas 24 h, 2026-12-07) atualiza o mesmo caso (Pendente) e reescreve a mesma linha, com o status limpo. A chave Pix recusada não vai para a linha. O reembolso do Bot fica de fora. Antes de ligar: alinhar com o financeiro o texto do status, e os indicadores (Monitor da Black, backoffice) precisam ignorar o Cancelado do \"CX Hub\".",
+      "O reembolso sem execução (trava REGISTRAR_FALHA_DA_TELA=on, desligada por padrão; 2026-11-27): os 422 (pedido sem NF, pedido da Gocreators sem NF, chave Pix exigida e ausente), o 503 do dedup fora do ar e a fila que recusa deixam de terminar sem registro. O caso vai à fila com status_execucao Cancelado e responsavel_execucao \"CX Hub\", fora dos indicadores e do dedup; com PLANILHAS=on, a linha vai à planilha com a nota [CXHub] <status>: <o que fazer> nas observações e o status na coluna de onde o financeiro decide o que pagar (a de status das 6 do Cosmos, \"Status Reembolso\" na yenzah e na denavita, que não têm observações). A apice fica de fora (2026-12-07, a mesma regra do reenvio das marcas sem Cosmos): a linha com a nota \"Envie de novo pela Central\" fazia a agente mandar de novo, e lá a falha volta sem registro. A nova tentativa (com o idSolicitacao ou, sem ele, pelo pedido: o caso sem execução mais recente dele nas últimas 24 h, 2026-12-07) atualiza o mesmo caso (Pendente) e, com PLANILHAS=on, reescreve a mesma linha, com o status limpo. A chave Pix recusada não vai para a linha. O reembolso do Bot fica de fora. Antes de ligar: alinhar com o financeiro o texto do status, e os indicadores (Monitor da Black, backoffice) precisam ignorar o Cancelado do \"CX Hub\".",
       "Os campos obrigatórios só não podem faltar nem ser null: string vazia passa na validação.",
       "Dedup: mesmo tipo (REEMBOLSO), mesma marca e mesmos dígitos do pedido, criado nas últimas 24 h, na fila ou na raw; um reembolso já cancelado não conta. O lado também conta: o pedido da Gocreators (GC104306BB) só barra o GC, e o #104306 só barra o SH/#n. Com o Data Mart fora (2026-12-01), vale só a fila, com a janela 30 min maior: todo caso passa por ela, que guarda o gravado por 7 dias.",
       "Pedido da Gocreators (decisão de 2026-11-27): o ecommerceOrderId vai inteiro (GC104306BB) e é gravado como veio; a NF é procurada pelo GC (a Intelipost pelo sales_order_number, o metacampo pelo nome), nunca pelos dígitos, que achariam a NF do #n antigo. Sem NF, 422.",
       "Guarde o idSolicitacao: é o id que /api/refund/complete e /api/refund/sync pedem.",
-      "handledBy = \"Bot\": entrega também um caso CANCELAMENTO (tratativa Reembolso) à fila e, nas 6 marcas do Cosmos, grava a linha na planilha de cancelamento.",
-      "Toda marca com planilha grava a pixKey na planilha e, cifrada, na fila (dado sensível: nunca vai em claro à fila nem ao log; a gobeaute não a lê e não a manda); na kokeshi ela vai no fim das Observações da linha, porque a planilha dela está deslocada. A planilha da apice, yenzah e denavita recebe fórmulas de prazo e SLA, e é daí que vem a variante \"sem as fórmulas\" do SHEET_WRITE_FAILED.",
-      "Ordem nas sem Cosmos com planilha (ADR-018): chave Pix obrigatória que faltou (422) → configuração → dedup de 24 h, com a conferência no Data Mart junto (teto de 12 s; sem a NF no Data Mart, o metacampo da Shopify e a Intelipost ao vivo no mesmo teto) → com travaChargeback true, o chargeback do pedido (CHARGEBACK_EXISTS, em todas as 9 marcas Gobeaute) → pedido cancelado antes de faturar por fraude ou com chargeback (422) → pedido sem NF de venda, com a prova do Data Mart e as fontes de fora sem NF (422; o pago e cancelado na Shopify sem remessa segue com a NF \"0\") → fila → planilha. A conferência nunca impede o registro: o que não deu para conferir fica com o valor que veio, e a nota com o motivo vai nas observações. As 6 marcas do Cosmos e a gobeaute não passam por ela.",
+      "handledBy = \"Bot\": entrega também um caso CANCELAMENTO (tratativa Reembolso) à fila e, com PLANILHAS=on, nas 6 marcas do Cosmos, grava a linha na planilha de cancelamento.",
+      "Planilhas das marcas (desde 2026-12-11): desligadas por padrão, porque as agentes deixaram de usá-las. O registro termina na fila, nenhuma planilha é lida nem gravada, e as respostas e os avisos de planilha (SHEET_WRITE_FAILED) não acontecem. Os códigos de contrato ficam: SHEETS_ERROR sem reason é a fila que recusou, e API_TIMEOUT é a fila incerta. A env PLANILHAS=on religa tudo sem deploy, e as regras de planilha desta rota voltam a valer.",
+      "Com PLANILHAS=on, toda marca com planilha grava a pixKey na planilha; em toda marca, ela vai cifrada à fila (dado sensível: nunca vai em claro à fila nem ao log; a gobeaute não a lê e não a manda); na kokeshi ela vai no fim das Observações da linha, porque a planilha dela está deslocada. A planilha da apice, yenzah e denavita recebe fórmulas de prazo e SLA, e é daí que vem a variante \"sem as fórmulas\" do SHEET_WRITE_FAILED.",
+      "Ordem nas sem Cosmos com planilha (ADR-018): chave Pix obrigatória que faltou (422) → configuração → dedup de 24 h, com a conferência no Data Mart junto (teto de 12 s; sem a NF no Data Mart, o metacampo da Shopify e a Intelipost ao vivo no mesmo teto) → com travaChargeback true, o chargeback do pedido (CHARGEBACK_EXISTS, em todas as 9 marcas Gobeaute) → pedido cancelado antes de faturar por fraude ou com chargeback (422) → pedido sem NF de venda, com a prova do Data Mart e as fontes de fora sem NF (422; o pago e cancelado na Shopify sem remessa segue com a NF \"0\") → fila → planilha (só com PLANILHAS=on). A conferência nunca impede o registro: o que não deu para conferir fica com o valor que veio, e a nota com o motivo vai nas observações. As 6 marcas do Cosmos e a gobeaute não passam por ela.",
       "A chave Pix só é obrigatória (apice, yenzah e denavita) com a env CHAVE_PIX_OBRIGATORIA=on, desligada neste app até a Central de Tickets e o reembolso do Bot mandarem a chave. Nas 6 marcas do Cosmos é sempre opcional.",
-      "Pior caso calculado no código ≈ 73 s (dedup + fila até 16 s + planilha até 25 s); a rota declara maxDuration de 120 s, então use um timeout de cliente de pelo menos 120 s.",
+      "Pior caso calculado no código ≈ 73 s (dedup + fila até 16 s + planilha até 25 s, esta só com PLANILHAS=on); a rota declara maxDuration de 120 s, então use um timeout de cliente de pelo menos 120 s.",
       "Método diferente de POST responde 405 {\"code\": \"METHOD_NOT_ALLOWED\", \"message\": \"Use POST nesta rota.\"} (roteador)."
     ],
     "sources": [
@@ -5944,7 +5945,7 @@ export const ENDPOINTS: Endpoint[] = [
     "path": "/api/refund/cancel",
     "tag": "Reembolso",
     "summary": "Cancela o reembolso mais recente de um pedido",
-    "description": "Confere o token do Cosmos na organização da marca, acha a solicitação de reembolso mais recente do pedido (na raw ou ainda na fila), entrega status_execucao = Cancelado (com o agente como responsável) à fila do Metabase e, depois de ela aceitar, marca Cancelado na planilha da marca. Nada muda se o reembolso já foi realizado, no Metabase ou na planilha.",
+    "description": "Confere o token do Cosmos na organização da marca, acha a solicitação de reembolso mais recente do pedido (na raw ou ainda na fila), entrega status_execucao = Cancelado (com o agente como responsável) à fila do Metabase e termina aí: desde 2026-12-11 as planilhas estão desligadas, e nenhuma é lida nem gravada. Nada muda se o reembolso já foi realizado no Metabase. Com PLANILHAS=on, depois de a fila aceitar, marca Cancelado na planilha da marca, e um Realizado que a planilha marca também trava.",
     "routeHeader": "x-cosmos-token",
     "params": [],
     "requestBody": {
@@ -5993,7 +5994,7 @@ export const ENDPOINTS: Endpoint[] = [
     "responses": [
       {
         "status": 200,
-        "description": "SUCCESS: o Cancelado entrou na fila e a planilha foi atualizada.",
+        "description": "SUCCESS: o Cancelado entrou na fila (com PLANILHAS=on, a planilha também foi atualizada).",
         "fields": [
           {
             "name": "code",
@@ -6018,7 +6019,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 200,
-        "description": "SUCCESS com reason: o Cancelado entrou na fila, mas a planilha não acompanhou; acerte a planilha à mão (o suporte é avisado). Repetir responde 422 e tenta reescrever o Cancelado na planilha.",
+        "description": "Só com PLANILHAS=on (desde 2026-12-11 as planilhas estão desligadas, e esta resposta não acontece). SUCCESS com reason: o Cancelado entrou na fila, mas a planilha não acompanhou; acerte a planilha à mão (o suporte é avisado). Repetir responde 422 e tenta reescrever o Cancelado na planilha.",
         "fields": [
           {
             "name": "code",
@@ -6154,7 +6155,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 422,
-        "description": "ALREADY_EXECUTED (realizado): o Metabase ou a planilha já marca Realizado; nada foi alterado e repetir não muda. Mensagens: a do exemplo ou \"A planilha já marca este reembolso como Realizado: nada foi alterado. Use \\\"Atualizar acompanhamento\\\" para levar o Realizado da planilha ao Metabase.\"",
+        "description": "ALREADY_EXECUTED (realizado): o Metabase (ou, com PLANILHAS=on, a planilha) já marca Realizado; nada foi alterado e repetir não muda. Mensagens: a do exemplo ou, só com PLANILHAS=on, \"A planilha já marca este reembolso como Realizado: nada foi alterado. Use \\\"Atualizar acompanhamento\\\" para levar o Realizado da planilha ao Metabase.\"",
         "fields": [
           {
             "name": "code",
@@ -6179,7 +6180,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 422,
-        "description": "ALREADY_EXECUTED (já cancelada): se a planilha ainda não marcava Cancelado, ela é reescrita e a mensagem diz o resultado; com a planilha falhando vem também o reason. Não repita.",
+        "description": "ALREADY_EXECUTED (já cancelada): nada é alterado. Só com PLANILHAS=on: se a planilha ainda não marcava Cancelado, ela é reescrita e a mensagem diz o resultado; com a planilha falhando vem também o reason. Não repita.",
         "fields": [
           {
             "name": "code",
@@ -6194,13 +6195,13 @@ export const ENDPOINTS: Endpoint[] = [
             "name": "message",
             "type": "string",
             "required": true,
-            "description": "\"A solicitação mais recente deste pedido já está cancelada: não dá mais para alterar.\", às vezes seguida de \"A planilha foi atualizada para Cancelado.\" ou \"A planilha não foi atualizada (<detalhe>): ajuste à mão.\""
+            "description": "\"A solicitação mais recente deste pedido já está cancelada: não dá mais para alterar.\", com PLANILHAS=on às vezes seguida de \"A planilha foi atualizada para Cancelado.\" ou \"A planilha não foi atualizada (<detalhe>): ajuste à mão.\""
           },
           {
             "name": "reason",
             "type": "string",
             "required": false,
-            "description": "Só quando a reescrita da planilha falhou.",
+            "description": "Só com PLANILHAS=on, quando a reescrita da planilha falhou.",
             "enum": [
               "SHEET_WRITE_FAILED",
               "SHEET_ROW_NOT_FOUND"
@@ -6209,7 +6210,7 @@ export const ENDPOINTS: Endpoint[] = [
         ],
         "example": {
           "code": "ALREADY_EXECUTED",
-          "message": "A solicitação mais recente deste pedido já está cancelada: não dá mais para alterar. A planilha foi atualizada para Cancelado."
+          "message": "A solicitação mais recente deste pedido já está cancelada: não dá mais para alterar."
         }
       },
       {
@@ -6289,7 +6290,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 502,
-        "description": "SHEETS_ERROR: a fila recusou a alteração; nada foi guardado nem a planilha tocada, pode repetir (se o motivo for \"fora do contrato da DAG\", repetir dá o mesmo).",
+        "description": "SHEETS_ERROR: a fila recusou a alteração; nada foi guardado, pode repetir (se o motivo for \"fora do contrato da DAG\", repetir dá o mesmo). O código fica SHEETS_ERROR por contrato, mesmo com as planilhas desligadas.",
         "fields": [
           {
             "name": "code",
@@ -6314,7 +6315,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 503,
-        "description": "UNKNOWN_ERROR: falta configuração do app (fila ou planilhas); recusado antes de consultar, nada alterado.",
+        "description": "UNKNOWN_ERROR: falta configuração do app (a fila, ou as planilhas com PLANILHAS=on); recusado antes de consultar, nada alterado.",
         "fields": [
           {
             "name": "code",
@@ -6334,12 +6335,12 @@ export const ENDPOINTS: Endpoint[] = [
         ],
         "example": {
           "code": "UNKNOWN_ERROR",
-          "message": "Não foi possível cancelar o reembolso (as planilhas não estão configuradas (GOOGLE_PLANILHAS_EMAIL, GOOGLE_PLANILHAS_TOKEN e SHEETS_ENV)) — nada foi alterado. Tente novamente."
+          "message": "Não foi possível cancelar o reembolso (a fila do Metabase não está configurada (CXHUB_FILA_URL e CXHUB_FILA_TOKEN)) — nada foi alterado. Tente novamente."
         }
       },
       {
         "status": 504,
-        "description": "API_TIMEOUT: o Cosmos demorou para conferir o token (\"O Cosmos demorou para conferir o token.\", nada alterado) ou a entrada na fila ficou incerta (mensagem do exemplo, planilha não tocada); nos dois casos pode repetir, e repetir não duplica.",
+        "description": "API_TIMEOUT: o Cosmos demorou para conferir o token (\"O Cosmos demorou para conferir o token.\", nada alterado) ou a entrada na fila ficou incerta (mensagem do exemplo; com PLANILHAS=on, ela diz também que a planilha não foi atualizada); nos dois casos pode repetir, e repetir não duplica.",
         "fields": [
           {
             "name": "code",
@@ -6359,17 +6360,17 @@ export const ENDPOINTS: Endpoint[] = [
         ],
         "example": {
           "code": "API_TIMEOUT",
-          "message": "Não deu para confirmar a entrada da alteração na fila do Metabase (a fila respondeu HTTP 502). A planilha não foi atualizada. Repita a ação: repetir não duplica a alteração."
+          "message": "Não deu para confirmar a entrada da alteração na fila do Metabase (a fila respondeu HTTP 502). Repita a ação: repetir não duplica a alteração."
         }
       }
     ],
     "notes": [
       "O token do Cosmos vai no x-cosmos-token, com ou sem \"Bearer \"; sem ele a rota responde 401 antes de ler o corpo.",
-      "Ordem das conferências: x-cosmos-token, corpo, token no Cosmos (GET /organizations/{org da marca}/carriers?per_page=1, com o TIMEOUT do app, padrão 10 s), configuração, solicitação, travas, fila e planilha.",
+      "Ordem das conferências: x-cosmos-token, corpo, token no Cosmos (GET /organizations/{org da marca}/carriers?per_page=1, com o TIMEOUT do app, padrão 10 s), configuração, solicitação, travas, fila e planilha (só com PLANILHAS=on).",
       "Corpo estrito: campo fora de brand, ecommerceOrderId, handledBy e reason dá 400.",
       "As marcas sem Cosmos (apice, yenzah, denavita, gobeaute) não são aceitas aqui: 400 \"Marca inválida\".",
       "O alvo é o reembolso mais recente do pedido, achado pelos dígitos do número (e pelo lado: o GC104306BB nunca acha o caso do #104306, nem o contrário), na raw ou ainda na fila; um caso de agora pode ser cancelado antes de o lote rodar.",
-      "A planilha vence: se ela marca Realizado, nada é alterado (422); planilha fora do ar ou sem a linha não bloqueia o cancelamento.",
+      "Só com PLANILHAS=on (desde 2026-12-11 as planilhas estão desligadas), a planilha vence: se ela marca Realizado, nada é alterado (422); planilha fora do ar ou sem a linha não bloqueia o cancelamento.",
       "Pior caso calculado no código para a gestão ≈ 92,5 s; a rota declara maxDuration de 120 s.",
       "Exceção não tratada vira 500 {\"code\": \"UNKNOWN_ERROR\", \"message\": \"Erro interno. Veja o log do app.\"} (roteador); método diferente de POST, 405 METHOD_NOT_ALLOWED."
     ],
@@ -6395,7 +6396,7 @@ export const ENDPOINTS: Endpoint[] = [
     "path": "/api/refund/update",
     "tag": "Reembolso",
     "summary": "Edita valor e motivo do reembolso mais recente de um pedido",
-    "description": "Confere o token do Cosmos, acha a solicitação de reembolso mais recente do pedido (raw ou fila), entrega o novo valor, motivo e/ou observações à fila do Metabase (as observações só cifradas, com a CIFRA_CASO_KEY) e, depois de ela aceitar, reescreve o valor e o motivo na planilha da marca. Sem a chave da cifra no app, as observações não são guardadas, e a mensagem avisa.",
+    "description": "Confere o token do Cosmos, acha a solicitação de reembolso mais recente do pedido (raw ou fila), entrega o novo valor, motivo e/ou observações à fila do Metabase (as observações só cifradas, com a CIFRA_CASO_KEY) e termina aí: desde 2026-12-11 as planilhas estão desligadas, e nenhuma é lida nem gravada. Com PLANILHAS=on, depois de a fila aceitar, reescreve o valor e o motivo na planilha da marca, e um Realizado que a planilha marca também trava. Sem a chave da cifra no app, as observações não são guardadas, e a mensagem avisa.",
     "routeHeader": "x-cosmos-token",
     "params": [],
     "requestBody": {
@@ -6449,7 +6450,7 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "changes.notes",
           "type": "string",
           "required": false,
-          "description": "Novas observações do caso; vão à fila só cifradas e não mudam a planilha. Vazio apaga as do caso. Sem a chave da cifra no app, não são guardadas: sozinhas dão 422."
+          "description": "Novas observações do caso; vão à fila só cifradas e nunca mudam a planilha. Vazio apaga as do caso. Sem a chave da cifra no app, não são guardadas: sozinhas dão 422."
         }
       ],
       "example": {
@@ -6465,7 +6466,7 @@ export const ENDPOINTS: Endpoint[] = [
     "responses": [
       {
         "status": 200,
-        "description": "SUCCESS: a alteração entrou na fila e a planilha foi atualizada; com notes no corpo e o app sem a chave da cifra, a mensagem avisa que as observações não foram guardadas.",
+        "description": "SUCCESS: a alteração entrou na fila (com PLANILHAS=on, a planilha também foi atualizada); com notes no corpo e o app sem a chave da cifra, a mensagem avisa que as observações não foram guardadas.",
         "fields": [
           {
             "name": "code",
@@ -6490,7 +6491,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 200,
-        "description": "SUCCESS com reason: a alteração entrou na fila, mas a planilha não acompanhou (ou só em parte, se faltou uma coluna); acerte a planilha à mão, o suporte é avisado.",
+        "description": "Só com PLANILHAS=on (desde 2026-12-11 as planilhas estão desligadas, e esta resposta não acontece). SUCCESS com reason: a alteração entrou na fila, mas a planilha não acompanhou (ou só em parte, se faltou uma coluna); acerte a planilha à mão, o suporte é avisado.",
         "fields": [
           {
             "name": "code",
@@ -6651,7 +6652,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 422,
-        "description": "ALREADY_EXECUTED: o reembolso já foi realizado (no Metabase ou na planilha) ou a solicitação já está cancelada; nada foi alterado. Mensagens: a do exemplo, \"A planilha já marca este reembolso como Realizado: nada foi alterado. Use \\\"Atualizar acompanhamento\\\" para levar o Realizado da planilha ao Metabase.\" ou \"A solicitação mais recente deste pedido já está cancelada: não dá mais para alterar.\"",
+        "description": "ALREADY_EXECUTED: o reembolso já foi realizado (no Metabase ou, com PLANILHAS=on, na planilha) ou a solicitação já está cancelada; nada foi alterado. Mensagens: a do exemplo, só com PLANILHAS=on \"A planilha já marca este reembolso como Realizado: nada foi alterado. Use \\\"Atualizar acompanhamento\\\" para levar o Realizado da planilha ao Metabase.\" ou \"A solicitação mais recente deste pedido já está cancelada: não dá mais para alterar.\"",
         "fields": [
           {
             "name": "code",
@@ -6726,7 +6727,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 502,
-        "description": "SHEETS_ERROR: a fila recusou a alteração; nada foi guardado nem a planilha tocada, pode repetir.",
+        "description": "SHEETS_ERROR: a fila recusou a alteração; nada foi guardado, pode repetir. O código fica SHEETS_ERROR por contrato, mesmo com as planilhas desligadas.",
         "fields": [
           {
             "name": "code",
@@ -6751,7 +6752,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 503,
-        "description": "UNKNOWN_ERROR: falta configuração do app (fila ou planilhas); nada alterado.",
+        "description": "UNKNOWN_ERROR: falta configuração do app (a fila, ou as planilhas com PLANILHAS=on); nada alterado.",
         "fields": [
           {
             "name": "code",
@@ -6776,7 +6777,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 504,
-        "description": "API_TIMEOUT: o Cosmos demorou para conferir o token (\"O Cosmos demorou para conferir o token.\") ou a entrada na fila ficou incerta (exemplo, planilha não tocada); pode repetir, repetir não duplica.",
+        "description": "API_TIMEOUT: o Cosmos demorou para conferir o token (\"O Cosmos demorou para conferir o token.\") ou a entrada na fila ficou incerta (exemplo; com PLANILHAS=on, a mensagem diz também que a planilha não foi atualizada); pode repetir, repetir não duplica.",
         "fields": [
           {
             "name": "code",
@@ -6796,7 +6797,7 @@ export const ENDPOINTS: Endpoint[] = [
         ],
         "example": {
           "code": "API_TIMEOUT",
-          "message": "Não deu para confirmar a entrada da alteração na fila do Metabase (a fila respondeu HTTP 502). A planilha não foi atualizada. Repita a ação: repetir não duplica a alteração."
+          "message": "Não deu para confirmar a entrada da alteração na fila do Metabase (a fila respondeu HTTP 502). Repita a ação: repetir não duplica a alteração."
         }
       }
     ],
@@ -6805,8 +6806,8 @@ export const ENDPOINTS: Endpoint[] = [
       "Corpo estrito, no topo e em changes: campo desconhecido dá 400, para um nome errado não virar sucesso sem mudar nada.",
       "Só as 6 marcas do Cosmos; as sem Cosmos dão 400 \"Marca inválida\".",
       "O alvo é o reembolso mais recente do pedido, achado pelos dígitos do número (e pelo lado: o GC104306BB nunca acha o caso do #104306, nem o contrário), na raw ou ainda na fila.",
-      "Na planilha o valor vai como número e o motivo como texto; se o cabeçalho não tiver uma das colunas, a outra é escrita e a resposta traz SHEET_WRITE_FAILED.",
-      "A edição não reescreve a planilha de um caso cancelado: só responde 422.",
+      "Com PLANILHAS=on, na planilha o valor vai como número e o motivo como texto; se o cabeçalho não tiver uma das colunas, a outra é escrita e a resposta traz SHEET_WRITE_FAILED.",
+      "A edição de um caso cancelado só responde 422 (com PLANILHAS=on, não reescreve a planilha).",
       "Exceção não tratada vira 500 {\"code\": \"UNKNOWN_ERROR\", \"message\": \"Erro interno. Veja o log do app.\"} (roteador); método diferente de POST, 405 METHOD_NOT_ALLOWED."
     ],
     "sources": [
@@ -6828,7 +6829,7 @@ export const ENDPOINTS: Endpoint[] = [
     "path": "/api/refund/complete",
     "tag": "Reembolso",
     "summary": "Marca um reembolso como concluído (Realizado)",
-    "description": "Confere o token do Cosmos, acha o caso pelo idSolicitacao (raw ou fila; tem de ser REEMBOLSO da marca do corpo), entrega Realizado com a data de hoje (fuso de São Paulo) e o agente como responsável à fila do Metabase e, depois de ela aceitar, grava status, data e responsável na planilha da marca. Não passa por cima de um Realizado ou de um Cancelado já registrado.",
+    "description": "Confere o token do Cosmos, acha o caso pelo idSolicitacao (raw ou fila; tem de ser REEMBOLSO da marca do corpo), entrega Realizado com a data de hoje (fuso de São Paulo) e o agente como responsável à fila do Metabase e termina aí: desde 2026-12-11 as planilhas estão desligadas, e nenhuma é lida nem gravada. Com PLANILHAS=on, depois de a fila aceitar, grava status, data e responsável na planilha da marca, e um Realizado que a planilha marca também trava. Não passa por cima de um Realizado ou de um Cancelado já registrado.",
     "routeHeader": "x-cosmos-token",
     "params": [],
     "requestBody": {
@@ -6858,7 +6859,7 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "handledBy",
           "type": "string",
           "required": true,
-          "description": "Agente que conclui; vira o responsável da execução no Metabase e na planilha."
+          "description": "Agente que conclui; vira o responsável da execução no Metabase (e na planilha, com PLANILHAS=on)."
         }
       ],
       "example": {
@@ -6870,7 +6871,7 @@ export const ENDPOINTS: Endpoint[] = [
     "responses": [
       {
         "status": 200,
-        "description": "SUCCESS: o Realizado entrou na fila e a planilha foi atualizada.",
+        "description": "SUCCESS: o Realizado entrou na fila (com PLANILHAS=on, a planilha também foi atualizada).",
         "fields": [
           {
             "name": "code",
@@ -6895,7 +6896,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 200,
-        "description": "SUCCESS com reason: o Realizado entrou na fila, mas a planilha não acompanhou; acerte à mão (o suporte é avisado). Repetir responde 422 e tenta reescrever o Realizado na planilha.",
+        "description": "Só com PLANILHAS=on (desde 2026-12-11 as planilhas estão desligadas, e esta resposta não acontece). SUCCESS com reason: o Realizado entrou na fila, mas a planilha não acompanhou; acerte à mão (o suporte é avisado). Repetir responde 422 e tenta reescrever o Realizado na planilha.",
         "fields": [
           {
             "name": "code",
@@ -7031,7 +7032,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 422,
-        "description": "ALREADY_EXECUTED (já Realizado no Metabase): se a planilha ainda não marcava Realizado, ela é reescrita com a data e o responsável do caso e a mensagem diz o resultado (com reason se falhou); se a planilha marca Cancelado, nada muda e a mensagem manda usar /api/refund/sync. Não repita.",
+        "description": "ALREADY_EXECUTED (já Realizado no Metabase): nada é alterado. Só com PLANILHAS=on: se a planilha ainda não marcava Realizado, ela é reescrita com a data e o responsável do caso e a mensagem diz o resultado (com reason se falhou); se a planilha marca Cancelado, nada muda e a mensagem manda usar /api/refund/sync. Não repita.",
         "fields": [
           {
             "name": "code",
@@ -7046,13 +7047,13 @@ export const ENDPOINTS: Endpoint[] = [
             "name": "message",
             "type": "string",
             "required": true,
-            "description": "\"O reembolso já foi marcado como realizado: não dá para concluir de novo.\", às vezes seguida de \"A planilha foi atualizada para Realizado.\" ou \"A planilha não foi atualizada (<detalhe>): ajuste à mão.\"; ou \"O Metabase consta como Realizado, mas a planilha marca Cancelado: nada foi alterado. Use \\\"Atualizar acompanhamento\\\" para levar o Cancelado da planilha ao Metabase.\""
+            "description": "\"O reembolso já foi marcado como realizado: não dá para concluir de novo.\", com PLANILHAS=on às vezes seguida de \"A planilha foi atualizada para Realizado.\" ou \"A planilha não foi atualizada (<detalhe>): ajuste à mão.\"; ou \"O Metabase consta como Realizado, mas a planilha marca Cancelado: nada foi alterado. Use \\\"Atualizar acompanhamento\\\" para levar o Cancelado da planilha ao Metabase.\""
           },
           {
             "name": "reason",
             "type": "string",
             "required": false,
-            "description": "Só quando a reescrita da planilha falhou.",
+            "description": "Só com PLANILHAS=on, quando a reescrita da planilha falhou.",
             "enum": [
               "SHEET_WRITE_FAILED",
               "SHEET_ROW_NOT_FOUND"
@@ -7061,12 +7062,12 @@ export const ENDPOINTS: Endpoint[] = [
         ],
         "example": {
           "code": "ALREADY_EXECUTED",
-          "message": "O reembolso já foi marcado como realizado: não dá para concluir de novo. A planilha foi atualizada para Realizado."
+          "message": "O reembolso já foi marcado como realizado: não dá para concluir de novo."
         }
       },
       {
         "status": 422,
-        "description": "ALREADY_EXECUTED (travado): a planilha já marca Realizado (\"A planilha já marca este reembolso como Realizado: nada foi alterado. Use \\\"Atualizar acompanhamento\\\" para levar o Realizado da planilha ao Metabase.\") ou o caso está cancelado (exemplo); nada alterado.",
+        "description": "ALREADY_EXECUTED (travado): o caso está cancelado (exemplo) ou, só com PLANILHAS=on, a planilha já marca Realizado (\"A planilha já marca este reembolso como Realizado: nada foi alterado. Use \\\"Atualizar acompanhamento\\\" para levar o Realizado da planilha ao Metabase.\"); nada alterado.",
         "fields": [
           {
             "name": "code",
@@ -7166,7 +7167,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 503,
-        "description": "UNKNOWN_ERROR: falta configuração do app (fila ou planilhas); nada alterado.",
+        "description": "UNKNOWN_ERROR: falta configuração do app (a fila, ou as planilhas com PLANILHAS=on); nada alterado.",
         "fields": [
           {
             "name": "code",
@@ -7186,12 +7187,12 @@ export const ENDPOINTS: Endpoint[] = [
         ],
         "example": {
           "code": "UNKNOWN_ERROR",
-          "message": "Não foi possível concluir o reembolso (as planilhas não estão configuradas (GOOGLE_PLANILHAS_EMAIL, GOOGLE_PLANILHAS_TOKEN e SHEETS_ENV)) — nada foi alterado. Tente novamente."
+          "message": "Não foi possível concluir o reembolso (a fila do Metabase não está configurada (CXHUB_FILA_URL e CXHUB_FILA_TOKEN)) — nada foi alterado. Tente novamente."
         }
       },
       {
         "status": 504,
-        "description": "API_TIMEOUT: o Cosmos demorou para conferir o token (\"O Cosmos demorou para conferir o token.\") ou a entrada na fila ficou incerta (exemplo, planilha não tocada); pode repetir, repetir não duplica.",
+        "description": "API_TIMEOUT: o Cosmos demorou para conferir o token (\"O Cosmos demorou para conferir o token.\") ou a entrada na fila ficou incerta (exemplo; com PLANILHAS=on, a mensagem diz também que a planilha não foi atualizada); pode repetir, repetir não duplica.",
         "fields": [
           {
             "name": "code",
@@ -7211,7 +7212,7 @@ export const ENDPOINTS: Endpoint[] = [
         ],
         "example": {
           "code": "API_TIMEOUT",
-          "message": "Não deu para confirmar a entrada da alteração na fila do Metabase (a fila respondeu HTTP 502). A planilha não foi atualizada. Repita a ação: repetir não duplica a alteração."
+          "message": "Não deu para confirmar a entrada da alteração na fila do Metabase (a fila respondeu HTTP 502). Repita a ação: repetir não duplica a alteração."
         }
       }
     ],
@@ -7220,8 +7221,8 @@ export const ENDPOINTS: Endpoint[] = [
       "Corpo estrito: só brand, idSolicitacao e handledBy; o idSolicitacao tem de ser UUID (8-4-4-4-12 hexadecimal), não o número do pedido.",
       "Só as 6 marcas do Cosmos; as sem Cosmos dão 400 \"Marca inválida\".",
       "A data de execução gravada é a de hoje no fuso de São Paulo (dd/mm/aaaa).",
-      "A planilha vence: um Realizado marcado nela trava a conclusão; planilha fora do ar ou sem a linha não bloqueia.",
-      "Pelo código, com o caso ainda aberto no Metabase, um Cancelado que só a planilha marca não impede a conclusão: o Realizado é enfileirado e escrito por cima na planilha.",
+      "Só com PLANILHAS=on (desde 2026-12-11 as planilhas estão desligadas), a planilha vence: um Realizado marcado nela trava a conclusão; planilha fora do ar ou sem a linha não bloqueia.",
+      "Com PLANILHAS=on, pelo código, com o caso ainda aberto no Metabase, um Cancelado que só a planilha marca não impede a conclusão: o Realizado é enfileirado e escrito por cima na planilha.",
       "Exceção não tratada vira 500 {\"code\": \"UNKNOWN_ERROR\", \"message\": \"Erro interno. Veja o log do app.\"} (roteador); método diferente de POST, 405 METHOD_NOT_ALLOWED."
     ],
     "sources": [
@@ -7244,7 +7245,7 @@ export const ENDPOINTS: Endpoint[] = [
     "path": "/api/refund/sync",
     "tag": "Reembolso",
     "summary": "Leva ao Metabase o que o backoffice marcou na planilha",
-    "description": "Confere o token do Cosmos, acha o caso pelo idSolicitacao (raw ou fila; REEMBOLSO da marca do corpo), lê na planilha da marca o status, a data e o responsável da execução e, se ela marca Realizado ou Cancelado diferente do Metabase, entrega isso à fila do Metabase. Não escreve na planilha; sem mudança, não enfileira nada.",
+    "description": "Confere o token do Cosmos, acha o caso pelo idSolicitacao (raw ou fila; REEMBOLSO da marca do corpo), lê na planilha da marca o status, a data e o responsável da execução e, se ela marca Realizado ou Cancelado diferente do Metabase, entrega isso à fila do Metabase. Não escreve na planilha; sem mudança, não enfileira nada. Desde 2026-12-11 as planilhas estão desligadas: não há o que ler, e a rota, depois de achar o caso, responde NO_CHANGE sem enfileirar nada (com PLANILHAS=on, volta a ler a planilha).",
     "routeHeader": "x-cosmos-token",
     "params": [],
     "requestBody": {
@@ -7311,7 +7312,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 200,
-        "description": "NO_CHANGE: a planilha não marca Realizado nem Cancelado (Pendente, vazio ou outro texto), ou o Metabase já consta com o mesmo status; nada enfileirado.",
+        "description": "NO_CHANGE: as planilhas estão desligadas (o padrão desde 2026-12-11), ou, com PLANILHAS=on, a planilha não marca Realizado nem Cancelado (Pendente, vazio ou outro texto) ou o Metabase já consta com o mesmo status; nada enfileirado.",
         "fields": [
           {
             "name": "code",
@@ -7326,12 +7327,12 @@ export const ENDPOINTS: Endpoint[] = [
             "name": "message",
             "type": "string",
             "required": true,
-            "description": "A do exemplo ou \"O Metabase já consta como <Realizado|Cancelado>: nada a atualizar.\""
+            "description": "A do exemplo (planilhas desligadas) ou, com PLANILHAS=on, \"A planilha ainda não marca o reembolso como Realizado nem como Cancelado: nada para levar ao Metabase.\" ou \"O Metabase já consta como <Realizado|Cancelado>: nada a atualizar.\""
           }
         ],
         "example": {
           "code": "NO_CHANGE",
-          "message": "A planilha ainda não marca o reembolso como Realizado nem como Cancelado: nada para levar ao Metabase."
+          "message": "As planilhas não são mais usadas: o acompanhamento do reembolso é o do Metabase, e não há o que levar a ele. Nada foi alterado."
         }
       },
       {
@@ -7436,7 +7437,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 404,
-        "description": "NOT_FOUND com reason SHEET_ROW_NOT_FOUND: o caso existe, mas a linha dele não está na planilha (pedido + carimbo a até 2 min do criado_em); nada alterado, o suporte é avisado.",
+        "description": "Só com PLANILHAS=on (desde 2026-12-11 as planilhas estão desligadas, e esta resposta não acontece). NOT_FOUND com reason SHEET_ROW_NOT_FOUND: o caso existe, mas a linha dele não está na planilha (pedido + carimbo a até 2 min do criado_em); nada alterado, o suporte é avisado.",
         "fields": [
           {
             "name": "code",
@@ -7521,7 +7522,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 502,
-        "description": "SHEETS_ERROR com reason SHEET_READ_FAILED: não deu para ler a planilha (exemplo) ou o cabeçalho não tem as colunas de status, data ou responsável (\"O cabeçalho da planilha não tem a coluna \\\"Status do reembolso\\\". Nada foi alterado.\"); nada alterado.",
+        "description": "Só com PLANILHAS=on (desde 2026-12-11 as planilhas estão desligadas, e esta resposta não acontece). SHEETS_ERROR com reason SHEET_READ_FAILED: não deu para ler a planilha (exemplo) ou o cabeçalho não tem as colunas de status, data ou responsável (\"O cabeçalho da planilha não tem a coluna \\\"Status do reembolso\\\". Nada foi alterado.\"); nada alterado.",
         "fields": [
           {
             "name": "code",
@@ -7581,7 +7582,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 503,
-        "description": "UNKNOWN_ERROR: falta configuração do app (fila ou planilhas); nada alterado.",
+        "description": "UNKNOWN_ERROR: falta configuração do app (a fila, ou as planilhas com PLANILHAS=on); nada alterado.",
         "fields": [
           {
             "name": "code",
@@ -7634,7 +7635,7 @@ export const ENDPOINTS: Endpoint[] = [
       "O token do Cosmos vai no x-cosmos-token, com ou sem \"Bearer \"; sem ele a rota responde 401 antes de ler o corpo.",
       "Corpo estrito: só brand, idSolicitacao (UUID) e handledBy.",
       "Só as 6 marcas do Cosmos; as sem Cosmos dão 400 \"Marca inválida\".",
-      "A planilha vence: Realizado ou Cancelado dela vai à fila mesmo que o Metabase diga outra coisa; Pendente e texto livre nunca vão.",
+      "Só com PLANILHAS=on (desde 2026-12-11 as planilhas estão desligadas), a planilha vence: Realizado ou Cancelado dela vai à fila mesmo que o Metabase diga outra coisa; Pendente e texto livre nunca vão.",
       "Com Cancelado a data não vai; com Realizado, a data só vai se a célula for data válida (dd/mm/aaaa, aaaa-mm-dd ou serial do Sheets).",
       "Esta rota não tem 422: não há trava, só NO_CHANGE.",
       "Exceção não tratada vira 500 {\"code\": \"UNKNOWN_ERROR\", \"message\": \"Erro interno. Veja o log do app.\"} (roteador); método diferente de POST, 405 METHOD_NOT_ALLOWED."
@@ -7659,7 +7660,7 @@ export const ENDPOINTS: Endpoint[] = [
     "path": "/api/cancellation/submit",
     "tag": "Cancelamento",
     "summary": "Registra uma solicitação de cancelamento",
-    "description": "Entrega o caso CANCELAMENTO à fila do Metabase (o lote o leva à DAG em até 10 min) e, só depois, grava a linha na planilha de cancelamento da marca. Sem dedup: cada chamada aceita cria um caso e uma linha novos. Com a trava REGISTRAR_FALHA_DA_TELA=on (desligada por padrão; 2026-11-27), o cancelamento do mesmo pedido nas últimas 24 h é barrado (DUPLICATE_CANCELLATION), como o reembolso.",
+    "description": "Entrega o caso CANCELAMENTO à fila do Metabase (o lote o leva à DAG em até 10 min) e o registro termina aí: desde 2026-12-11 as planilhas estão desligadas (com PLANILHAS=on, só depois da fila a linha vai à planilha de cancelamento da marca). Sem dedup: cada chamada aceita cria um caso novo. Com a trava REGISTRAR_FALHA_DA_TELA=on (desligada por padrão; 2026-11-27), o cancelamento do mesmo pedido nas últimas 24 h é barrado (DUPLICATE_CANCELLATION), como o reembolso.",
     "routeHeader": null,
     "params": [],
     "requestBody": {
@@ -7701,13 +7702,13 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "data.Nome do(a) cliente",
           "type": "string",
           "required": false,
-          "description": "Nome do cliente; vai só para a planilha."
+          "description": "Nome do cliente; nunca vai para a fila. Só a planilha o gravava: desde 2026-12-11 (planilhas desligadas) não é guardado, e com PLANILHAS=on volta a ir à planilha."
         },
         {
           "name": "data.Observações",
           "type": "string",
           "required": false,
-          "description": "Observações; vão à planilha e, só cifradas (observacoes_cifradas, com a CIFRA_CASO_KEY), à fila. Sem a chave da cifra no app, ficam só na planilha."
+          "description": "Observações; vão à fila só cifradas (observacoes_cifradas, com a CIFRA_CASO_KEY) e, com PLANILHAS=on, também à planilha. Sem a chave da cifra no app, ficam fora da fila (com PLANILHAS=on, só na planilha)."
         },
         {
           "name": "data.Número da NF",
@@ -7725,7 +7726,7 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "data.Tratativa",
           "type": "string",
           "required": false,
-          "description": "Tratativa que acompanha o cancelamento; outro valor vai só para a planilha e fica fora do caso.",
+          "description": "Tratativa que acompanha o cancelamento; outro valor fica fora do caso (com PLANILHAS=on, vai só para a planilha).",
           "enum": [
             "Reenvio",
             "Reembolso"
@@ -7769,7 +7770,7 @@ export const ENDPOINTS: Endpoint[] = [
     "responses": [
       {
         "status": 200,
-        "description": "SUCCESS: o caso entrou na fila e a linha na planilha. Não repita (sem a trava REGISTRAR_FALHA_DA_TELA não há dedup).",
+        "description": "SUCCESS: o caso entrou na fila (com PLANILHAS=on, também a linha na planilha). Não repita (sem a trava REGISTRAR_FALHA_DA_TELA não há dedup).",
         "fields": [
           {
             "name": "code",
@@ -7801,7 +7802,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 200,
-        "description": "UNKNOWN_ERROR com reason SHEET_WRITE_FAILED: o caso entrou (ou pode ter entrado) na fila, mas a planilha falhou; o cancelamento ESTÁ registrado, NÃO repita (o suporte é avisado).",
+        "description": "Só com PLANILHAS=on (desde 2026-12-11 as planilhas estão desligadas, e esta resposta não acontece). UNKNOWN_ERROR com reason SHEET_WRITE_FAILED: o caso entrou (ou pode ter entrado) na fila, mas a planilha falhou; o cancelamento ESTÁ registrado, NÃO repita (o suporte é avisado).",
         "fields": [
           {
             "name": "code",
@@ -7893,7 +7894,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 504,
-        "description": "API_TIMEOUT: a linha foi gravada na planilha, mas a entrada na fila não pôde ser confirmada; NÃO repita, avise o suporte.",
+        "description": "API_TIMEOUT: a entrada na fila não pôde ser confirmada (com PLANILHAS=on, a linha foi gravada na planilha); NÃO repita: confira na lista em alguns minutos ou avise o suporte.",
         "fields": [
           {
             "name": "code",
@@ -7919,7 +7920,7 @@ export const ENDPOINTS: Endpoint[] = [
         ],
         "example": {
           "code": "API_TIMEOUT",
-          "message": "O cancelamento foi registrado na planilha, mas não deu para confirmar a entrada na fila do Metabase (a fila respondeu HTTP 502). NÃO repita a solicitação: avise o suporte.",
+          "message": "Não deu para confirmar a entrada do cancelamento na fila do Metabase (a fila respondeu HTTP 502). NÃO repita a solicitação: confira na lista em alguns minutos ou avise o suporte.",
           "idSolicitacao": "3b8e2d1c-5a4f-4e6b-9c7d-2f1a0b9c8d7e"
         }
       },
@@ -7950,7 +7951,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 500,
-        "description": "UNKNOWN_ERROR: falta configuração do app (fila ou planilhas) ou a fila recusou o caso (ex.: sem número do pedido); nada foi gravado, pode repetir depois de corrigir.",
+        "description": "UNKNOWN_ERROR: falta configuração do app (a fila, ou as planilhas com PLANILHAS=on) ou a fila recusou o caso (ex.: sem número do pedido); nada foi gravado, pode repetir depois de corrigir.",
         "fields": [
           {
             "name": "code",
@@ -8002,11 +8003,11 @@ export const ENDPOINTS: Endpoint[] = [
     "notes": [
       "Sem a trava REGISTRAR_FALHA_DA_TELA não há dedup: depois de SUCCESS, API_TIMEOUT ou SHEET_WRITE_FAILED, repetir cria outro caso e outra linha. Com ela, o dedup de 24 h (o mesmo do reembolso: tipo CANCELAMENTO, marca e pedido, na fila e na raw) responde DUPLICATE_CANCELLATION.",
       "Decida pelo code e pelo reason: o UNKNOWN_ERROR com reason SHEET_WRITE_FAILED vem com 200 e significa registrado.",
-      "A rota só confere brand e data; os campos de data não são validados um a um, e o único que barra é o número do pedido (a fila recusa sem ele). Campo ausente vira célula vazia na planilha.",
-      "Status e Local da Tratativa são ignorados; a planilha da Lescent recebe nessas colunas os valores fixos \"Solicitar na  transportadora\" (com espaço duplo) e \"Transportador\".",
+      "A rota só confere brand e data; os campos de data não são validados um a um, e o único que barra é o número do pedido (a fila recusa sem ele). Campo ausente vira campo vazio no caso (e célula vazia na planilha, com PLANILHAS=on).",
+      "Status e Local da Tratativa são ignorados; com PLANILHAS=on, a planilha da Lescent recebe nessas colunas os valores fixos \"Solicitar na  transportadora\" (com espaço duplo) e \"Transportador\".",
       "Tratativa vai à fila só como Reenvio ou Reembolso (sem diferenciar maiúsculas); o nome do cliente nunca vai à fila, e as observações vão só cifradas.",
       "Só brand e data são lidos no topo (ex.: assincrono é ignorado); não há testMode.",
-      "Pior caso calculado no código ≈ 41 s (fila até 16 s + planilha até 25 s); a rota declara maxDuration de 120 s.",
+      "Pior caso calculado no código ≈ 41 s (fila até 16 s + planilha até 25 s, esta só com PLANILHAS=on); a rota declara maxDuration de 120 s.",
       "Método diferente de POST responde 405 {\"code\": \"METHOD_NOT_ALLOWED\", \"message\": \"Use POST nesta rota.\"} (roteador)."
     ],
     "sources": [
@@ -8723,7 +8724,7 @@ export const ENDPOINTS: Endpoint[] = [
             "name": "solicitacoes[].naPlanilha",
             "type": "boolean | null",
             "required": true,
-            "description": "Se a linha está na planilha da marca; null quando não deu para saber (planilha fora, Google sem configuração, marca sem planilha ou sem criado_em)."
+            "description": "Se a linha está na planilha da marca; null quando não deu para saber (planilha fora, Google sem configuração, marca sem planilha ou sem criado_em). Desde 2026-12-11, com as planilhas desligadas, é sempre null e nenhuma planilha é lida (com PLANILHAS=on, volta a ser conferida)."
           },
           {
             "name": "solicitacoes[].situacaoNaFila",
@@ -8777,7 +8778,7 @@ export const ENDPOINTS: Endpoint[] = [
               "responsavel": "Ana",
               "maisRecenteDoPedido": true,
               "criadoEm": "2026-10-28T21:55:12.000Z",
-              "naPlanilha": true,
+              "naPlanilha": null,
               "situacaoNaFila": null
             }
           ],
@@ -8845,7 +8846,7 @@ export const ENDPOINTS: Endpoint[] = [
       "Ordem das conferências: token presente (401), parâmetros (400), token no Cosmos (401/403/502/504), configuração do Metabase (503), leitura (502/503/504).",
       "No pedido, o # precisa ir codificado na URL (%23), senão vira fragmento e não chega ao servidor.",
       "A fila é complemento: se ela não responder, a lista sai só com a raw, sem aviso na resposta.",
-      "Prazos internos: Cosmos 10 s (variável TIMEOUT), Metabase 5 s por consulta, planilha 15 s.",
+      "Prazos internos: Cosmos 10 s (variável TIMEOUT), Metabase 5 s por consulta, planilha 15 s (só com PLANILHAS=on).",
       "Outro método no mesmo caminho: 405 {code: \"METHOD_NOT_ALLOWED\", message: \"Use GET nesta rota.\"} com o header Allow.",
       "Exceção não tratada vira 500 {code: \"UNKNOWN_ERROR\", message: \"Erro interno. Veja o log do app.\"} no roteador; pelo código, esta rota não deixa exceção escapar.",
       "Resposta com content-type application/json."

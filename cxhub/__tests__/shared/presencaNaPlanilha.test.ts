@@ -63,6 +63,8 @@ function deps(sobre: Partial<PresencaDeps> = {}): PresencaDeps {
 
 beforeEach(() => {
     __resetPresencaNaPlanilha();
+    // As planilhas ligadas (desligadas por padrão desde 2026-12-11): o caso desligado tem o teste dele.
+    vi.stubEnv('PLANILHAS', 'on');
     vi.stubEnv('SHEETS_ENV', 'staging');
     vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
@@ -74,6 +76,20 @@ afterEach(() => {
 });
 
 describe('comPresencaNaPlanilha', () => {
+    it('planilhas desligadas (o padrão desde 2026-12-11): toda linha fica null (sem tag, nunca "Falhou"), sem ler nada', async () => {
+        vi.stubEnv('PLANILHAS', '');
+        const ler = vi.fn<PresencaDeps['lerColunasDosCasos']>(async () => colunasCom(item()));
+
+        const resultado = await comPresencaNaPlanilha(
+            [item({ idSolicitacao: 'le' }), item({ idSolicitacao: 'ap', marca: 'apice', numeroPedido: 'SH1AP' })],
+            PRAZO,
+            deps({ lerColunasDosCasos: ler }),
+        );
+
+        expect(resultado.map((s) => [s.idSolicitacao, s.naPlanilha])).toEqual([['le', null], ['ap', null]]);
+        expect(ler).not.toHaveBeenCalled();
+    });
+
     it('achou a linha ⇒ true; não achou ⇒ false', async () => {
         const a = item({ idSolicitacao: 'a', numeroPedido: 'SH1LC' });
         const b = item({ idSolicitacao: 'b', numeroPedido: 'SH2LC' });

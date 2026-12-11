@@ -5,8 +5,12 @@ import { vi } from 'vitest';
  * (planilha). O `process*` recusa a solicitação antes do dedup e do Cosmos se faltar qualquer uma — por isso todo
  * teste que o executa precisa delas. Valores de teste: nenhum fala com nada real, e a chave é só um texto (a
  * configuração confere presença, não validade).
+ *
+ * Desde 2026-12-11 as planilhas ficam desligadas por padrão (`planilhasLigadas`). Estes testes cobrem o caminho com elas
+ * (`PLANILHAS=on`, que as religa sem deploy); o desligado tem os testes dele (`planilhasDesligadas.test.ts`).
  */
 export const REGISTRO_ENV = {
+    PLANILHAS: 'on',
     CXHUB_FILA_URL: 'https://cx-hub.test',
     CXHUB_FILA_TOKEN: 'token-da-fila',
     GOOGLE_PLANILHAS_EMAIL: 'cxhub@projeto-teste.iam.gserviceaccount.com',

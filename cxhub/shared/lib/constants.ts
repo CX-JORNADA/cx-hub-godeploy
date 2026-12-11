@@ -59,9 +59,10 @@ export const MARCAS_SEM_COSMOS_COM_PLANILHA: readonly MarcaSemCosmosComPlanilha[
 
 /**
  * A chave Pix **pode ser exigida** no reembolso: só nas sem Cosmos com planilha (ADR-013), e ainda assim só com
- * `CHAVE_PIX_OBRIGATORIA=on`. Desde 16/11/2026 a chave é lida em toda marca com planilha (`registraNaPlanilha`), mas nas
- * 6 do Cosmos ela é sempre opcional: o bot e a tela antiga do CX Hub não a mandam. A chave vai **só** para a planilha
- * (nunca para a fila, a gold ou o log). A Gobeaute não tem planilha e não a lê (ADR-014).
+ * `CHAVE_PIX_OBRIGATORIA=on`. Desde 16/11/2026 a chave é lida em toda marca com planilha (`temPlanilha`), mas nas
+ * 6 do Cosmos ela é sempre opcional: o bot e a tela antiga do CX Hub não a mandam. Desde a v45 ela vai à fila só
+ * cifrada (nunca em claro à fila, à gold ou ao log), e com as planilhas desligadas (2026-12-11) continua sendo lida.
+ * A Gobeaute não tem planilha e não a lê (ADR-014).
  */
 export function pedeChavePixNoReembolso(marca: string): marca is MarcaSemCosmosComPlanilha {
     return ehMarcaSemCosmosComPlanilha(marca);
@@ -75,8 +76,12 @@ export function ehMarcaSemCosmosComPlanilha(marca: string): marca is MarcaSemCos
     return (MARCAS_SEM_COSMOS_COM_PLANILHA as readonly string[]).includes(marca);
 }
 
-/** A solicitação da marca vai também para a planilha (ADR-010). Falso só nas marcas sem planilha (ADR-014). */
-export function registraNaPlanilha(marca: string): marca is MarcaComPlanilha {
+/**
+ * A marca tem planilha (ADR-010): todas, menos as sem planilha (ADR-014). Não diz se a planilha é usada: desde
+ * 2026-12-11 ela só é escrita e lida com as planilhas ligadas (`planilhasLigadas`, em `sheets/targets.ts`), então quem
+ * grava ou lê confere os dois (`planilhasLigadas() && temPlanilha(marca)`). Era o `registraNaPlanilha`.
+ */
+export function temPlanilha(marca: string): marca is MarcaComPlanilha {
     return ehMarcaCxHub(marca) && !(MARCAS_SEM_PLANILHA as readonly string[]).includes(marca);
 }
 

@@ -1,8 +1,8 @@
 import {
     ehMarcaSemCosmosComPlanilha,
     pedeChavePixNoReembolso,
-    registraNaPlanilha,
     temOrganizacaoNoCosmos,
+    temPlanilha,
     type MarcaComPlanilha,
     type MarcaCxHub,
 } from '../../../shared/lib/constants';
@@ -28,7 +28,7 @@ import {
     type TentativaAnterior,
 } from '../../../shared/lib/fila/index';
 import { formatarCarimboSP } from '../../../shared/lib/format';
-import { planilhaQueFalta } from '../../../shared/lib/sheets/index';
+import { planilhaQueFalta, planilhasLigadas } from '../../../shared/lib/sheets/index';
 import { gravarNasPlanilhas, type LinhaDaSolicitacao } from '../../../shared/lib/sheets/gravarLinha';
 import type { RefundSubmissionData, RefundSubmitResponse } from '../types/index';
 import { buildRefundRow, COLUNA_DA_CHAVE_PIX, prepararReembolso } from './buildRefundRow';
@@ -78,8 +78,9 @@ const RECUSA_DA_CONFERENCIA: Record<'sem_nf' | 'cancelado_por_fraude' | 'com_cha
  * que falha depois da fila não desfaz nada: responde `SHEETS_ERROR` dizendo para NÃO repetir, deixa a linha no log e
  * avisa no Chat.
  *
- * A marca **sem planilha** (a Gobeaute, ADR-014) termina na fila: a configuração confere só a fila, e as respostas são
- * as mesmas (`API_TIMEOUT` com o id quando a fila fica incerta).
+ * O registro **sem planilha** termina na fila: a configuração confere só a fila, e as respostas são as mesmas
+ * (`API_TIMEOUT` com o id quando a fila fica incerta). É o da Gobeaute (ADR-014) e, desde 2026-12-11, o de toda marca
+ * enquanto as planilhas estiverem desligadas (`planilhasLigadas`): nunca há `SHEET_WRITE_FAILED`.
  *
  * Os códigos e mensagens são os do n8n, para a tela não perceber a troca. As diferenças são onde o n8n não
  * respondia nada útil: campo faltando (o node de resposta quebrava lendo `extraFields`) e falha ao consultar as
@@ -113,9 +114,10 @@ export async function processRefund(
 
     // ─── Chave Pix (toda marca com planilha): gravada como veio, normalizada só se vier o tipo e bater ──
     // Antes de qualquer leitura: é o corpo. A chave nunca vai ao log (LGPD); o erro não a repete. Só Ápice, Yenzah e
-    // Denavita a exigem (com `CHAVE_PIX_OBRIGATORIA=on`); nas 6 do Cosmos é sempre opcional. A Gobeaute não a lê.
+    // Denavita a exigem (com `CHAVE_PIX_OBRIGATORIA=on`); nas 6 do Cosmos é sempre opcional. A Gobeaute não a lê. Com as
+    // planilhas desligadas ela continua lida: vai cifrada à fila (v45), e a tela do backoffice-hub a mostra decifrada.
     let dados = data;
-    if (registraNaPlanilha(brand)) {
+    if (temPlanilha(brand)) {
         const pix = chavePixDoReembolso(data, pedeChavePixNoReembolso(brand) && chavePixObrigatoria());
         if (!pix.ok) {
             // A chave que não vale não vai para a linha (a agente a digita de novo).
@@ -132,9 +134,9 @@ export async function processRefund(
     }
 
     // ─── Configuração: fila e planilha andam juntas ───────────────────────────────────────────────
-    // A planilha da marca também tem de existir no ambiente (as marcas sem Cosmos ainda não têm cópia de staging). A
-    // marca sem planilha (ADR-014) só precisa da fila.
-    const comPlanilha = registraNaPlanilha(brand);
+    // A planilha da marca também tem de existir no ambiente (as marcas sem Cosmos ainda não têm cópia de staging). Sem
+    // planilha (a Gobeaute, ADR-014, ou as planilhas desligadas, 2026-12-11), só a fila.
+    const comPlanilha = planilhasLigadas() && temPlanilha(brand);
     const faltaConfiguracao = configuracaoDoRegistroQueFalta(brand);
     if (faltaConfiguracao) {
         console.error(`${LOG} ${faltaConfiguracao} (${brand}) — recusando antes do dedup`);
@@ -267,10 +269,11 @@ export async function processRefund(
         return { body: { code: 'SHEETS_ERROR', message: `Erro ao registrar o reembolso (${fila.motivo}).` }, status: 200 };
     }
 
-    // Marca sem planilha (ADR-014): o registro termina na fila, com o cancelamento do Bot quando ele veio (ADR-015).
+    // Sem planilha (a Gobeaute, ADR-014, ou as planilhas desligadas): o registro termina na fila, com o cancelamento do
+    // Bot quando ele veio (ADR-015).
     if (!comPlanilha) {
         if (fila.status === 'incerto') {
-            console.error(`${LOG} Fila incerta, marca sem planilha (${brand}): ${fila.motivo}`);
+            console.error(`${LOG} Fila incerta, sem planilha (${brand}): ${fila.motivo}`);
             return {
                 body: {
                     code: 'API_TIMEOUT',
@@ -373,9 +376,12 @@ export async function processRefund(
     };
 }
 
-/** O que falta para registrar (fila e planilha andam juntas; a marca sem planilha, ADR-014, só precisa da fila), ou `null`. */
+/**
+ * O que falta para registrar (fila e planilha andam juntas; sem planilha, a Gobeaute ou as planilhas desligadas, só a
+ * fila), ou `null`.
+ */
 function configuracaoDoRegistroQueFalta(brand: MarcaCxHub): string | null {
-    return registraNaPlanilha(brand)
+    return planilhasLigadas() && temPlanilha(brand)
         ? (configuracaoQueFalta() ?? planilhaQueFalta('reembolso', brand))
         : configuracaoQueFalta({ comPlanilha: false });
 }
@@ -435,7 +441,7 @@ async function registrarSemExecucao(p: {
     const fila = await entregarAFila(caso, execucao, anterior, prazo);
     console.warn(`${LOG} ${id}: registrado sem execução (${sem.status}), fila ${fila.status}${anterior ? ', por cima da tentativa anterior' : ''}`);
 
-    if (registraNaPlanilha(brand)) {
+    if (planilhasLigadas() && temPlanilha(brand)) {
         await gravarNasPlanilhas(
             [{ ...linhaDoReembolso(brand, dados, id, criadoEm), sobrescrever: anterior !== null, valoresPorCabecalho: statusNaPlanilha(brand, sem.status) }],
             { numeroPedido: String(dados.ecommerceOrderId), idAtendimento: dados.supportTicketId, statusDaFila: fila.status },
