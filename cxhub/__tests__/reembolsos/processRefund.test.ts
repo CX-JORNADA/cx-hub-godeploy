@@ -24,6 +24,7 @@ import { buildRefundRow, COLUNA_DA_CHAVE_PIX, prepararReembolso } from '@modules
 import { buildCancellationRow, prepararCancelamento } from '@shared/lib/cancellation/buildCancellationRow';
 import type { RefundSubmissionData } from '@modules/reembolsos/types';
 import { CONFIG_OBRIGATORIA, stubRegistroEnv } from '../helpers/registro-env';
+import { semOTextoEmClaro } from '../helpers/texto-em-claro';
 
 const buscar = vi.mocked(solicitacaoRecenteNoRegistro);
 const enfileirar = vi.mocked(enfileirarCasos);
@@ -144,16 +145,15 @@ describe('processRefund (registro na fila do Metabase e na planilha)', () => {
             expect(enfileirar.mock.calls[0][1]).toBe(PRAZO_PADRAO);
         });
 
-        it('o caso não leva o nome do cliente nem as observações, leva o escopo e o ticket, e passa no contrato da DAG', async () => {
+        it('o caso não leva o nome do cliente, leva as observações (em claro até a fila, que as cifra), o escopo e o ticket, e passa no contrato da DAG', async () => {
             await processRefund('barbours', DATA, { agora: AGORA });
             const [caso] = casosEnfileirados();
 
             expect(caso).not.toHaveProperty('cliente');
-            expect(caso).not.toHaveProperty('observacoes');
             expect(Object.values(caso)).not.toContain(DATA.customerName);
-            expect(Object.values(caso)).not.toContain(DATA.notes);
+            expect(caso.observacoes).toBe(DATA.notes);
             expect(caso).toMatchObject({ escopo_reembolso: 'SKU01 - 1;Frete', ticket_transportadora: 'TK-1' });
-            expect(problemaNoCaso(caso)).toBeNull();
+            expect(problemaNoCaso(semOTextoEmClaro(caso))).toBeNull();
             expect(caso).not.toHaveProperty('foto_avaria');
         });
 
@@ -162,7 +162,7 @@ describe('processRefund (registro na fila do Metabase e na planilha)', () => {
             const [caso] = casosEnfileirados();
 
             expect(caso.foto_avaria).toBe(false);
-            expect(problemaNoCaso(caso)).toBeNull();
+            expect(problemaNoCaso(semOTextoEmClaro(caso))).toBeNull();
         });
 
         it('usa o prazoFila de quem chama', async () => {
@@ -209,12 +209,11 @@ describe('processRefund (registro na fila do Metabase e na planilha)', () => {
                 cd_origem: 'SP',
                 responsavel: 'Bot',
                 tratativa: 'Reembolso',
+                observacoes: expect.any(String),
             });
             expect(cancelamento.id_solicitacao).not.toBe(reembolso.id_solicitacao);
-            expect(cancelamento).not.toHaveProperty('observacoes');
             expect(Object.values(cancelamento)).not.toContain(BOT.customerName);
-            expect(Object.values(cancelamento)).not.toContain(BOT.notes);
-            expect(problemaNoCaso(cancelamento)).toBeNull();
+            expect(problemaNoCaso(semOTextoEmClaro(cancelamento))).toBeNull();
         });
 
         it('fila recusou vale para os dois (uma chamada só): SHEETS_ERROR, nenhuma linha', async () => {
@@ -278,7 +277,7 @@ describe('processRefund (registro na fila do Metabase e na planilha)', () => {
             expect(enfileirar.mock.invocationCallOrder[0]).toBeLessThan(planilhas.mock.invocationCallOrder[0]);
         });
 
-        it('chave Pix (16/11/2026): numa marca do Cosmos vai como veio para a linha, e não para o caso da fila', async () => {
+        it('chave Pix (16/11/2026): numa marca do Cosmos vai como veio para a linha e, desde 11/12, para o caso (que a fila cifra)', async () => {
             const chave = 'chave da cliente, qualquer texto 99';
             const { status } = await processRefund('barbours', { ...DATA, pixKey: `  ${chave} ` }, { agora: AGORA });
 
@@ -286,7 +285,7 @@ describe('processRefund (registro na fila do Metabase e na planilha)', () => {
             const [item] = planilhas.mock.calls[0][0];
             expect(item.linha[COLUNA_DA_CHAVE_PIX.barbours]).toBe(chave);
             expect(item.colunasSensiveis).toEqual([COLUNA_DA_CHAVE_PIX.barbours]);
-            expect(JSON.stringify(casosEnfileirados())).not.toContain(chave);
+            expect(casosEnfileirados()[0].chave_pix).toBe(chave);
         });
 
         it('chave Pix: nas 6 marcas do Cosmos é sempre opcional, mesmo com CHAVE_PIX_OBRIGATORIA=on', async () => {
@@ -297,12 +296,14 @@ describe('processRefund (registro na fila do Metabase e na planilha)', () => {
             expect(planilhas.mock.calls[0][0][0].linha[COLUNA_DA_CHAVE_PIX.barbours]).toBeNull();
         });
 
-        it('chave Pix na Kokeshi: no fim das Observações da linha, e as Observações do caso da fila ficam sem ela', async () => {
+        it('chave Pix na Kokeshi: no fim das Observações da linha; no caso, só no campo dela, e as observações ficam sem ela', async () => {
             const chave = 'chave.da@cliente';
             await processRefund('kokeshi', { ...DATA, brand: 'kokeshi', pixKey: chave }, { agora: AGORA });
 
             expect(planilhas.mock.calls[0][0][0].linha[20]).toBe(`${DATA.notes}\nChave Pix: ${chave}`);
-            expect(JSON.stringify(casosEnfileirados())).not.toContain(chave);
+            const [caso] = casosEnfileirados();
+            expect(caso.chave_pix).toBe(chave);
+            expect(caso.observacoes).toBe(DATA.notes);
         });
 
         it('a linha leva o carimbo de São Paulo, como o n8n gravava', async () => {

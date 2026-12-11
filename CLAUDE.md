@@ -59,8 +59,14 @@ publicado no GoDeploy.
 - **Observações e chave Pix só cifradas (decisão de 2026-12-09, PR #3262 do Airflow):** a fila recusa (400)
   `observacoes` e `chave_pix` em claro e a `observacoes_cifradas`/`chave_pix_cifrada` fora de `v1.<base64url>`
   (AES-256-GCM, tetos de 20 mil e 1000), com a régua da DAG e sem o valor na mensagem (`servidor/validacao.ts`). Barra
-  na entrada porque o `conf` do run fica no `dag_run` e na UI do Airflow: a recusa da DAG chega tarde. O app ainda não
-  manda nenhum dos dois; quando mandar, cifra antes da fila, e só ele decifra.
+  na entrada porque o `conf` do run fica no `dag_run` e na UI do Airflow: a recusa da DAG chega tarde.
+- **O app cifra os dois (v45, decisão de 2026-12-11):** as observações (reenvio, reembolso, cancelamento e o `notes` do
+  `refund/update`) e a chave Pix do reembolso vão à fila cifradas com a `CIFRA_CASO_KEY` (`servidor/cifra.ts`, WebCrypto).
+  A cifra mora num ponto só, o cliente da fila (`semTextoEmClaro` em `cxhub/shared/lib/fila/client.ts`), antes do
+  contrato e do log: os montadores do caso põem o texto em claro, e nenhuma rota cifra por conta própria. Sem a chave,
+  os dois ficam fora da fila (nunca em claro) e o resto do caso vai. A planilha continua com o texto. Só este app
+  decifra, e só para a tela do `backoffice-hub` (`sigilo`, abaixo). Perder ou trocar a chave deixa ilegíveis as cifras
+  já gravadas: troca de chave pede plano antes.
 - **Escrita idempotente:** um `INSERT … ON CONFLICT DO NOTHING` por chamada. Repetir o mesmo id não duplica nem
   sobrescreve, e uma falha no meio não deixa metade gravada. Por isso o 503 da fila diz "repetir é seguro".
 - **Lote:** o cron do GoDeploy chama `POST /api/v1/interno/lote` a cada 10 min (era 20 até a v9). Cada rodada:
@@ -206,6 +212,10 @@ sobrou na fila de lá e manda para cá, uma vez, os dados do cliente (`POST /api
   edita antes de o lote levá-lo à raw.
 - **Por cima da linha** vem o que a fila ainda guarda: as atualizações do CX Hub pendentes ou no lote (autor `CX Hub`) e
   as edições do backoffice até a raw mostrá-las.
+- **As observações e a chave Pix decifradas (`sigilo`, v45):** só no detalhe do caso do CX Hub e só na chamada com o
+  `x-backoffice-hub-token` (pelo mesmo motivo do admin). A cifra vem da raw (`sqlDoSigilo`, em
+  `backoffice/servidor/gold.ts`), com as atualizações da fila por cima; nas `edicoes[]`, aparece como `(cifrado)`. O
+  texto decifrado nunca vai ao log nem à lista, e os dois não se editam no backoffice.
 
 **O que se edita** (`editabilidade`, em `backoffice/servidor/edicoes.ts`, decisões de 11/11 e 23/11/2026). Cada linha
 diz em `campos` o que quem chama edita nela; campo fora dessa lista leva `422 NOT_EDITABLE`:

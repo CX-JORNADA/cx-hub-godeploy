@@ -22,6 +22,7 @@ import { processCancellation } from '@shared/lib/cancellation/processCancellatio
 import { buildCancellationRow, prepararCancelamento } from '@shared/lib/cancellation/buildCancellationRow';
 import type { CancellationPayload } from '@shared/lib/cancellation';
 import { CONFIG_OBRIGATORIA, stubRegistroEnv } from '../helpers/registro-env';
+import { semOTextoEmClaro } from '../helpers/texto-em-claro';
 
 const buscar = vi.mocked(solicitacaoRecenteNoRegistro);
 const enfileirar = vi.mocked(enfileirarCasos);
@@ -79,7 +80,7 @@ describe('processCancellation (registro na fila do Metabase e na planilha)', () 
         expect(enfileirar.mock.calls[0][1]).toBe(PRAZO_PADRAO);
     });
 
-    it('o caso leva a tratativa e o pedido, sem o cliente, as observações, o Status e o Local da Tratativa', async () => {
+    it('o caso leva a tratativa, o pedido e as observações (em claro até a fila, que as cifra), sem o cliente, o Status e o Local da Tratativa', async () => {
         await processCancellation('kokeshi', PAYLOAD, { agora: AGORA });
         const caso = casoEnfileirado();
 
@@ -93,14 +94,14 @@ describe('processCancellation (registro na fila do Metabase e na planilha)', () 
             cd_origem: 'Unilog SP',
             responsavel: 'Maria Silva',
             tratativa: 'Reenvio',
+            observacoes: PAYLOAD['Observações'],
         });
         expect(caso).not.toHaveProperty('cliente');
-        expect(caso).not.toHaveProperty('observacoes');
         const valores = Object.values(caso);
-        for (const fora of [PAYLOAD['Nome do(a) cliente'], PAYLOAD['Observações'], PAYLOAD['Status'], PAYLOAD['Local da Tratativa']]) {
+        for (const fora of [PAYLOAD['Nome do(a) cliente'], PAYLOAD['Status'], PAYLOAD['Local da Tratativa']]) {
             expect(valores).not.toContain(fora);
         }
-        expect(problemaNoCaso(caso)).toBeNull();
+        expect(problemaNoCaso(semOTextoEmClaro(caso))).toBeNull();
     });
 
     it('do Bot, a tratativa é sempre Reembolso (o Bot só cancela junto de um reembolso)', async () => {

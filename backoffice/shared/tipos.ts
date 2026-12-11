@@ -33,6 +33,8 @@ export type SituacaoEdicao = "pendente" | "enviado" | "gravado" | "recusado";
 
 export interface EdicaoVisivel {
   id: string;
+  // Os campos da atualização. A cifra (observacoes_cifradas, chave_pix_cifrada) nunca vem: no lugar dela, MARCA_DA_CIFRA
+  // (ou "" quando a atualização apagou o campo). O texto atual decifrado vem no sigilo do detalhe.
   campos: Record<string, string | number>;
   // Quem editou; "CX Hub" na atualização que o CX Hub mandou à fila.
   autor: string;
@@ -79,10 +81,25 @@ export interface ClienteGuardado extends DadosCliente {
   autor: string;
 }
 
+// O que o histórico de edições mostra no lugar de uma cifra.
+export const MARCA_DA_CIFRA = "(cifrado)";
+
+// As observações e a chave Pix do caso, decifradas (adaptação do app cx-hub, decisão de 2026-12-11). O CX Hub as manda à
+// fila só cifradas, e a gold as guarda assim: só este app as decifra, e só para a tela do backoffice-hub. null no campo
+// é "o caso não tem"; quando não deu para ler ou decifrar, o campo vem null e o porquê vem em erro.
+export interface Sigilo {
+  observacoes: string | null;
+  // Só no reembolso.
+  chavePix: string | null;
+  erro: string | null;
+}
+
 export interface DetalheDoCaso {
   caso: Solicitacao;
   edicoes: EdicaoVisivel[];
   cliente: ClienteGuardado | null;
+  // null fora da chamada da tela do backoffice-hub (x-backoffice-hub-token) e no caso do histórico, que não tem cifra.
+  sigilo: Sigilo | null;
   // Os motivos da rota de dados para o tipo do caso (só no caso que se edita); null com o porquê em motivosErro.
   motivos: string[] | null;
   motivosErro: string | null;

@@ -4,7 +4,10 @@
 //
 // Adaptação do app cx-hub (fila única, backoffice/ORIGEM.md): o Airflow, o Slack, o LOTE_MAX e a chave do cron são os
 // da fila do app (servidor/config.ts da raiz), que leva as edições à DAG. O backoffice só lê o Metabase e a rota dados.
-// O BACKOFFICE_HUB_TOKEN é deste app: a tela do backoffice-hub chama este backend por ele.
+// O BACKOFFICE_HUB_TOKEN é deste app: a tela do backoffice-hub chama este backend por ele. A CIFRA_CASO_KEY também: o
+// CX Hub cifra com ela as observações e a chave Pix antes da fila, e o detalhe do caso as decifra (servidor/cifra.ts).
+
+import { segredoDaCifraValido } from "../../servidor/cifra";
 
 export type ConfigMetabase = { url: string; chave: string; banco: number };
 
@@ -20,13 +23,16 @@ export type Config = {
   // BACKOFFICE_HUB_TOKEN: o que a tela do app backoffice-hub manda em x-backoffice-hub-token. Só com ele o EMAILS_ADMIN
   // vale e a importação dos dados do cliente responde (servidor/acesso.ts).
   tokenDaTela: string | null;
+  // CIFRA_CASO_KEY (32 bytes em base64): o detalhe do caso decifra com ela as observações e a chave Pix, só para a tela
+  // do backoffice-hub. null quando falta ou não tem o formato.
+  cifra: string | null;
   problemas: string[];
 };
 
 export type Segredos = Partial<Record<
   | "METABASE_URL" | "METABASE_API_KEY" | "METABASE_DATABASE_ID"
   | "FORM_DATA_API_URL" | "FORM_DATA_API_TOKEN" | "FORM_DATA_GODEPLOY_KEY" | "APP_ORIGIN" | "EMAILS_ADMIN"
-  | "BACKOFFICE_HUB_TOKEN", string>>;
+  | "BACKOFFICE_HUB_TOKEN" | "CIFRA_CASO_KEY", string>>;
 
 // Um token mais curto que isso se adivinha: o app o ignora (e avisa), e ninguém vira admin.
 const TOKEN_MINIMO = 32;
@@ -78,5 +84,11 @@ export function lerConfig(env: Segredos): Config {
   }
   if (!tokenDaTela && admins.size) problemas.push("EMAILS_ADMIN sem BACKOFFICE_HUB_TOKEN: ninguém é admin (o papel só vale pela tela do backoffice-hub)");
 
-  return { metabase, rotaDados, origemApp, admins, tokenDaTela, problemas };
+  // A mesma chave cifra no CX Hub (cxhub/shared/lib/fila/client.ts): sem ela, nada é cifrado nem decifrado.
+  const segredoDaCifra = (env.CIFRA_CASO_KEY || "").trim();
+  const cifra = segredoDaCifraValido(segredoDaCifra) ? segredoDaCifra : null;
+  if (!segredoDaCifra) problemas.push("CIFRA_CASO_KEY vazio: as observações e a chave Pix não vão à fila nem se leem no detalhe do caso");
+  else if (!cifra) problemas.push("CIFRA_CASO_KEY não tem 32 bytes em base64: as observações e a chave Pix não vão à fila nem se leem no detalhe do caso");
+
+  return { metabase, rotaDados, origemApp, admins, tokenDaTela, cifra, problemas };
 }

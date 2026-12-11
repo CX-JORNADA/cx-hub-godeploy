@@ -2,6 +2,8 @@
 // ao conf da DAG (abaixo). O resto do contrato é o contrato.ts do CX Hub, conferido antes de enfileirar, e a DAG confere
 // de novo no lote.
 
+import { EM_CLARO, FORMATO_CIFRA, TETO_DA_CIFRA } from "./cifra";
+
 export const TIPOS = ["REENVIO", "REEMBOLSO", "CANCELAMENTO"];
 // As 6 marcas do Cosmos, as 3 que só registram pelo CX Hub, sem Cosmos (ADR-013 do CX Hub), e gobeaute, o site
 // multimarca www.gobeaute.com.br, registrado como marca própria (ADR-014 do CX Hub).
@@ -50,11 +52,8 @@ function dataIso(v: unknown, exigeFuso: boolean): string | null {
 // AES-256-GCM (contrato da DAG desde o PR #3262 do Airflow, 09/12/2026). Texto livre traz chave Pix, CPF, telefone e
 // e-mail, e o conf fica na tabela dag_run e na UI do Airflow. A DAG recusa o item em claro, mas aí o texto já chegou
 // lá: quem barra é a fila, antes de guardar e de disparar. A régua é a da DAG (EM_CLARO em ingestion/cxhub/extract.py,
-// CAMPOS_CIFRADOS e FORMATO_CIFRA em config/constants.py). A fila nunca decifra: só confere o formato.
-
-const EM_CLARO: Record<string, string> = { observacoes: "observacoes_cifradas", chave_pix: "chave_pix_cifrada" };
-const TETO_DA_CIFRA: Record<string, number> = { chave_pix_cifrada: 1_000, observacoes_cifradas: 20_000 };
-const FORMATO_CIFRA = /^v1\.[A-Za-z0-9_-]{39,}$/;
+// CAMPOS_CIFRADOS e FORMATO_CIFRA em config/constants.py), em servidor/cifra.ts. A fila nunca decifra: só confere o
+// formato. O cliente da fila do CX Hub cifra antes de mandar (cxhub/shared/lib/fila/client.ts).
 
 // Valor que conta como mandado: a DAG só deixa passar ausente, null e texto vazio.
 const preenchido = (v: unknown) => v !== undefined && v !== null && !(typeof v === "string" && v.trim() === "");

@@ -24,6 +24,7 @@ export interface DepsFalsas extends RefundGestaoDeps {
     buscarCasoPorId: Mock<RefundGestaoDeps['buscarCasoPorId']>;
     enfileirarAtualizacao: Mock<RefundGestaoDeps['enfileirarAtualizacao']>;
     configuracaoQueFalta: Mock<RefundGestaoDeps['configuracaoQueFalta']>;
+    cifraConfigurada: Mock<RefundGestaoDeps['cifraConfigurada']>;
     avisar: Mock<(contexto: AlertContext) => Promise<unknown>>;
 }
 
@@ -50,6 +51,7 @@ export function depsFalsas(planilha: PlanilhaFalsa = new PlanilhaFalsa()): DepsF
         enfileirarAtualizacao: vi.fn<RefundGestaoDeps['enfileirarAtualizacao']>().mockResolvedValue({ status: 'enfileirado' }),
         prazoDaPlanilha: vi.fn<RefundGestaoDeps['prazoDaPlanilha']>().mockReturnValue(PRAZO_DA_PLANILHA),
         configuracaoQueFalta: vi.fn<RefundGestaoDeps['configuracaoQueFalta']>().mockReturnValue(null),
+        cifraConfigurada: vi.fn<RefundGestaoDeps['cifraConfigurada']>().mockReturnValue(true),
         avisar: vi.fn<(contexto: AlertContext) => Promise<unknown>>().mockResolvedValue(true),
         agora: () => AGORA,
     };

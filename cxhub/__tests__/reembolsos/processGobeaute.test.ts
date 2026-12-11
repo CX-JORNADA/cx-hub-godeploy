@@ -21,6 +21,7 @@ import { processResend } from '@modules/reenvios/actions/processResend';
 import type { RefundSubmissionData } from '@modules/reembolsos/types';
 import { RESEND_DATA } from '../helpers/resend-fixtures';
 import { REGISTRO_ENV } from '../helpers/registro-env';
+import { semOTextoEmClaro } from '../helpers/texto-em-claro';
 
 const buscar = vi.mocked(solicitacaoRecenteNoRegistro);
 const enfileirar = vi.mocked(enfileirarCasos);
@@ -88,7 +89,7 @@ describe('processResend — Gobeaute', () => {
         const [caso] = enfileirar.mock.calls[0][0];
         expect(caso).toMatchObject({ tipo: 'REENVIO', marca: 'gobeaute', numero_pedido: 'SH1041GB', automacao: false, cd_origem: 'CD SP' });
         expect(caso.id_solicitacao).toBe(body.idSolicitacao);
-        expect(problemaNoCaso(caso)).toBeNull();
+        expect(problemaNoCaso(semOTextoEmClaro(caso))).toBeNull();
     });
 
     it('o dedup de 24h vale como nas outras marcas', async () => {
@@ -146,7 +147,7 @@ describe('processRefund — Gobeaute', () => {
         const [casos] = enfileirar.mock.calls[0];
         expect(casos).toHaveLength(1);
         expect(casos[0]).toMatchObject({ tipo: 'REEMBOLSO', marca: 'gobeaute', numero_pedido: 'SH1041GB', valor: 129.9 });
-        expect(problemaNoCaso(casos[0])).toBeNull();
+        expect(problemaNoCaso(semOTextoEmClaro(casos[0]))).toBeNull();
     });
 
     it('não lê a chave Pix (sem planilha): nem a recusa, nem a leva para a fila', async () => {

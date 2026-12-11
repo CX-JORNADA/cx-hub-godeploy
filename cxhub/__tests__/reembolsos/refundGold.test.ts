@@ -238,12 +238,36 @@ describe('gestão de reembolso na fila do Metabase e na planilha (ADR-010, ADR-0
             expect(planilha.escritas.map(({ coluna, valor }) => ({ coluna, valor }))).toEqual(esperado);
         });
 
-        it('só observações ⇒ 422 INVALID_REQUEST, sem consultar, enfileirar nem tocar a planilha', async () => {
+        it('só observações (2026-12-11) ⇒ vão à fila (que as cifra), e a planilha não muda', async () => {
             const { deps, planilha } = montar();
+
+            const resultado = await editarReembolsoNaGold({ ...EDITAR, changes: { notes: 'Cliente ligou de novo' } }, deps);
+
+            expect(resultado).toEqual({ status: 200, body: { code: 'SUCCESS', message: `Reembolso atualizado. ${NO_PROXIMO_LOTE}` } });
+            expect(deps.enfileirarAtualizacao.mock.calls[0][1]).toStrictEqual({ observacoes: 'Cliente ligou de novo' });
+            expect(planilha.escritas).toEqual([]);
+        });
+
+        it('observações junto com o valor ⇒ os dois vão à fila, e só o valor muda na planilha', async () => {
+            const { deps, planilha } = montar();
+
+            await editarReembolsoNaGold({ ...EDITAR, changes: { refundAmount: 59.9, notes: '' } }, deps);
+
+            // Vazio apaga as observações do caso.
+            expect(deps.enfileirarAtualizacao.mock.calls[0][1]).toStrictEqual({ valor: 59.9, observacoes: '' });
+            expect(planilha.escritas).toEqual([{ marca: 'lescent', linha: 2, coluna: COL.valor, valor: 59.9 }]);
+        });
+
+        it('sem a chave da cifra, só observações ⇒ 422 INVALID_REQUEST, sem consultar, enfileirar nem tocar a planilha', async () => {
+            const { deps, planilha } = montar();
+            deps.cifraConfigurada.mockReturnValue(false);
 
             expect(await editarReembolsoNaGold({ ...EDITAR, changes: { notes: 'Cliente ligou de novo' } }, deps)).toEqual({
                 status: 422,
-                body: { code: 'INVALID_REQUEST', message: 'As observações não são mais guardadas: nada foi alterado.' },
+                body: {
+                    code: 'INVALID_REQUEST',
+                    message: 'As observações não foram guardadas: o app está sem a chave da cifra. Nada foi alterado.',
+                },
             });
 
             expect(deps.buscarReembolsoMaisRecente).not.toHaveBeenCalled();
@@ -251,8 +275,9 @@ describe('gestão de reembolso na fila do Metabase e na planilha (ADR-010, ADR-0
             expect(planilha.chamadas).toEqual([]);
         });
 
-        it('observações junto com o valor ⇒ enfileira só o valor e avisa que as observações não são mais guardadas', async () => {
+        it('sem a chave da cifra, observações junto com o valor ⇒ enfileira só o valor e avisa', async () => {
             const { deps, planilha } = montar();
+            deps.cifraConfigurada.mockReturnValue(false);
 
             const resultado = await editarReembolsoNaGold(
                 { ...EDITAR, changes: { refundAmount: 59.9, notes: 'Cliente ligou de novo' } },
@@ -261,7 +286,10 @@ describe('gestão de reembolso na fila do Metabase e na planilha (ADR-010, ADR-0
 
             expect(resultado).toEqual({
                 status: 200,
-                body: { code: 'SUCCESS', message: `Reembolso atualizado. As observações não são mais guardadas. ${NO_PROXIMO_LOTE}` },
+                body: {
+                    code: 'SUCCESS',
+                    message: `Reembolso atualizado. As observações não foram guardadas: o app está sem a chave da cifra. ${NO_PROXIMO_LOTE}`,
+                },
             });
             expect(deps.enfileirarAtualizacao.mock.calls[0][1]).toStrictEqual({ valor: 59.9 });
             expect(planilha.escritas).toEqual([{ marca: 'lescent', linha: 2, coluna: COL.valor, valor: 59.9 }]);

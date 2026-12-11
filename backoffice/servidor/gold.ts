@@ -17,7 +17,7 @@
 import type { Tipo } from "../shared/campos";
 import { COLUNAS_GOLD, type CasoGold, type ColunaGold, type FiltroStatus, type ValorGold } from "../shared/tipos";
 import { literalSql } from "./metabase";
-import { ctesDosCasosFrescos } from "./raw";
+import { ctesDosCasosFrescos, ORDEM } from "./raw";
 
 export const TABELA_GOLD = "gold.fct_reenvio_reembolso_gobeaute";
 export const TABELA_RAW = "raw.cxhub_reenvio_reembolso_eventos";
@@ -127,6 +127,27 @@ export function sqlDoCaso(chave: string, fila: readonly CasoDaFila[] = []): stri
   const doCaso = fila.filter(x => x.id.toLowerCase() === id);
   return `${base(doCaso[0]?.id ?? id, doCaso)}
 select ${SELECT}, ${reenvioNoCosmos(rawCom(doCaso))} from base where chave_unica = ${literalSql(chave)}`;
+}
+
+// ─── As observações e a chave Pix, cifradas ─────────────────────────────────
+// Adaptação do app cx-hub (decisão de 2026-12-11, PR #3262 do Airflow). O CX Hub as manda só cifradas, e a gold as
+// guarda assim (observacoes_cifradas, chave_pix_cifrada). Elas não entram na lista nem na base: saem só desta consulta,
+// que o detalhe do caso faz para a tela do backoffice-hub e decifra (edicoes.ts, sigiloDoCaso). A fonte é a raw (mais o
+// caso que ainda está na fila), com a regra do int do dbt para cada campo: vale o evento mais recente que trouxe o campo
+// (a criação sempre conta), e vazio é nulo (stg). Lida direto da raw, a cifra nova aparece sem esperar o dbt. A chave Pix
+// só vale no reembolso (int): quem lê aplica (edicoes.ts). Só o caso do CX Hub tem eventos: o do histórico volta null.
+const cifraDoEvento = (campo: string) =>
+  `(array_agg(nullif(btrim(e.payload ->> '${campo}'), '') order by ${ORDEM}) `
+  + `filter (where e.tipo_evento = 'caso' or (e.payload -> '${campo}') is not null))[1] as ${campo}`;
+
+export function sqlDoSigilo(chave: string, fila: readonly CasoDaFila[] = []): string | null {
+  const id = chave.startsWith("cxhub|") ? chave.slice("cxhub|".length) : null;
+  if (!id) return null;
+  // Como no sqlDoCaso: com o caso na fila, vale o id como o CX Hub o mandou (é ele que a raw guarda).
+  const doCaso = fila.filter(x => x.id.toLowerCase() === id);
+  return `${doCaso.length ? `with ${cteDaFila(doCaso)}\n` : ""}select ${cifraDoEvento("observacoes_cifradas")}, ${cifraDoEvento("chave_pix_cifrada")}
+from (select tipo_evento, disparado_em, evento_id, payload, (regexp_match(evento_id, ':(\\d+)$'))[1]::int as posicao
+  from ${rawCom(doCaso)} r where r.id_solicitacao = ${literalSql(doCaso[0]?.id ?? id)}) e`;
 }
 
 export type ItemConferencia = { idAtualizacao: string; idSolicitacao: string };

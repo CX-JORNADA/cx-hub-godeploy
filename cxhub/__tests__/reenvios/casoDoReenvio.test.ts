@@ -12,6 +12,8 @@ const CAMPOS_DO_CONTRATO = new Set([
     'devolucao', 'responsavel', 'origem', 'id_atendimento', 'automacao',
     'produtos_reenvio', 'transportadora_reenvio', 'tipo_solicitacao', 'escopo_reembolso', 'excecao_politica',
     'ticket_transportadora', 'tratativa', 'foto_avaria',
+    // Em claro só até a fila, que as troca pela cifra (observacoes_cifradas, chave_pix_cifrada).
+    'observacoes', 'chave_pix',
 ]);
 
 const DATA: ResendSubmissionData = {
@@ -47,7 +49,7 @@ const DATA: ResendSubmissionData = {
     codNfd: 'Pendente',
     automacao: 'Automação',
     erp: 'Protheus',
-    comentarios: 'Observação livre que não vai para a gold',
+    comentarios: 'Observação livre, que só vai cifrada à gold',
     apiData: {
         carrierId: 161,
         carrierServiceName: 'Loggi',
@@ -99,15 +101,21 @@ describe('casoDoReenvio', () => {
             transportadora_reenvio: 'Loggi (Expresso)',
             tipo_solicitacao: 'Reenvio',
             ticket_transportadora: '',
+            observacoes: 'Observação livre, que só vai cifrada à gold',
         });
     });
 
-    it('nunca leva dado pessoal do cliente nem os comentários (texto livre)', () => {
+    it('nunca leva dado pessoal do cliente', () => {
         const c = caso();
-        for (const campo of ['cliente', 'cidade', 'cep', 'telefone', 'endereco', 'observacoes']) {
+        for (const campo of ['cliente', 'cidade', 'cep', 'telefone', 'endereco']) {
             expect(c).not.toHaveProperty(campo);
         }
-        expect(JSON.stringify(c)).not.toMatch(/Cliente Teste|99999-0000|Rua A|Vitória|29000-000|Observação livre/);
+        expect(JSON.stringify(c)).not.toMatch(/Cliente Teste|99999-0000|Rua A|Vitória|29000-000/);
+    });
+
+    it('os comentários vão como observações, em claro só até a fila (que as cifra); vazios, ficam de fora', () => {
+        expect(caso().observacoes).toBe(DATA.comentarios);
+        expect(caso({ data: { ...DATA, comentarios: ' ' } })).not.toHaveProperty('observacoes');
     });
 
     it('só leva campos do contrato da DAG', () => {

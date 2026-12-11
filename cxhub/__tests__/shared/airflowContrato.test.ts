@@ -164,14 +164,27 @@ describe('problemaNaAtualizacao', () => {
         expect(problemaNaAtualizacao(ID, { status_execucao: status as StatusExecucaoCxhub })).toBeNull();
     });
 
+    it.each(['Realizado com pendência', 'realizado com pendencia', 'No  Prazo'])(
+        'os status do Supabase (08/12/2026) também, sem diferença de acento e espaço: %j',
+        (status) => {
+            expect(problemaNaAtualizacao(ID, { status_execucao: status as StatusExecucaoCxhub })).toBeNull();
+        },
+    );
+
     it('status_execucao fora do vocabulário é recusado com o valor que veio', () => {
         expect(problemaNaAtualizacao(ID, { status_execucao: 'Feito' as StatusExecucaoCxhub }))
-            .toBe('status_execucao fora de Realizado, Cancelado, Pendente: Feito');
+            .toBe('status_execucao fora de Realizado, Cancelado, Pendente, Realizado com pendência, No Prazo: Feito');
     });
 
     it('status_execucao nulo é recusado, como na DAG', () => {
         expect(problemaNaAtualizacao(ID, atualizacao({ status_execucao: null })))
-            .toBe('status_execucao fora de Realizado, Cancelado, Pendente: null');
+            .toBe('status_execucao fora de Realizado, Cancelado, Pendente, Realizado com pendência, No Prazo: null');
+    });
+
+    it('os campos que a DAG ganhou em 01/12 e 08/12/2026 se atualizam', () => {
+        for (const campo of ['situacao_nfd', 'data_nfd', 'prazo_execucao', 'motivo_atraso', 'responsavel_avaria', 'metodo_pagamento']) {
+            expect(problemaNaAtualizacao(ID, atualizacao({ [campo]: 'x' }))).toBeNull();
+        }
     });
 
     it('campo desconhecido é conferido antes do vocabulário do status', () => {
@@ -230,5 +243,40 @@ describe('foto_avaria', () => {
         const esperado = `foto_avaria precisa ser booleano: ${JSON.stringify(valor)}`;
         expect(problemaNoCaso(caso({ foto_avaria: valor }))).toBe(esperado);
         expect(problemaNaAtualizacao(ID, atualizacao({ foto_avaria: valor }))).toBe(esperado);
+    });
+});
+
+describe('observações e chave Pix: só cifradas (PR #3262 do Airflow, 09/12/2026)', () => {
+    // O formato da DAG: "v1." + base64url de pelo menos 39 caracteres (IV + tag + 1 byte). Valor fictício.
+    const CIFRA = `v1.${'A'.repeat(40)}`;
+
+    it('a cifra no formato passa, na criação e na atualização', () => {
+        expect(problemaNoCaso(caso({ observacoes_cifradas: CIFRA, chave_pix_cifrada: CIFRA }))).toBeNull();
+        expect(problemaNaAtualizacao(ID, atualizacao({ observacoes_cifradas: CIFRA }))).toBeNull();
+    });
+
+    it('o campo em claro preenchido recusa o caso, sem o valor na mensagem', () => {
+        const problema = problemaNoCaso(caso({ observacoes: 'CPF 123.456.789-09' }));
+        expect(problema).toBe('observacoes em claro não é aceito: mande observacoes_cifradas');
+        expect(problemaNoCaso(caso({ chave_pix: 'segredo' }))).toBe('chave_pix em claro não é aceito: mande chave_pix_cifrada');
+    });
+
+    it('no caso, o campo em claro vazio passa (a DAG o ignora); na atualização, basta ele vir', () => {
+        expect(problemaNoCaso(caso({ observacoes: '  ', chave_pix: null }))).toBeNull();
+        expect(problemaNaAtualizacao(ID, atualizacao({ valor: 1, observacoes: null })))
+            .toBe('observacoes em claro não é aceito: mande observacoes_cifradas');
+    });
+
+    it('fora do formato ou acima do teto é recusado, sem o valor na mensagem', () => {
+        expect(problemaNoCaso(caso({ chave_pix_cifrada: '12345678909' })))
+            .toBe('chave_pix_cifrada fora do formato da cifra (v1.<base64url>)');
+        expect(problemaNoCaso(caso({ chave_pix_cifrada: `v1.${'A'.repeat(1000)}` })))
+            .toBe('chave_pix_cifrada com 1003 caracteres, acima do teto de 1000');
+        expect(problemaNaAtualizacao(ID, atualizacao({ observacoes_cifradas: 42 })))
+            .toBe('observacoes_cifradas fora do formato da cifra (v1.<base64url>)');
+    });
+
+    it('vazia, a cifra passa: na atualização, apaga o campo', () => {
+        expect(problemaNaAtualizacao(ID, atualizacao({ observacoes_cifradas: '' }))).toBeNull();
     });
 });

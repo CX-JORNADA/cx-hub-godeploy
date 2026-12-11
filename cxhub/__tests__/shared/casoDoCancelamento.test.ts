@@ -6,7 +6,7 @@ const DATA: CancellationPayload = {
     'Responsável': 'Agente Teste',
     'Nome do(a) cliente': 'Cliente Teste',
     'Número do pedido (Shopify)': 'SH9000003RT',
-    'Observações': 'Observação livre que não vai para a gold',
+    'Observações': 'Observação livre, que só vai cifrada à gold',
     'Número da NF': '12345',
     'CD de origem': 'CD ES',
     'Status': 'Pendente',
@@ -33,6 +33,7 @@ describe('casoDoCancelamento', () => {
             cd_origem: 'CD ES',
             responsavel: 'Agente Teste',
             tratativa: 'Reenvio',
+            observacoes: 'Observação livre, que só vai cifrada à gold',
         });
     });
 
@@ -48,10 +49,14 @@ describe('casoDoCancelamento', () => {
         expect(caso({ ...DATA, 'Tratativa': valor as CancellationPayload['Tratativa'] }).tratativa).toBeUndefined();
     });
 
-    it('nunca leva o nome do cliente nem as observações (texto livre)', () => {
+    it('nunca leva o nome do cliente', () => {
         const c = caso();
         expect(c).not.toHaveProperty('cliente');
-        expect(c).not.toHaveProperty('observacoes');
-        expect(JSON.stringify(c)).not.toMatch(/Cliente Teste|Observação livre/);
+        expect(JSON.stringify(c)).not.toMatch(/Cliente Teste/);
+    });
+
+    it('as observações vão em claro só até a fila, que as cifra (2026-12-11); vazias, ficam de fora', () => {
+        expect(caso().observacoes).toBe(DATA['Observações']);
+        expect(caso({ ...DATA, 'Observações': '' })).not.toHaveProperty('observacoes');
     });
 });

@@ -89,6 +89,20 @@ As regras de negócio estão no `CLAUDE.md` e no `README.md` de lá, e continuam
   na tela de lá ainda aceita texto: quem barra é o servidor daqui, com a mensagem. Testes em `testes/campos.test.ts`,
   `testes/api.test.ts` e `testes/raw.test.ts` (que confere o TS contra o SQL); os "NFD-1"/"NFD-9" dos testes viraram
   números.
+- **As observações e a chave Pix decifradas** (`servidor/edicoes.ts`, `gold.ts`, `raw.ts`, `config.ts` e
+  `shared/tipos.ts`, v45, 2026-12-11, decisão do usuário). Lá a gold não tinha texto livre. Aqui o CX Hub as manda à fila
+  cifradas (veja `cxhub/ORIGEM.md`), e o detalhe do caso as devolve decifradas em `sigilo`, só com o
+  `x-backoffice-hub-token` (o `pelaTela`, pelo mesmo motivo do admin) e só no caso do CX Hub:
+  - `gold.ts`: `sqlDoSigilo` lê a cifra da raw (o último evento que trouxe o campo, na ordem do `raw.ts`, agora
+    exportada como `ORDEM`), com o caso ainda na fila como raw virtual. Não lê a gold, para a cifra nova aparecer sem
+    esperar o dbt, e a lista não muda;
+  - `edicoes.ts`: `sigiloDoCaso` põe por cima as atualizações ainda na fila (menos a recusada), zera a chave Pix fora do
+    reembolso e decifra; nunca lança, e o porquê vai em `sigilo.erro`. Nas `edicoes[]`, a cifra vira `(cifrado)`
+    (`MARCA_DA_CIFRA`);
+  - `config.ts`: a `CIFRA_CASO_KEY` (32 bytes em base64, a mesma do cliente da fila), conferida como os outros segredos;
+  - `shared/tipos.ts`: `Sigilo`, `MARCA_DA_CIFRA` e `DetalheDoCaso.sigilo`. A tela de lá ganha os dois campos no drawer.
+  Testes em `testes/sigilo.test.ts` (o SQL no PGlite, a tela e a chamada sem token, a fila por cima, o vazio, a chave
+  ausente e a de outra chave).
 
 ## Testes
 

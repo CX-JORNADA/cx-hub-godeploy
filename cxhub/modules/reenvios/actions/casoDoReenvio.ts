@@ -26,7 +26,8 @@ function tipoSolicitacao(valor: string | undefined): string | undefined {
 
 /**
  * O caso REENVIO de uma solicitação — o que o backend direto grava na gold no lugar da linha da planilha
- * (ADR-008). Leva o que a linha levava, menos o dado pessoal do cliente e os comentários (texto livre).
+ * (ADR-008). Leva o que a linha levava, menos o dado pessoal do cliente. Os comentários (texto livre) vão como as
+ * `observacoes`, em claro só até a fila, que as cifra (`semTextoEmClaro`, decisão deste app em 2026-12-11).
  *
  * De-para conferido com o que a DAG das planilhas lia de cada coluna (`reenvio_reembolso_config.py`):
  * `transportadora` é a do pedido ORIGINAL e `motivo` é "Qual foi o problema do produto?".
@@ -64,5 +65,7 @@ export function casoDoReenvio(input: CasoDoReenvioInput): CasoCxhub {
         ticket_transportadora: data.ticketTransportadora,
         // Só o booleano vai: outro tipo faria a DAG falhar o run. Sem resposta, o caso fica igual ao de antes.
         ...(typeof data.fotoAvaria === 'boolean' ? { foto_avaria: data.fotoAvaria } : {}),
+        // Os comentários da linha da planilha, com as notas que o registro somou (chargeback, Bling, sem execução).
+        ...(data.comentarios?.trim() ? { observacoes: data.comentarios } : {}),
     };
 }

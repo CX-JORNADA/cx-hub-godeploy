@@ -2761,7 +2761,7 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "data.comentarios",
           "type": "string",
           "required": false,
-          "description": "Comentários gerais; vão só à planilha. Na apice, na yenzah e na denavita, o que não deu para conferir no Data Mart ganha uma nota na frente com o motivo, como [CD/NF/VALOR NÃO CONFERIDOS: DATA MART SEM RESPOSTA], [NF NÃO CONFERIDA: AINDA FORA DO DATA MART] ou [CD/NF NÃO CONFERIDOS: PEDIDO CANCELADO NO TINY]."
+          "description": "Comentários gerais; vão à planilha e, só cifrados (observacoes_cifradas, AES-256-GCM com a CIFRA_CASO_KEY), à fila. Sem a chave da cifra no app, ficam só na planilha; o que passa de ~14,9 mil bytes é cortado na fila, não na planilha. Na apice, na yenzah e na denavita, o que não deu para conferir no Data Mart ganha uma nota na frente com o motivo, como [CD/NF/VALOR NÃO CONFERIDOS: DATA MART SEM RESPOSTA], [NF NÃO CONFERIDA: AINDA FORA DO DATA MART] ou [CD/NF NÃO CONFERIDOS: PEDIDO CANCELADO NO TINY]."
         },
         {
           "name": "data.fotoAvaria",
@@ -3765,7 +3765,7 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "notes",
           "type": "string",
           "required": false,
-          "description": "Comentários gerais da linha; a causa de uma degradação é anexada depois, com o prefixo [CXHub]."
+          "description": "Comentários gerais da linha; a causa de uma degradação é anexada depois, com o prefixo [CXHub]. Vão à planilha e, só cifrados (observacoes_cifradas, com a CIFRA_CASO_KEY), à fila; sem a chave da cifra no app, ficam só na planilha."
         },
         {
           "name": "externalRequestId",
@@ -5302,7 +5302,7 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "data.notes",
           "type": "string | null",
           "required": false,
-          "description": "Observações do agente; vão só para a planilha, nunca para a fila. Na apice, o que não deu para conferir no Data Mart ganha uma nota na frente com o motivo, como [CD/NF NÃO CONFERIDOS: DATA MART SEM RESPOSTA] ou [NF NÃO CONFERIDA: AINDA FORA DO DATA MART]; a planilha de reembolso da yenzah e da denavita não tem observações, e a nota fica só no log."
+          "description": "Observações do agente; vão à planilha e, só cifradas (observacoes_cifradas, AES-256-GCM com a CIFRA_CASO_KEY), à fila. Sem a chave da cifra no app, ficam só na planilha. Na apice, o que não deu para conferir no Data Mart ganha uma nota na frente com o motivo, como [CD/NF NÃO CONFERIDOS: DATA MART SEM RESPOSTA] ou [NF NÃO CONFERIDA: AINDA FORA DO DATA MART]; a planilha de reembolso da yenzah e da denavita não tem observações, e lá elas (com a nota) vão só à fila, cifradas."
         },
         {
           "name": "data.damagePhotoSent",
@@ -5314,7 +5314,7 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "data.pixKey",
           "type": "string | null",
           "required": false,
-          "description": "Chave Pix da cliente, como a agente digitou. É gravada só na planilha, em toda marca com planilha (todas menos a gobeaute, que não a lê), e nunca vai à fila nem ao log. Aceita qualquer texto: com trim() e sem recusa por formato. Só é normalizada quando vem o pixKeyType e a chave vale para ele (CPF e CNPJ só com dígitos, e-mail em minúsculas, celular +55…, aleatória em minúsculas com hífens). Na lescent, bysamia, aua, barbours e rituaria vai para a coluna \"Recebimento - Chave Pix\"; na kokeshi, cuja planilha está deslocada, vai no fim da célula de Observações da linha (\"Chave Pix: …\"). Vazia passa, a não ser na apice, yenzah e denavita com a env CHAVE_PIX_OBRIGATORIA on (desligada neste app); nas 6 marcas do Cosmos é sempre opcional."
+          "description": "Chave Pix da cliente, como a agente digitou. É gravada na planilha, em toda marca com planilha (todas menos a gobeaute, que não a lê), e vai à fila só cifrada (chave_pix_cifrada, AES-256-GCM com a CIFRA_CASO_KEY; sem a chave da cifra no app, fica fora da fila). Nunca vai ao log. Aceita qualquer texto: com trim() e sem recusa por formato. Só é normalizada quando vem o pixKeyType e a chave vale para ele (CPF e CNPJ só com dígitos, e-mail em minúsculas, celular +55…, aleatória em minúsculas com hífens). Na lescent, bysamia, aua, barbours e rituaria vai para a coluna \"Recebimento - Chave Pix\"; na kokeshi, cuja planilha está deslocada, vai no fim da célula de Observações da linha (\"Chave Pix: …\"). Vazia passa, a não ser na apice, yenzah e denavita com a env CHAVE_PIX_OBRIGATORIA on (desligada neste app); nas 6 marcas do Cosmos é sempre opcional."
         },
         {
           "name": "data.pixKeyType",
@@ -5907,7 +5907,7 @@ export const ENDPOINTS: Endpoint[] = [
       "Pedido da Gocreators (decisão de 2026-11-27): o ecommerceOrderId vai inteiro (GC104306BB) e é gravado como veio; a NF é procurada pelo GC (a Intelipost pelo sales_order_number, o metacampo pelo nome), nunca pelos dígitos, que achariam a NF do #n antigo. Sem NF, 422.",
       "Guarde o idSolicitacao: é o id que /api/refund/complete e /api/refund/sync pedem.",
       "handledBy = \"Bot\": entrega também um caso CANCELAMENTO (tratativa Reembolso) à fila e, nas 6 marcas do Cosmos, grava a linha na planilha de cancelamento.",
-      "Toda marca com planilha grava a pixKey só na planilha (dado sensível: não vai à fila nem ao log); na kokeshi ela vai no fim das Observações da linha, porque a planilha dela está deslocada. A planilha da apice, yenzah e denavita recebe fórmulas de prazo e SLA, e é daí que vem a variante \"sem as fórmulas\" do SHEET_WRITE_FAILED.",
+      "Toda marca com planilha grava a pixKey na planilha e, cifrada, na fila (dado sensível: nunca vai em claro à fila nem ao log; a gobeaute não a lê e não a manda); na kokeshi ela vai no fim das Observações da linha, porque a planilha dela está deslocada. A planilha da apice, yenzah e denavita recebe fórmulas de prazo e SLA, e é daí que vem a variante \"sem as fórmulas\" do SHEET_WRITE_FAILED.",
       "Ordem nas sem Cosmos com planilha (ADR-018): chave Pix obrigatória que faltou (422) → configuração → dedup de 24 h, com a conferência no Data Mart junto (teto de 12 s; sem a NF no Data Mart, o metacampo da Shopify e a Intelipost ao vivo no mesmo teto) → com travaChargeback true, o chargeback do pedido (CHARGEBACK_EXISTS, em todas as 9 marcas Gobeaute) → pedido cancelado antes de faturar por fraude ou com chargeback (422) → pedido sem NF de venda, com a prova do Data Mart e as fontes de fora sem NF (422; o pago e cancelado na Shopify sem remessa segue com a NF \"0\") → fila → planilha. A conferência nunca impede o registro: o que não deu para conferir fica com o valor que veio, e a nota com o motivo vai nas observações. As 6 marcas do Cosmos e a gobeaute não passam por ela.",
       "A chave Pix só é obrigatória (apice, yenzah e denavita) com a env CHAVE_PIX_OBRIGATORIA=on, desligada neste app até a Central de Tickets e o reembolso do Bot mandarem a chave. Nas 6 marcas do Cosmos é sempre opcional.",
       "Pior caso calculado no código ≈ 73 s (dedup + fila até 16 s + planilha até 25 s); a rota declara maxDuration de 120 s, então use um timeout de cliente de pelo menos 120 s.",
@@ -6395,7 +6395,7 @@ export const ENDPOINTS: Endpoint[] = [
     "path": "/api/refund/update",
     "tag": "Reembolso",
     "summary": "Edita valor e motivo do reembolso mais recente de um pedido",
-    "description": "Confere o token do Cosmos, acha a solicitação de reembolso mais recente do pedido (raw ou fila), entrega o novo valor e/ou motivo à fila do Metabase e, depois de ela aceitar, reescreve as colunas na planilha da marca. As observações são aceitas no corpo, mas não são mais guardadas.",
+    "description": "Confere o token do Cosmos, acha a solicitação de reembolso mais recente do pedido (raw ou fila), entrega o novo valor, motivo e/ou observações à fila do Metabase (as observações só cifradas, com a CIFRA_CASO_KEY) e, depois de ela aceitar, reescreve o valor e o motivo na planilha da marca. Sem a chave da cifra no app, as observações não são guardadas, e a mensagem avisa.",
     "routeHeader": "x-cosmos-token",
     "params": [],
     "requestBody": {
@@ -6449,7 +6449,7 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "changes.notes",
           "type": "string",
           "required": false,
-          "description": "Aceito, mas não é guardado; sozinho dá 422."
+          "description": "Novas observações do caso; vão à fila só cifradas e não mudam a planilha. Vazio apaga as do caso. Sem a chave da cifra no app, não são guardadas: sozinhas dão 422."
         }
       ],
       "example": {
@@ -6465,7 +6465,7 @@ export const ENDPOINTS: Endpoint[] = [
     "responses": [
       {
         "status": 200,
-        "description": "SUCCESS: a alteração entrou na fila e a planilha foi atualizada; com notes no corpo, a mensagem avisa que as observações não são guardadas.",
+        "description": "SUCCESS: a alteração entrou na fila e a planilha foi atualizada; com notes no corpo e o app sem a chave da cifra, a mensagem avisa que as observações não foram guardadas.",
         "fields": [
           {
             "name": "code",
@@ -6480,7 +6480,7 @@ export const ENDPOINTS: Endpoint[] = [
             "name": "message",
             "type": "string",
             "required": true,
-            "description": "\"Reembolso atualizado.\", às vezes com \" As observações não são mais guardadas.\", e o aviso do lote."
+            "description": "\"Reembolso atualizado.\", às vezes com \" As observações não foram guardadas: o app está sem a chave da cifra.\", e o aviso do lote."
           }
         ],
         "example": {
@@ -6626,7 +6626,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 422,
-        "description": "INVALID_REQUEST: changes trouxe só notes; nada foi alterado (vem depois da conferência do token).",
+        "description": "INVALID_REQUEST: changes trouxe só notes e o app está sem a chave da cifra (CIFRA_CASO_KEY); nada foi alterado (vem depois da conferência do token).",
         "fields": [
           {
             "name": "code",
@@ -6646,7 +6646,7 @@ export const ENDPOINTS: Endpoint[] = [
         ],
         "example": {
           "code": "INVALID_REQUEST",
-          "message": "As observações não são mais guardadas: nada foi alterado."
+          "message": "As observações não foram guardadas: o app está sem a chave da cifra. Nada foi alterado."
         }
       },
       {
@@ -7707,7 +7707,7 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "data.Observações",
           "type": "string",
           "required": false,
-          "description": "Observações; vão só para a planilha."
+          "description": "Observações; vão à planilha e, só cifradas (observacoes_cifradas, com a CIFRA_CASO_KEY), à fila. Sem a chave da cifra no app, ficam só na planilha."
         },
         {
           "name": "data.Número da NF",
@@ -8004,7 +8004,7 @@ export const ENDPOINTS: Endpoint[] = [
       "Decida pelo code e pelo reason: o UNKNOWN_ERROR com reason SHEET_WRITE_FAILED vem com 200 e significa registrado.",
       "A rota só confere brand e data; os campos de data não são validados um a um, e o único que barra é o número do pedido (a fila recusa sem ele). Campo ausente vira célula vazia na planilha.",
       "Status e Local da Tratativa são ignorados; a planilha da Lescent recebe nessas colunas os valores fixos \"Solicitar na  transportadora\" (com espaço duplo) e \"Transportador\".",
-      "Tratativa vai à fila só como Reenvio ou Reembolso (sem diferenciar maiúsculas); nome do cliente e observações nunca vão à fila.",
+      "Tratativa vai à fila só como Reenvio ou Reembolso (sem diferenciar maiúsculas); o nome do cliente nunca vai à fila, e as observações vão só cifradas.",
       "Só brand e data são lidos no topo (ex.: assincrono é ignorado); não há testMode.",
       "Pior caso calculado no código ≈ 41 s (fila até 16 s + planilha até 25 s); a rota declara maxDuration de 120 s.",
       "Método diferente de POST responde 405 {\"code\": \"METHOD_NOT_ALLOWED\", \"message\": \"Use POST nesta rota.\"} (roteador)."
@@ -11148,7 +11148,7 @@ export const ENDPOINTS: Endpoint[] = [
             "name": "edicoes[]",
             "type": "array",
             "required": true,
-            "description": "O que a fila do app guarda para a linha, na ordem do lote (a da DAG): `id`, `campos`, `autor` (o e-mail, ou `CX Hub`), `atualizadoEm` (UTC), `situacao` (pendente, enviado, gravado, recusado), `erro` e `doBackoffice`. Vêm as atualizações do CX Hub ainda na fila e as edições do backoffice até a raw mostrá-las; a recusada do backoffice fica 7 dias."
+            "description": "O que a fila do app guarda para a linha, na ordem do lote (a da DAG): `id`, `campos`, `autor` (o e-mail, ou `CX Hub`), `atualizadoEm` (UTC), `situacao` (pendente, enviado, gravado, recusado), `erro` e `doBackoffice`. Vêm as atualizações do CX Hub ainda na fila e as edições do backoffice até a raw mostrá-las; a recusada do backoffice fica 7 dias. Em `campos`, a `observacoes_cifradas` e a `chave_pix_cifrada` vêm como `(cifrado)`, nunca com a cifra (vazio, que apaga o campo, vem vazio): o texto só sai decifrado em `sigilo`."
           },
           {
             "name": "edicoes[].doBackoffice",
@@ -11161,6 +11161,18 @@ export const ENDPOINTS: Endpoint[] = [
             "type": "object | null",
             "required": true,
             "description": "Só no reenvio: `nome`, `telefone`, `cep`, `logradouro`, `numero`, `complemento`, `bairro`, `cidade`, `atualizadoEm` e `autor`. null se nunca foi guardado."
+          },
+          {
+            "name": "sigilo",
+            "type": "object | null",
+            "required": true,
+            "description": "As observações e a chave Pix do caso, decifradas com a CIFRA_CASO_KEY deste app: `observacoes`, `chavePix` (só no reembolso) e `erro`. Só vem na chamada da tela do backoffice-hub (com o `x-backoffice-hub-token`) e só no caso do CX Hub; fora disso, null. A cifra é a da raw (ou do caso ainda na fila), com as atualizações ainda na fila por cima, a mais nova vencendo. Sem nada guardado, os dois vêm null."
+          },
+          {
+            "name": "sigilo.erro",
+            "type": "string | null",
+            "required": true,
+            "description": "Por que não deu para ler: o Metabase falhou, o app está sem a chave da cifra, ou a cifra não abre com a chave deste app (outra chave a cifrou). O resto do caso vem assim mesmo, e o texto decifrado nunca vai ao log."
           },
           {
             "name": "motivos",
@@ -11250,6 +11262,11 @@ export const ENDPOINTS: Endpoint[] = [
             }
           ],
           "cliente": null,
+          "sigilo": {
+            "observacoes": "Cliente pediu o reembolso no Pix.",
+            "chavePix": "cliente@exemplo.com",
+            "erro": null
+          },
           "motivos": [
             "Extravio",
             "Produto avariado"
@@ -11311,11 +11328,14 @@ export const ENDPOINTS: Endpoint[] = [
       }
     ],
     "notes": [
-      "No kit, o que se marca é sempre o componente, nunca o kit: o `id` do componente para a edição é `<id da linha>.<n>` (1, 2...), na ordem de `componentes[]`."
+      "No kit, o que se marca é sempre o componente, nunca o kit: o `id` do componente para a edição é `<id da linha>.<n>` (1, 2...), na ordem de `componentes[]`.",
+      "As observações e a chave Pix ficam na gold só cifradas (AES-256-GCM): só este app tem a chave e as decifra, e só para a tela do backoffice-hub, porque o login deste app deixa entrar qualquer pessoa do grupo."
     ],
     "sources": [
       "backoffice/servidor/rotas.ts",
       "backoffice/servidor/edicoes.ts",
+      "backoffice/servidor/gold.ts",
+      "servidor/cifra.ts",
       "backoffice/servidor/fila.ts",
       "backoffice/servidor/pedido.ts",
       "backoffice/servidor/catalogo.ts",

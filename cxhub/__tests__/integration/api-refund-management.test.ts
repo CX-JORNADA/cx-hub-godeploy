@@ -100,7 +100,7 @@ describe('POST /api/refund/cancel', () => {
 
 describe('POST /api/refund/update', () => {
     it.each<[number, RefundManagementCode, string]>([
-        [200, 'SUCCESS', 'Reembolso atualizado. As observações não são mais guardadas.'],
+        [200, 'SUCCESS', 'Reembolso atualizado. As observações não foram guardadas: o app está sem a chave da cifra.'],
         [504, 'API_TIMEOUT', 'Não deu para confirmar a entrada da alteração na fila do Metabase (timeout). Repita a ação: repetir não duplica a alteração.'],
     ])('entrega o pedido validado ao refundGold; o %i %s dele volta como veio', async (status, code, message) => {
         const fetchSpy = instalarFetch();

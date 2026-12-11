@@ -12,8 +12,8 @@ mesmo Worker (além do backoffice, da cache da rota dados e da saúde, mais abai
     caracteres) e `chave_pix_cifrada` (até 1000) precisam estar no formato da cifra do CX Hub: `v1.` + base64url (IV,
     texto cifrado e tag, AES-256-GCM). A fila nunca decifra. O motivo de barrar aqui, se a DAG também recusa: o item vai
     inteiro ao `conf` do run, que fica na tabela `dag_run` e na UI do Airflow, e recusado no lote o texto já teria
-    chegado lá. A mensagem de erro nunca traz o valor. Código: `servidor/validacao.ts` (`problemaDeCifra`). Este app
-    ainda não manda nenhum dos dois: cifrar é o passo seguinte, depois da versão da DAG que os aceita.
+    chegado lá. A mensagem de erro nunca traz o valor. Código: `servidor/validacao.ts` (`problemaDeCifra`). Desde a
+    v45, as rotas do CX Hub mandam os dois cifrados: veja "Observações e chave Pix cifradas", abaixo.
 - O resto: as 23 rotas que o CX Hub tem na Vercel, **nos mesmos caminhos, métodos, corpos e respostas**, o
   `GET /api/datamart/order-context` da ADR-018, que a Vercel não tem, e o `GET /api/reenvio/existente`, que só este app
   tem. O código é o do CX Hub (`cxhub/`, com origem
@@ -147,7 +147,7 @@ quer dizer "registrado, não repita", e o chamador depende disso.
     planilha; só vai normalizada quando vem o `pixKeyType` e a chave vale para ele. É obrigatória só na Ápice, Yenzah e
     Denavita, com `CHAVE_PIX_OBRIGATORIA=on` (desligada neste app); nas 6 do Cosmos é sempre opcional. Colunas: Lescent W,
     BySamia M, Auá L, Barbours Q, Rituária K; na Kokeshi, no fim das Observações da linha (a planilha dela está
-    deslocada);
+    deslocada). Desde a v45 ela vai também à fila, só cifrada (a Gobeaute, sem planilha, não a lê nem a manda);
   - o registro nunca depende do Data Mart: a conferência corre junto do dedup, com teto de 12 s, e o que não foi
     conferido fica com o valor que veio e a nota do motivo (`[… NÃO CONFERIDOS: DATA MART SEM RESPOSTA]` e as do item
     seguinte).
@@ -250,7 +250,7 @@ quer dizer "registrado, não repita", e o chamador depende disso.
     gestão de reenvios, de qualquer origem)
     criado nas últimas 24 h e não cancelado. Com um, a solicitação é registrada como automação e sem `POST`: `SUCCESS`,
     com a mensagem "O reenvio <SH…-R-n> já estava no Cosmos (nenhum outro foi criado)." e a nota
-    `[REENVIO JÁ EXISTIA NO COSMOS: …]` na frente das observações da linha (a fila não leva as observações);
+    `[REENVIO JÁ EXISTIA NO COSMOS: …]` na frente das observações da linha (a fila as leva só cifradas);
   - sem resposta do Cosmos, procura a remessa na `gold.fct_intelipost_orders` (pelo `sales_order_number`, com a marca e
     a data: os reenvios não têm o `shopify_order_number`). Ela só chega lá cerca de 1 h depois da criação (15 min até a
     Intelipost, no SH1585904KS-R-1, mais a cópia ao Data Mart), então acha o reenvio antigo, mas não o de minutos atrás.
@@ -615,6 +615,32 @@ Três leituras em paralelo (`cxhub/modules/reenvios/actions/reenviosDoPedido.ts`
   loja). Nas marcas do Cosmos, o reenvio criado lá (`-R-n`) se confere no `GET /api/cosmos/resends`, e o POST do
   reenvio com automação também pergunta ao Cosmos (v19). Esta rota não pergunta.
 
+## Observações e chave Pix cifradas (v45, 2026-12-11)
+
+Até a v44, as observações e a chave Pix ficavam só na planilha: a gold não guardava texto livre. Com o PR #3262 do
+Airflow, a DAG passou a aceitar os dois, só cifrados (`observacoes_cifradas` e `chave_pix_cifrada`), e a gold os
+guarda assim. Só este app tem a chave e decifra.
+
+- **A cifra:** AES-256-GCM pelo WebCrypto, com a `CIFRA_CASO_KEY` (32 bytes em base64), no formato do contrato da DAG:
+  `v1.` + base64url(IV de 12 bytes + texto cifrado + tag de 16 bytes), com um IV novo a cada cifra. Código:
+  `servidor/cifra.ts`, o único lugar que conhece a chave e o formato (a fila, o cliente da fila e o backoffice o usam).
+- **Um ponto só de cifra:** o cliente da fila (`semTextoEmClaro`, em `cxhub/shared/lib/fila/client.ts`) cifra o que
+  vier em claro em todo `enfileirarCasos` e `enfileirarAtualizacao`, antes da conferência do contrato e antes de
+  qualquer log. Assim nenhuma rota manda texto em claro por esquecimento, e a recusa da fila (400) fica de rede de
+  segurança. Os montadores do caso (`casoDoReenvio`, `casoDoReembolso`, `casoDoCancelamento`) só põem o texto.
+- **O que vai:** as observações (os comentários) do reenvio, do reembolso e do cancelamento, com as notas que o
+  servidor põe na frente, e a chave Pix do reembolso (a que a planilha recebe, já normalizada). A planilha continua
+  recebendo os dois em claro, como antes. A Gobeaute, sem planilha, não lê a chave Pix e não a manda.
+- **Teto:** o texto que passa do teto da DAG cifrado (20 mil caracteres nas observações, ~14,9 mil bytes de texto) é
+  cortado na fila, com aviso no log; a planilha fica com ele inteiro.
+- **Vazio:** no caso, fica de fora. Na atualização (o `notes` do `POST /api/refund/update`), vai como cifra vazia
+  (`""`), que apaga o campo na gold.
+- **Sem a chave:** nada vai em claro. As observações e a chave Pix ficam fora da fila, o resto do caso vai, e o log diz
+  "fora da fila (o app está sem a CIFRA_CASO_KEY)". No `POST /api/refund/update`, a mensagem avisa que as observações
+  não foram guardadas; só elas no corpo dão 422.
+- **Perder a chave** deixa ilegíveis as cifras já gravadas na gold. Trocar a chave, idem para as antigas: o backoffice
+  responde, no `sigilo.erro`, que a cifra não abre com a chave deste app.
+
 ## Backoffice (`/api/backoffice/*`)
 
 O backend do app `backoffice-hub` está portado em `backoffice/` (as regras da v11 de lá). A origem e as adaptações estão
@@ -659,6 +685,14 @@ em `backoffice/ORIGEM.md`; as regras de negócio, no `CLAUDE.md` deste repositó
   mesma macro em TypeScript (o `testes/raw.test.ts` confere as duas na mesma tabela de formas): "NF 12.345" vai à DAG
   como 12345, e "Pendente", data ou valor levam 400. Vazio apaga. A situação da NFD ganha campo próprio no backoffice
   depois do deploy da DAG que aceita a `situacao_nfd`.
+- **As observações e a chave Pix decifradas (v45):** o detalhe do caso (`GET /api/backoffice/solicitacoes/{chave}`)
+  traz `sigilo` (`observacoes`, `chavePix` e `erro`), só na chamada da tela do `backoffice-hub` (com o
+  `x-backoffice-hub-token`, pelo mesmo motivo do admin) e só no caso do CX Hub. A cifra vem da raw, não da gold
+  (`sqlDoSigilo`, em `backoffice/servidor/gold.ts`: o último evento que trouxe o campo, como o int do dbt, com o caso
+  ainda na fila como raw virtual), e as atualizações ainda na fila vão por cima, a mais nova vencendo. A chave Pix só
+  vale no reembolso. Qualquer falha (Metabase, sem a chave, cifra de outra chave) vem em `sigilo.erro` e não impede o
+  resto do caso. Nas `edicoes[]`, a cifra aparece como `(cifrado)`. Os dois não se editam no backoffice, e o texto
+  decifrado nunca vai ao log.
 
 ## Cache da rota dados (`POST /api/interno/rota-dados`)
 

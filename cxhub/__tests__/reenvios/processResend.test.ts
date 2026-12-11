@@ -44,6 +44,7 @@ import { reenvioNoCosmosDesde, reenvioRecenteNoCosmos } from '@modules/reenvios/
 import type { ResendSubmissionData, SheetsAppendResponse } from '@modules/reenvios/types';
 import { RESEND_DATA } from '../helpers/resend-fixtures';
 import { CONFIG_OBRIGATORIA, stubRegistroEnv } from '../helpers/registro-env';
+import { semOTextoEmClaro } from '../helpers/texto-em-claro';
 
 const buscar = vi.mocked(solicitacaoRecenteNoRegistro);
 const enfileirar = vi.mocked(enfileirarCasos);
@@ -620,7 +621,7 @@ describe('processResend (registro na fila do Metabase e na planilha)', () => {
     });
 
     describe('o caso entregue à fila', () => {
-        it('sem dado da cliente nem observações, e com o que a planilha guardava e a gold não tinha', async () => {
+        it('sem dado da cliente, com as observações (até a fila) e com o que a planilha guardava e a gold não tinha', async () => {
             await processResend({ ...base, idSolicitacao: 'req-1' });
             const caso = casoEnfileirado();
 
@@ -653,18 +654,20 @@ describe('processResend (registro na fila do Metabase e na planilha)', () => {
                 // 'TIPO' (a fixture) não é Reenvio nem Cashback: a DAG falharia o run, então não vai.
                 tipo_solicitacao: undefined,
                 ticket_transportadora: 'TICKET',
+                // Os comentários, em claro só até a fila, que os cifra (2026-12-11).
+                observacoes: RESEND_DATA.comentarios,
             });
 
-            for (const campo of ['cliente', 'cidade', 'cep', 'observacoes']) {
+            for (const campo of ['cliente', 'cidade', 'cep']) {
                 expect(caso).not.toHaveProperty(campo);
             }
-            const { nomeCliente, telefoneCliente, enderecoCliente, cep, comentarios } = RESEND_DATA;
+            const { nomeCliente, telefoneCliente, enderecoCliente, cep } = RESEND_DATA;
             const { street, city, postal_code } = RESEND_DATA.apiData!.shippingAddress;
             const valores = Object.values(caso);
-            for (const pessoal of [nomeCliente, telefoneCliente, enderecoCliente, cep, comentarios, street, city, postal_code]) {
+            for (const pessoal of [nomeCliente, telefoneCliente, enderecoCliente, cep, street, city, postal_code]) {
                 expect(valores).not.toContain(pessoal);
             }
-            expect(problemaNoCaso(caso)).toBeNull();
+            expect(problemaNoCaso(semOTextoEmClaro(caso))).toBeNull();
         });
 
         it('usa o idSolicitacao e o prazoFila de quem chama (o bot)', async () => {
@@ -688,7 +691,7 @@ describe('processResend (registro na fila do Metabase e na planilha)', () => {
 
             const caso = casoEnfileirado();
             expect(caso.foto_avaria).toBe(true);
-            expect(problemaNoCaso(caso)).toBeNull();
+            expect(problemaNoCaso(semOTextoEmClaro(caso))).toBeNull();
         });
     });
 
@@ -878,7 +881,7 @@ describe('processResend (registro na fila do Metabase e na planilha)', () => {
             expect(cosmos).not.toHaveBeenCalled();
             const caso = casoEnfileirado();
             expect(caso).toMatchObject({ id_solicitacao: 'req-1', automacao: false, valor: '' });
-            expect(problemaNoCaso(caso)).toBeNull();
+            expect(problemaNoCaso(semOTextoEmClaro(caso))).toBeNull();
             expect(atualizar).toHaveBeenCalledWith('req-1', NAO_REALIZADO, PRAZO_PADRAO);
             expect(enfileirar.mock.invocationCallOrder[0]).toBeLessThan(atualizar.mock.invocationCallOrder[0]);
             const [[linha]] = planilhas.mock.calls[0];

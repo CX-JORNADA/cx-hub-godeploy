@@ -6,6 +6,7 @@ export {
     JANELA_FILA_MS,
     prazoDaFila,
     filaConfigurada,
+    cifraConfigurada,
     enfileirarCasos,
     enfileirarAtualizacao,
     casosDoPedidoNaFila,

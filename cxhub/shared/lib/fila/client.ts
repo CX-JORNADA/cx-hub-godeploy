@@ -1,3 +1,4 @@
+import { chaveDaCifra, cifrar, EM_CLARO, segredoDaCifraValido, textoNoTeto, type CampoEmClaro } from '../../../../servidor/cifra';
 import { problemaNaAtualizacao, problemaNoCaso } from '../airflow/contrato';
 import type { AtualizacaoCxhub, CasoCxhub, TipoCasoCxhub } from '../airflow/types';
 import { valorEmReais } from '../airflow/listarCasos';
@@ -143,14 +144,60 @@ function logarSeNaoEnfileirou(o: string, corpo: unknown, resultado: ResultadoFil
     }
 }
 
+/** O app tem a chave da cifra (CIFRA_CASO_KEY)? Sem ela, as observações e a chave Pix não vão à fila. */
+export function cifraConfigurada(): boolean {
+    return segredoDaCifraValido(process.env.CIFRA_CASO_KEY);
+}
+
 /**
- * Entrega à fila os casos de uma solicitação (o reembolso do Bot manda dois: o reembolso e o cancelamento). Confere
- * o contrato da DAG antes: um caso fora dele seria recusado no lote, 20 min depois, sem ninguém na tela. Nunca lança.
+ * Os campos sem texto em claro (decisão deste app em 2026-12-11, PR #3262 do Airflow): as observações e a chave Pix
+ * (`EM_CLARO`) viram a cifra delas (`servidor/cifra.ts`), aqui, logo antes da fila, porque o `conf` da DAG fica no
+ * `dag_run` e na UI do Airflow. Sem a chave, o texto fica de fora e o resto vai: a planilha da marca continua com ele.
+ * Vazio ou `null` some no caso e, na atualização, vai como `""` (apaga, como na planilha). O valor nunca vai ao log.
+ * Nunca lança.
+ */
+export async function semTextoEmClaro<T extends object>(campos: T, naAtualizacao: boolean, quem: string): Promise<T> {
+    const saida = { ...campos } as Record<string, unknown>;
+    const presentes = (Object.keys(EM_CLARO) as CampoEmClaro[]).filter((claro) => claro in saida);
+    if (presentes.length === 0) return campos;
+    const chave = await chaveDaCifra(process.env.CIFRA_CASO_KEY);
+    const deFora: string[] = [];
+    for (const claro of presentes) {
+        const valor = saida[claro];
+        delete saida[claro];
+        const cifrado = EM_CLARO[claro];
+        const emClaro = valor === null || valor === undefined ? '' : String(valor).trim();
+        if (!emClaro) {
+            if (naAtualizacao && valor !== undefined) saida[cifrado] = '';
+            continue;
+        }
+        if (!chave) {
+            deFora.push(claro);
+            continue;
+        }
+        const noTeto = textoNoTeto(emClaro, cifrado);
+        try {
+            saida[cifrado] = await cifrar(noTeto.texto, chave);
+            if (noTeto.cortado) console.warn(`${LOG} ${quem}: ${claro} passou do teto da cifra e foi cortado`);
+        } catch {
+            deFora.push(claro);
+        }
+    }
+    if (deFora.length > 0) {
+        console.warn(`${LOG} ${quem}: ${deFora.join(' e ')} fora da fila (${chave ? 'a cifra falhou' : 'o app está sem a CIFRA_CASO_KEY'})`);
+    }
+    return saida as T;
+}
+
+/**
+ * Entrega à fila os casos de uma solicitação (o reembolso do Bot manda dois: o reembolso e o cancelamento). Cifra as
+ * observações e a chave Pix e confere o contrato da DAG antes: um caso fora dele seria recusado no lote, 20 min depois,
+ * sem ninguém na tela. Nunca lança.
  */
 export async function enfileirarCasos(casos: CasoCxhub[], prazo: number): Promise<ResultadoFila> {
     if (casos.length === 0) return { status: 'recusado', motivo: 'nenhum caso para enfileirar' };
-    const corpo = { casos };
-    const problema = casos.map((caso) => problemaNoCaso(caso)).find((p) => p !== null);
+    const corpo = { casos: await Promise.all(casos.map((caso) => semTextoEmClaro(caso, false, `caso ${caso.id_solicitacao}`))) };
+    const problema = corpo.casos.map((caso) => problemaNoCaso(caso)).find((p) => p !== null);
     const resultado: ResultadoFila = problema
         ? { status: 'recusado', motivo: `fora do contrato da DAG: ${problema}` }
         : await escrever('/api/v1/casos', corpo, prazo);
@@ -160,14 +207,16 @@ export async function enfileirarCasos(casos: CasoCxhub[], prazo: number): Promis
 
 /**
  * Entrega à fila uma alteração de um caso (cancelar, editar, concluir, sincronizar), com id e instante próprios: no
- * lote, todas as alterações dividem o mesmo run, e é o `atualizado_em` que as ordena. Nunca lança.
+ * lote, todas as alterações dividem o mesmo run, e é o `atualizado_em` que as ordena. Cifra as observações e a chave
+ * Pix antes, como o `enfileirarCasos`. Nunca lança.
  */
 export async function enfileirarAtualizacao(
     idSolicitacao: string,
-    campos: AtualizacaoCxhub,
+    emClaro: AtualizacaoCxhub,
     prazo: number,
     agora: Date = new Date(),
 ): Promise<ResultadoFila> {
+    const campos = await semTextoEmClaro(emClaro, true, `atualização de ${idSolicitacao}`);
     const corpo = {
         atualizacoes: [{ id_atualizacao: crypto.randomUUID(), id_solicitacao: idSolicitacao, atualizado_em: agora.toISOString(), campos }],
     };

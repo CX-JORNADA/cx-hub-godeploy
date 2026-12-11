@@ -584,6 +584,9 @@ const GUIA_HTML = `
         <td>Fica só no app: o Metabase não guarda dado pessoal</td></tr>
     </tbody>
   </table></div>
+  <p class="intro">As observações e a chave Pix do caso vão à fila e à gold só cifradas (AES-256-GCM, com a chave deste
+  app), e não se editam aqui. O detalhe do caso as traz decifradas em <code>sigilo</code>, só na chamada da tela do
+  <code>backoffice-hub</code>; no histórico de edições, a cifra aparece como <code>(cifrado)</code>.</p>
 </section>
 
 <section class="bloco" id="crons">

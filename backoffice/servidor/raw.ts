@@ -153,7 +153,7 @@ export const CAMPOS_DO_EVENTO: readonly CampoDoEvento[] = [
 ];
 
 // A ordem do int: atualização vence criação; depois o disparo mais recente; no empate, a posição maior no conf.
-const ORDEM = "(tipo_evento = 'atualizacao') desc, disparado_em desc, posicao desc nulls last, evento_id desc";
+export const ORDEM = "(tipo_evento = 'atualizacao') desc, disparado_em desc, posicao desc nulls last, evento_id desc";
 
 // Colunas que só a gold calcula (área pelo de-para do motivo, prazo, chave da NFD): para o caso fresco, as da gold.
 const SO_DA_GOLD = ["area", "prazo_execucao", "chave_nfd"];

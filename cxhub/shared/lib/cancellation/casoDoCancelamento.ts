@@ -28,8 +28,8 @@ function tratativa(data: CancellationPayload): string | undefined {
  * O caso CANCELAMENTO de uma solicitação — próprio, mesmo quando nasce junto de um reenvio ou reembolso. É o
  * que o backend direto grava na gold no lugar da linha da planilha (ADR-008), sem o nome do cliente.
  *
- * Ficam de fora `Status` e `Local da Tratativa` (a execução entra depois, pelas atualizações) e as observações
- * (texto livre: a DAG não lê essa coluna nem nas planilhas de cancelamento).
+ * Ficam de fora `Status` e `Local da Tratativa` (a execução entra depois, pelas atualizações). As observações (texto
+ * livre) vão em claro só até a fila, que as cifra (`semTextoEmClaro`, decisão deste app em 2026-12-11).
  */
 export function casoDoCancelamento(input: CasoDoCancelamentoInput): CasoCxhub {
     const { brand, data, idSolicitacao, criadoEm } = input;
@@ -43,5 +43,6 @@ export function casoDoCancelamento(input: CasoDoCancelamentoInput): CasoCxhub {
         cd_origem: data['CD de origem'],
         responsavel: data['Responsável'],
         tratativa: tratativa(data),
+        ...(String(data['Observações'] ?? '').trim() ? { observacoes: String(data['Observações']) } : {}),
     };
 }

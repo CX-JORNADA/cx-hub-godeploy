@@ -32,6 +32,7 @@ import { processResend } from '@modules/reenvios/actions/processResend';
 import type { RefundSubmissionData } from '@modules/reembolsos/types';
 import { RESEND_DATA } from '../helpers/resend-fixtures';
 import { stubRegistroEnv } from '../helpers/registro-env';
+import { semOTextoEmClaro } from '../helpers/texto-em-claro';
 
 const buscar = vi.mocked(solicitacaoRecenteNoRegistro);
 const enfileirar = vi.mocked(enfileirarCasos);
@@ -150,15 +151,15 @@ afterEach(() => {
 });
 
 describe('processRefund — marcas sem Cosmos', () => {
-    it('registra na fila e na planilha da marca; a chave Pix vai só para a linha, nunca para a fila', async () => {
+    it('registra na fila e na planilha da marca; a chave Pix vai à linha e ao caso (que a fila cifra, desde 11/12)', async () => {
         const { body, status } = await processRefund('apice', REEMBOLSO, { agora: AGORA });
 
         expect(status).toBe(200);
         expect(body.code).toBe('SUCCESS');
         const [caso] = enfileirar.mock.calls[0][0];
         expect(caso).toMatchObject({ tipo: 'REEMBOLSO', marca: 'apice', numero_pedido: 'SH1629891AP', valor: 94.82 });
-        expect(problemaNoCaso(caso)).toBeNull();
-        expect(JSON.stringify(enfileirar.mock.calls)).not.toContain(PIX);
+        expect(problemaNoCaso(semOTextoEmClaro(caso))).toBeNull();
+        expect(caso.chave_pix).toBe(PIX);
 
         const [linhas] = planilhas.mock.calls[0];
         expect(linhas).toHaveLength(1);
@@ -188,7 +189,7 @@ describe('processRefund — marcas sem Cosmos', () => {
         expect(casos[1]).toMatchObject({
             marca: 'denavita', numero_pedido: 'SH1629891AP', responsavel: 'Bot', tratativa: 'Reembolso', cd_origem: 'CD ES',
         });
-        for (const caso of casos) expect(problemaNoCaso(caso)).toBeNull();
+        for (const caso of casos) expect(problemaNoCaso(semOTextoEmClaro(caso))).toBeNull();
         // Uma linha só, a do reembolso: não há planilha de cancelamento das marcas sem Cosmos.
         const [linhas] = planilhas.mock.calls[0];
         expect(linhas.map((l) => l.fluxo)).toEqual(['reembolso']);
@@ -470,18 +471,18 @@ describe('processRefund — a conferência do pedido no Data Mart e a chave Pix 
         expect(planilhas).not.toHaveBeenCalled();
     });
 
-    it('a chave Pix com o tipo vai normalizada para a linha, e nunca para a fila', async () => {
+    it('a chave Pix com o tipo vai normalizada para a linha e para o caso (que a fila cifra)', async () => {
         await processRefund('apice', { ...REEMBOLSO, pixKey: '529.982.247-25', pixKeyType: 'cpf' }, { agora: AGORA });
 
         expect(planilhas.mock.calls[0][0][0].linha[COLUNA_DA_CHAVE_PIX.apice]).toBe('52998224725');
-        expect(JSON.stringify(enfileirar.mock.calls)).not.toContain('52998224725');
+        expect(enfileirar.mock.calls[0][0][0].chave_pix).toBe('52998224725');
     });
 
-    it('a chave Pix sem o tipo vai como veio para a linha, e nunca para a fila', async () => {
+    it('a chave Pix sem o tipo vai como veio para a linha e para o caso (que a fila cifra)', async () => {
         await processRefund('apice', { ...REEMBOLSO, pixKey: '529.982.247-25' }, { agora: AGORA });
 
         expect(planilhas.mock.calls[0][0][0].linha[COLUNA_DA_CHAVE_PIX.apice]).toBe('529.982.247-25');
-        expect(JSON.stringify(enfileirar.mock.calls)).not.toContain('529.982.247-25');
+        expect(enfileirar.mock.calls[0][0][0].chave_pix).toBe('529.982.247-25');
     });
 
     it('a chave Pix fora do formato do tipo não é mais recusada (16/11/2026): grava como veio', async () => {
@@ -523,7 +524,7 @@ describe('processRefund — o reembolso da tela sem execução (REGISTRAR_FALHA_
         expect(body.message).toContain('não dá para solicitar reembolso ainda');
         expect(enfileirar).toHaveBeenCalledTimes(1);
         const [caso] = enfileirar.mock.calls[0][0];
-        expect(problemaNoCaso(caso)).toBeNull();
+        expect(problemaNoCaso(semOTextoEmClaro(caso))).toBeNull();
         expect(body.idSolicitacao).toBe(caso.id_solicitacao);
         expect(atualizar).toHaveBeenCalledWith(caso.id_solicitacao, NAO_REALIZADO, 1_900_000_000_000);
         const [[linha]] = planilhas.mock.calls[0];

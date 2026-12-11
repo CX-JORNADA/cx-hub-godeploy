@@ -4,6 +4,7 @@ import { configuracaoQueFalta } from '../../../shared/lib/backendDireto';
 import type { SupportedBrand } from '../../../shared/lib/constants';
 import {
     casoNoRegistro,
+    cifraConfigurada,
     enfileirarAtualizacao,
     prazoDaFila,
     reembolsoMaisRecenteNoRegistro,
@@ -43,6 +44,8 @@ export interface RefundGestaoDeps {
     enfileirarAtualizacao: (idSolicitacao: string, atualizacao: AtualizacaoCxhub) => Promise<ResultadoFila>;
     /** O instante-limite de uma etapa da planilha (a leitura antes da fila ou a escrita depois), contado de agora. */
     prazoDaPlanilha: () => number;
+    /** O app tem a chave da cifra? Sem ela, as observações editadas não são guardadas (`cifraConfigurada`). */
+    cifraConfigurada: () => boolean;
     /** O que falta configurar (fila e planilha), ou `null`. Faltou ⇒ a gestão recusa antes de consultar. */
     configuracaoQueFalta: () => string | null;
     /** Avisa o Chat. O `sendAlert` não lança, e quem chama também não deixa o aviso alterar a resposta. */
@@ -59,6 +62,7 @@ export function depsDaGestaoDoReembolso(): RefundGestaoDeps {
         enfileirarAtualizacao: (idSolicitacao, atualizacao) => enfileirarAtualizacao(idSolicitacao, atualizacao, prazoDaFila()),
         prazoDaPlanilha: () => Date.now() + JANELA_ETAPA_DA_GESTAO_MS,
         configuracaoQueFalta,
+        cifraConfigurada,
         avisar: sendAlert,
         agora: () => new Date(),
     };

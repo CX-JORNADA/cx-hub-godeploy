@@ -637,6 +637,35 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
     `api/saude/medidor.ts`) e o nome do `cotacao_bot`.
   - **Testes:** `shared/cotacao` (27 casos) e `integration/api-reenvio-bot-cotacao` (23 casos, com o site falso no
     `fetch`) reescritos; fora do `cxhub/`, `testes/cacheDaCotacao` (13 casos) e `testes/saudeRegras` (19 componentes).
+- **As observações e a chave Pix na fila, só cifradas (v45, 2026-12-11, decisão do usuário: "cifra as observações e a
+  chave pix no app"):** o PR #3262 do Airflow fez a DAG aceitar `observacoes_cifradas` e `chave_pix_cifrada` e recusar
+  os dois em claro. No CX Hub de origem, as observações e a chave Pix nunca iam à fila (só à planilha), e a edição das
+  observações no `refund/update` respondia "não são mais guardadas". Aqui os montadores do caso põem o texto em claro,
+  e o cliente da fila o cifra antes de qualquer outra coisa. O resto está em `docs/api.md` ("Observações e chave Pix
+  cifradas").
+  - **O que mudou em `shared/lib/fila/client.ts`:** `semTextoEmClaro` (o único ponto de cifra, em `enfileirarCasos` e
+    `enfileirarAtualizacao`, antes da conferência do contrato e do log; sem a `CIFRA_CASO_KEY`, tira os dois e avisa no
+    log, sem o valor) e `cifraConfigurada`, exportada pelo `index.ts`. A cifra, a chave e o formato moram fora do
+    `cxhub/`, em `servidor/cifra.ts`, que a fila (`servidor/validacao.ts`) e o backoffice também usam.
+  - **O que mudou em `shared/lib/airflow/types.ts` e `contrato.ts`:** o `CasoCxhub` ganha `observacoes`/`chave_pix` (em
+    claro, só até o cliente da fila) e as duas cifradas; o contrato acompanha a DAG do PR #3262 (`responsavel_avaria`,
+    `metodo_pagamento`, `prazo_execucao`, `motivo_atraso`, `situacao_nfd`, `data_nfd`; os status "Realizado com
+    pendência" e "No Prazo", comparados sem acento, caixa e espaço a mais) e confere a cifra (`problemaDeCifra`, com as
+    mensagens sem o valor), antes do resto.
+  - **Os montadores:** `modules/reenvios/actions/casoDoReenvio.ts` (`comentarios`), `modules/reembolsos/actions/
+    casoDoReembolso.ts` (`notes` e `pixKey`) e `shared/lib/cancellation/casoDoCancelamento.ts` (`Observações`): o texto
+    só vai quando não está vazio.
+  - **`modules/reembolsos/actions/processRefund.ts`:** sem planilha (a Gobeaute), a chave Pix vai como `null`, para não
+    chegar à fila uma chave que ninguém conferiu.
+  - **`modules/reembolsos/actions/refundGold.ts` e `refundGestaoDeps.ts`:** as `notes` do `refund/update` vão à fila
+    (vazio apaga); a planilha continua mudando só o valor e o motivo. Sem a chave da cifra, a mensagem avisa que não
+    foram guardadas, e só elas no corpo dão 422 (`SEM_A_CIFRA`). As deps ganharam `cifraConfigurada`.
+  - **Testes:** os que garantiam que o caso não levava observações nem Pix passaram a esperá-las em claro no montador;
+    os que conferem o caso no contrato da DAG tiram antes o texto em claro (`helpers/texto-em-claro.ts`, o
+    `semOTextoEmClaro`); `shared/airflowContrato` ganhou os status e a cifra, e `reembolsos/refundGold` e
+    `integration/api-refund-management` reescreveram as `notes`. Fora do `cxhub/`, `testes/cifra.test.ts` (a chave, o
+    formato conferido pelo `node:crypto`, a adulteração, o teto e os corpos que vão à rede) e
+    `backoffice/testes/sigilo.test.ts`.
 
 ## Testes
 

@@ -20,14 +20,18 @@ import {
   calcularReembolso, chaveDaSelecao, selecaoDoTexto, temQuantidade, textoDaSelecao,
   type CampoDeItens, type Mimo, type ProdutoDoCatalogo, type SelecaoDeItens,
 } from "../shared/itens";
-import type { CasoGold, ClienteGuardado, DetalheDoCaso, EdicaoVisivel, Papel, SituacaoEdicao, Solicitacao } from "../shared/tipos";
+import {
+  MARCA_DA_CIFRA, type CasoGold, type ClienteGuardado, type DetalheDoCaso, type EdicaoVisivel, type Papel, type Sigilo,
+  type SituacaoEdicao, type Solicitacao,
+} from "../shared/tipos";
+import { chaveDaCifra, decifrar } from "../../servidor/cifra";
 import { papelDe, problemaNaEscrita } from "./acesso";
 import type { Banco, Linha } from "./banco";
 import type { ConfigMetabase } from "./config";
 import type { Contexto } from "./contexto";
 import { catalogoDaMarca, CatalogoErro } from "./catalogo";
 import { casosDaFila, enfileirarEdicao, idDoCaso } from "./fila";
-import { casoDaLinha, sqlDoCaso } from "./gold";
+import { casoDaLinha, sqlDoCaso, sqlDoSigilo } from "./gold";
 import { erro, json, lerObjeto } from "./http";
 import { comoMetabaseErro, consultar } from "./metabase";
 import { pedidoDoCaso, type PedidoNoDataMart } from "./pedido";
@@ -192,9 +196,67 @@ export function comEdicoes(caso: CasoGold, edicoes: EdicaoGuardada[], agora: num
   };
 }
 
+// Os campos que o CX Hub manda só cifrados (adaptação do app cx-hub, decisão de 2026-12-11). Nunca saem daqui como
+// cifra: o histórico mostra a marca, e o texto atual vem decifrado no sigilo do detalhe.
+const CAMPOS_CIFRADOS = ["observacoes_cifradas", "chave_pix_cifrada"] as const;
+type CampoCifrado = (typeof CAMPOS_CIFRADOS)[number];
+const ehCifrado = (campo: string): campo is CampoCifrado => (CAMPOS_CIFRADOS as readonly string[]).includes(campo);
+
+const semCifra = (campos: Record<string, string | number>): Record<string, string | number> =>
+  Object.fromEntries(Object.entries(campos).map(([campo, valor]) => [campo, ehCifrado(campo) && String(valor).trim() ? MARCA_DA_CIFRA : valor]));
+
 const visivel = (e: EdicaoGuardada): EdicaoVisivel => ({
-  id: e.id, campos: e.campos, autor: e.autor, atualizadoEm: e.atualizadoEm, situacao: e.situacao, erro: e.erro, doBackoffice: e.doBackoffice,
+  id: e.id, campos: semCifra(e.campos), autor: e.autor, atualizadoEm: e.atualizadoEm, situacao: e.situacao, erro: e.erro, doBackoffice: e.doBackoffice,
 });
+
+const textoOuNull = (v: unknown): string | null => (v === null || v === undefined ? null : String(v).trim() || null);
+
+// As observações e a chave Pix do caso, decifradas. Só na chamada da tela do backoffice-hub (x-backoffice-hub-token): o
+// login deste app deixa entrar qualquer pessoa do grupo, e lá entra só a lista do app restrito. Só no caso do CX Hub
+// (o histórico não tem cifra). A cifra é a da raw (gold.ts, sqlDoSigilo), com as atualizações ainda na fila por cima,
+// na ordem do lote (a mais nova vence, como no comEdicoes); a chave Pix só vale no reembolso (regra do int do dbt).
+// Nunca lança: o drawer abre sem elas, com o porquê. O texto decifrado nunca vai ao log.
+async function sigiloDoCaso(c: Contexto, m: ConfigMetabase, caso: CasoGold, edicoes: EdicaoGuardada[]): Promise<Sigilo | null> {
+  const chave = String(caso.chave_unica);
+  if (!c.pelaTela || !chave.startsWith(PREFIXO_CXHUB)) return null;
+  const vazio: Sigilo = { observacoes: null, chavePix: null, erro: null };
+  const cifras: Record<CampoCifrado, string | null> = { observacoes_cifradas: null, chave_pix_cifrada: null };
+  try {
+    const fila = await casosDaFila(c.db, { id: chave.slice(PREFIXO_CXHUB.length) }, c.agora);
+    const linha = (await consultar(m, c.fetch, sqlDoSigilo(chave, fila)!))[0] ?? [];
+    cifras.observacoes_cifradas = textoOuNull(linha[0]);
+    cifras.chave_pix_cifrada = textoOuNull(linha[1]);
+  } catch (err) {
+    console.error(`cifra do caso ${chave}: ${comoMetabaseErro(err).message}`);
+    return { ...vazio, erro: "Não deu para ler as observações e a chave Pix agora. Tente de novo em instantes." };
+  }
+  for (const e of edicoes) {
+    if (e.situacao === "recusado") continue;
+    for (const campo of CAMPOS_CIFRADOS) if (campo in e.campos) cifras[campo] = textoOuNull(e.campos[campo]);
+  }
+  if (caso.tipo !== "REEMBOLSO") cifras.chave_pix_cifrada = null;
+  if (!cifras.observacoes_cifradas && !cifras.chave_pix_cifrada) return vazio;
+
+  const k = await chaveDaCifra(c.cfg.cifra);
+  if (!k) return { ...vazio, erro: "O app está sem a chave da cifra (CIFRA_CASO_KEY): as observações e a chave Pix não se leem." };
+  const falhas: string[] = [];
+  const ler = async (cifra: string | null, nome: string) => {
+    if (!cifra) return null;
+    try {
+      return await decifrar(cifra, k);
+    } catch {
+      falhas.push(nome);
+      return null;
+    }
+  };
+  const [observacoes, chavePix] = [await ler(cifras.observacoes_cifradas, "as observações"), await ler(cifras.chave_pix_cifrada, "a chave Pix")];
+  if (falhas.length) console.warn(`cifra do caso ${chave}: ${falhas.join(" e ")} não se decifra${falhas.length > 1 ? "m" : ""} com a CIFRA_CASO_KEY`);
+  return {
+    observacoes,
+    chavePix,
+    erro: falhas.length ? `Não deu para decifrar ${falhas.join(" e ")}: a chave da cifra deste app não é a que as cifrou.` : null,
+  };
+}
 
 export async function lerCliente(db: Banco, chave: string): Promise<ClienteGuardado | null> {
   const l = await db.um(`SELECT ${CAMPOS_CLIENTE.map(c => c.campo).join(", ")}, atualizado_em, autor FROM bo_clientes WHERE chave_unica = ?`, [chave]);
@@ -273,16 +335,17 @@ export async function detalheDoCaso(
   const atual = comEdicoes(caso, edicoes, c.agora, papelDe(c));
   const libera = new Set(atual.campos);
   const comItens = libera.has("valor") || (TIPOS.includes(tipo) && camposDeItens(tipo).some(d => libera.has(d.campo)));
-  const [cliente, motivos, pedido, catalogo] = await Promise.all([
+  const [cliente, motivos, pedido, catalogo, sigilo] = await Promise.all([
     tipo === "REENVIO" ? lerCliente(c.db, chave) : Promise.resolve(null),
     libera.has("motivo") ? (lidos.motivos ? Promise.resolve(lidos.motivos) : motivosDoTipo(c, tipo)) : Promise.resolve({ motivos: null, erro: null }),
     comItens ? (lidos.pedido ? Promise.resolve(lidos.pedido) : pedidoNoDataMart(c, m, caso)) : Promise.resolve({ pedido: null, erro: null }),
     libera.has("produtos_reenvio")
       ? (lidos.catalogo ? Promise.resolve(lidos.catalogo) : catalogoDoCaso(c, m, caso))
       : Promise.resolve({ catalogo: null, erro: null }),
+    sigiloDoCaso(c, m, caso, edicoes),
   ]);
   return {
-    caso: atual, edicoes: edicoes.map(visivel), cliente,
+    caso: atual, edicoes: edicoes.map(visivel), cliente, sigilo,
     motivos: motivos.motivos, motivosErro: motivos.erro, pedido: pedido.pedido, pedidoErro: pedido.erro,
     catalogo: catalogo.catalogo, catalogoErro: catalogo.erro,
   };

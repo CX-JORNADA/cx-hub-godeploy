@@ -23,7 +23,7 @@ const DATA: RefundSubmissionData = {
     carrierName: 'Jadlog',
     orderStatus: 'Pedido não foi enviado',
     isFullRefund: true,
-    notes: 'Observação livre que não vai para a gold',
+    notes: 'Observação livre, que só vai cifrada à gold',
 };
 
 const CRIADO_EM = new Date('2026-10-27T17:05:03.000Z');
@@ -57,14 +57,21 @@ describe('casoDoReembolso', () => {
             escopo_reembolso: 'SKU01 - 1;Frete',
             excecao_politica: false,
             ticket_transportadora: undefined,
+            observacoes: 'Observação livre, que só vai cifrada à gold',
         });
     });
 
-    it('nunca leva o nome do cliente nem as observações (texto livre)', () => {
+    it('nunca leva o nome do cliente', () => {
         const c = caso();
         expect(c).not.toHaveProperty('cliente');
-        expect(c).not.toHaveProperty('observacoes');
-        expect(JSON.stringify(c)).not.toMatch(/Cliente Teste|Observação livre/);
+        expect(JSON.stringify(c)).not.toMatch(/Cliente Teste/);
+    });
+
+    it('leva as observações e a chave Pix em claro, que a fila cifra (2026-12-11); vazias, ficam de fora', () => {
+        expect(caso({ ...DATA, pixKey: ' 12345678909 ' })).toMatchObject({ observacoes: DATA.notes, chave_pix: '12345678909' });
+        const semNada = caso({ ...DATA, notes: '  ', pixKey: '' });
+        expect(semNada).not.toHaveProperty('observacoes');
+        expect(semNada).not.toHaveProperty('chave_pix');
     });
 
     it('exceção à política vai como booleano, e o Bot nunca reembolsa como exceção', () => {

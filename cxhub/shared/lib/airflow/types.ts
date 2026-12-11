@@ -44,8 +44,23 @@ export interface CasoCxhub {
     automacao?: boolean;
     // ─── O que a planilha guardava e a gold não (ADR-008). Dependem da mudança na DAG: até ela aceitar, a
     // criação os descarta em silêncio. Ver `contrato.ts`.
-    // As observações do agente NÃO vão: texto livre traz nome, telefone e endereço, e a gold é lida pela API do
-    // data mart — a DAG já não lê essa coluna nem nas planilhas de cancelamento.
+    /**
+     * As observações do agente (no reenvio, os comentários), o mesmo texto da coluna da planilha, **em claro**. Nunca
+     * saem assim deste app: texto livre traz nome, telefone, CPF e chave Pix, e o `conf` fica no `dag_run` e na UI do
+     * Airflow. O `enfileirarCasos`/`enfileirarAtualizacao` (fila/client.ts) as troca pela `observacoes_cifradas`, ou as
+     * tira quando o app está sem a chave da cifra. Decisão deste app em 2026-12-11 (PR #3262 do Airflow).
+     */
+    observacoes?: string | null;
+    /** Só reembolso: a chave Pix, **em claro**, com a mesma regra das `observacoes` (vira `chave_pix_cifrada`). */
+    chave_pix?: string | null;
+    /** `v1.<base64url>` (AES-256-GCM, `servidor/cifra.ts`): só o cliente da fila preenche, a partir das `observacoes`. */
+    observacoes_cifradas?: string;
+    /** Só reembolso: a chave Pix cifrada, como as `observacoes_cifradas`. */
+    chave_pix_cifrada?: string;
+    /** Quem responde pela avaria (classificação do MC&Dados, desde 01/12/2026). Este app não manda. */
+    responsavel_avaria?: string;
+    /** A forma de pagamento do pedido (`pix`, `card`…), desde 01/12/2026. Este app não manda. */
+    metodo_pagamento?: string;
     /** Só reenvio: o que vai na caixa ("SKU - qtd;…"), a escolha do agente. */
     produtos_reenvio?: string;
     /** Só reenvio: a transportadora escolhida para o reenvio (a `transportadora` é a do pedido original). */
@@ -69,7 +84,11 @@ export interface CasoCxhub {
     foto_avaria?: boolean;
 }
 
-export type StatusExecucaoCxhub = 'Realizado' | 'Cancelado' | 'Pendente';
+/**
+ * "Realizado com pendência" e "No Prazo" entraram no vocabulário da DAG em 08/12/2026: vêm do Supabase, pela carga
+ * final. Este app não os manda.
+ */
+export type StatusExecucaoCxhub = 'Realizado' | 'Cancelado' | 'Pendente' | 'Realizado com pendência' | 'No Prazo';
 
 /**
  * Uma atualização do `conf.atualizacoes` (cancelar, editar, marcar a execução), sem o `id_solicitacao`. Só
@@ -82,7 +101,14 @@ export type AtualizacaoCxhub = Partial<Omit<CasoCxhub, 'id_solicitacao' | 'tipo'
     data_execucao?: string;
     /** Quem executou ou cancelou. */
     responsavel_execucao?: string;
+    /** Só o número da NF de devolução: a gold leva o texto de situação à `situacao_nfd` (PR #3262 do Airflow). */
     cod_nfd?: string;
+    /** Desde 01/12/2026, o que só a planilha da operação guardava da execução. Este app não manda. */
+    prazo_execucao?: string;
+    motivo_atraso?: string;
+    /** Desde 08/12/2026: a situação da NFD sem número ("Bonificação", "Não se aplica"…) e o dia da emissão. */
+    situacao_nfd?: string;
+    data_nfd?: string;
 };
 
 /**

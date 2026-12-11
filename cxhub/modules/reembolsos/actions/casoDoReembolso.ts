@@ -13,7 +13,8 @@ export interface CasoDoReembolsoInput {
 /**
  * O caso REEMBOLSO de uma solicitação — o que o backend direto grava na gold no lugar da linha da planilha
  * (ADR-008). De-para da tabela da seção 1 do guia da DAG, mais o que a linha levava e a gold não tinha (escopo,
- * exceção à política, ticket da transportadora); sem o nome do cliente e sem as observações (texto livre).
+ * exceção à política, ticket da transportadora); sem o nome do cliente. As observações e a chave Pix vão em claro só
+ * até a fila, que as cifra (`semTextoEmClaro`, decisão deste app em 2026-12-11): as mesmas da linha da planilha.
  */
 export function casoDoReembolso(input: CasoDoReembolsoInput): CasoCxhub {
     const { brand, data, idSolicitacao, criadoEm } = input;
@@ -43,5 +44,9 @@ export function casoDoReembolso(input: CasoDoReembolsoInput): CasoCxhub {
         ticket_transportadora: data.carrierTicketId ?? undefined,
         // Só o booleano vai: outro tipo faria a DAG falhar o run. Sem resposta, o caso fica igual ao de antes.
         ...(typeof data.damagePhotoSent === 'boolean' ? { foto_avaria: data.damagePhotoSent } : {}),
+        // A chave como a coluna da planilha a recebe (já normalizada, nas marcas com planilha). Na Kokeshi, a coluna
+        // das observações também a leva ("Chave Pix: …"); aqui não: ela tem o campo dela.
+        ...(data.notes?.trim() ? { observacoes: data.notes } : {}),
+        ...(data.pixKey?.trim() ? { chave_pix: data.pixKey.trim() } : {}),
     };
 }

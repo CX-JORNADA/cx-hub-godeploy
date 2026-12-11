@@ -24,6 +24,9 @@ import type { RefundGestaoDeps } from './refundGestaoDeps';
 import { colunasDaEdicao, colunasQueFaltam } from './refundSheetColumns';
 import type { CelulaDaPlanilha } from './refundSheetPort';
 
+/** As observações editadas sem a chave da cifra (`CIFRA_CASO_KEY`): nunca vão em claro à fila. */
+const SEM_A_CIFRA = 'As observações não foram guardadas: o app está sem a chave da cifra.';
+
 /**
  * Cancelar e editar reembolso: a alteração vai à fila do Metabase (ADR-012), que o lote leva à gold, e depois à
  * planilha da marca (fila e planilha andam juntas). Os códigos e status são os que os antigos webhooks do n8n
@@ -72,8 +75,9 @@ export async function cancelarReembolsoNaGold(
 }
 
 /**
- * Só valor e motivo. As observações não têm mais onde ficar: a gold não guarda texto livre e a planilha não é
- * mais o registro. O agente é avisado em vez de achar que salvou.
+ * Valor, motivo e observações. As observações vão à gold só cifradas (decisão deste app em 2026-12-11, PR #3262 do
+ * Airflow): o cliente da fila as cifra, e só o backoffice as decifra. Sem a chave da cifra, ficam de fora, e o agente
+ * é avisado em vez de achar que salvou. A planilha muda só o valor e o motivo, como antes.
  */
 export async function editarReembolsoNaGold(
     pedido: RefundUpdateRequest,
@@ -83,11 +87,14 @@ export async function editarReembolsoNaGold(
     const atualizacao: AtualizacaoCxhub = {};
     if (refundAmount !== undefined) atualizacao.valor = refundAmount;
     if (refundReason !== undefined) atualizacao.motivo = refundReason;
+    // Vazio apaga as observações do caso (vai como `observacoes_cifradas: ""`).
+    const semCifra = notes !== undefined && !deps.cifraConfigurada();
+    if (notes !== undefined && !semCifra) atualizacao.observacoes = notes;
     if (Object.keys(atualizacao).length === 0) {
-        return falha(422, 'INVALID_REQUEST', 'As observações não são mais guardadas: nada foi alterado.');
+        return falha(422, 'INVALID_REQUEST', `${SEM_A_CIFRA} Nada foi alterado.`);
     }
 
-    const aviso = notes === undefined ? '' : ' As observações não são mais guardadas.';
+    const aviso = semCifra ? ` ${SEM_A_CIFRA}` : '';
     const resultado = await alterarNaGold(deps, pedido.brand, pedido.ecommerceOrderId, {
         operacao: 'Editar reembolso',
         acao: 'editar o reembolso',

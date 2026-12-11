@@ -126,6 +126,9 @@ export async function processRefund(
             }, { ...data, pixKey: '' });
         }
         dados = { ...data, pixKey: pix.chave };
+    } else {
+        // Sem planilha, a chave não é conferida: também não vai à fila (cifrada) como se tivesse sido.
+        dados = { ...data, pixKey: null };
     }
 
     // ─── Configuração: fila e planilha andam juntas ───────────────────────────────────────────────
