@@ -52,23 +52,23 @@ describe('leituraDaCotacao — o que o site respondeu', () => {
     it('200 com quotes: uma opção por serviço, pelo service_code, com o frete e o prazo', () => {
         const r = leituraDaCotacao(200, { quotes: [
             quote('NORMAL_J&T', 'J&T', 6.9, 3),
-            quote('EXPRESSO_LOGAN_EXPRESS', 'Logan Express', 19.9, 1),
+            quote('EXPRESSO_ANJUN_EXPRESS', 'Anjun Express', 19.9, 1),
         ] });
         expect(r).toEqual({ ok: true, opcoes: [
             { servico: 'J&T', nome: 'J&T', modalidade: 'Normal', preco: 6.9, prazoDias: 3 },
-            { servico: 'LOGAN_EXPRESS', nome: 'Logan Express', modalidade: 'Expresso', preco: 19.9, prazoDias: 1 },
+            { servico: 'ANJUN_EXPRESS', nome: 'Anjun Express', modalidade: 'Expresso', preco: 19.9, prazoDias: 1 },
         ] });
     });
 
     it('o mesmo serviço nas duas modalidades fica uma vez, com o menor frete; no empate, o menor prazo', () => {
         const r = leituraDaCotacao(200, { quotes: [
-            quote('EXPRESSO_LOGAN_EXPRESS', 'Logan Express', 29.9, 2),
-            quote('NORMAL_LOGAN_EXPRESS', 'Logan Express', 12.9, 6),
+            quote('EXPRESSO_ANJUN_EXPRESS', 'Anjun Express', 29.9, 2),
+            quote('NORMAL_ANJUN_EXPRESS', 'Anjun Express', 12.9, 6),
             quote('NORMAL_J&T', 'J&T', 9.9, 5),
             quote('EXPRESSO_J&T', 'J&T', 9.9, 3),
         ] });
         expect(r).toMatchObject({ ok: true, opcoes: [
-            { servico: 'LOGAN_EXPRESS', modalidade: 'Normal', preco: 12.9 },
+            { servico: 'ANJUN_EXPRESS', modalidade: 'Normal', preco: 12.9 },
             { servico: 'J&T', modalidade: 'Expresso', prazoDias: 3 },
         ] });
     });
@@ -120,19 +120,19 @@ describe('decidirCotacao — os casos pedidos', () => {
         const d = decidir(DIASLOG_STANDARD, site(
             opcao('CORREIOS_SEDEX', 'Correios Sedex', 32.9, 2),
             opcao('J&T', 'J&T', 12.9, 7),
-            opcao('LOGAN_EXPRESS', 'Logan Express', 12.9, 4),
+            opcao('ANJUN_EXPRESS', 'Anjun Express', 12.9, 4),
         ));
-        expect(d).toMatchObject({ tipo: 'troca', porque: 'nao_atende', nova: { servico: 'LOGAN_EXPRESS', preco: 12.9, prazoDias: 4 } });
+        expect(d).toMatchObject({ tipo: 'troca', porque: 'nao_atende', nova: { servico: 'ANJUN_EXPRESS', preco: 12.9, prazoDias: 4 } });
     });
 
     it('a sem frete informado fica por último', () => {
-        const d = decidir(DIASLOG_STANDARD, site(opcao('J&T', 'J&T', null, 1), opcao('LOGAN_EXPRESS', 'Logan Express', 40, 3)));
-        expect(d).toMatchObject({ tipo: 'troca', nova: { servico: 'LOGAN_EXPRESS' } });
+        const d = decidir(DIASLOG_STANDARD, site(opcao('J&T', 'J&T', null, 1), opcao('ANJUN_EXPRESS', 'Anjun Express', 40, 3)));
+        expect(d).toMatchObject({ tipo: 'troca', nova: { servico: 'ANJUN_EXPRESS' } });
     });
 
     it('só troca para a que o CARRIER_MAP da marca conhece', () => {
-        const d = decidir(DIASLOG_STANDARD, site(opcao('J&T', 'J&T', 5), opcao('LOGAN_EXPRESS', 'Logan Express', 30)), s => s !== 'J&T');
-        expect(d).toMatchObject({ tipo: 'troca', nova: { servico: 'LOGAN_EXPRESS' } });
+        const d = decidir(DIASLOG_STANDARD, site(opcao('J&T', 'J&T', 5), opcao('ANJUN_EXPRESS', 'Anjun Express', 30)), s => s !== 'J&T');
+        expect(d).toMatchObject({ tipo: 'troca', nova: { servico: 'ANJUN_EXPRESS' } });
     });
 
     it('nenhuma opção: nenhuma atende; só opções fora do mapa: nenhuma atende, com os nomes delas', () => {
@@ -183,7 +183,7 @@ describe('decidirCotacao — o serviço desativado (a DiasLog SP)', () => {
     const SP = original('EXPRESSO_DIASLOG_SP', 'Diaslog');
 
     it('a original desativada: troca pela de menor frete, porque desativada; o par cru do pedido também', () => {
-        expect(decidir(SP, site(opcao('J&T', 'J&T', 11, 6), opcao('LOGAN_EXPRESS', 'Logan Express', 30))))
+        expect(decidir(SP, site(opcao('J&T', 'J&T', 11, 6), opcao('ANJUN_EXPRESS', 'Anjun Express', 30))))
             .toMatchObject({ tipo: 'troca', porque: 'desativada', nova: { servico: 'J&T' } });
         expect(decidir(original('NORMAL_DIASLOG_SP', 'Dias Log SP'), site(opcao('J&T', 'J&T', 11, 6))))
             .toMatchObject({ tipo: 'troca', porque: 'desativada' });
@@ -197,6 +197,38 @@ describe('decidirCotacao — o serviço desativado (a DiasLog SP)', () => {
         const d = decidir(SP, site(opcao('J&T', 'J&T', 11, 6))) as Extract<DecisaoDaCotacao, { tipo: 'troca' }>;
         expect(anotacaoDaTroca(d, 'Diaslog', 'J&T Express', '01310-100', 'EXPRESSO_DIASLOG_SP'))
             .toBe('Original Diaslog: DiasLog SP desativada (CD SP fechado em 03/2026); reenvio por J&T Express (cotação: frete R$ 11,00, 6 dias)');
+    });
+});
+
+// 2026-12-14: a Logan não coleta mais na Unilog, de onde saem as 6 marcas do Cosmos (aviso do time de transportes). O site
+// ainda pode trazê-la, e a mais barata: ela nunca é opção, e o pedido que foi por ela vai à troca.
+describe('a Logan desativada', () => {
+    const LOGAN = original('EXPRESSO_LOGAN_EXPRESS', 'Logan');
+
+    it('o site trazendo a Logan, mesmo a mais barata e nas duas modalidades: ela fica fora das opções', () => {
+        const r = leituraDaCotacao(200, { quotes: [
+            quote('NORMAL_LOGAN_EXPRESS', 'Logan Express', 5.9, 2),
+            quote('EXPRESSO_LOGAN_EXPRESS', 'Logan Express', 9.9, 1),
+            quote('NORMAL_J&T', 'J&T', 11, 6),
+        ] });
+        expect(r).toEqual({ ok: true, opcoes: [{ servico: 'J&T', nome: 'J&T', modalidade: 'Normal', preco: 11, prazoDias: 6 }] });
+    });
+
+    it('o pedido que foi pela Logan: troca pela de menor frete, porque desativada; o par cru do pedido também', () => {
+        expect(decidir(LOGAN, site(opcao('J&T', 'J&T', 11, 6), opcao('ANJUN_EXPRESS', 'Anjun Express', 30))))
+            .toMatchObject({ tipo: 'troca', porque: 'desativada', nova: { servico: 'J&T' } });
+        expect(decidir(original('NORMAL_LOGAN_EXPRESS', 'Logan Express'), site(opcao('J&T', 'J&T', 11, 6))))
+            .toMatchObject({ tipo: 'troca', porque: 'desativada' });
+    });
+
+    it('nenhuma outra: nenhuma atende, porque desativada', () => {
+        expect(decidir(LOGAN, site())).toEqual({ tipo: 'nenhuma_atende', porque: 'desativada', atendemForaDoMapa: [] });
+    });
+
+    it('a anotação diz o porquê, sem o CEP', () => {
+        const d = decidir(LOGAN, site(opcao('J&T', 'J&T', 11, 6))) as Extract<DecisaoDaCotacao, { tipo: 'troca' }>;
+        expect(anotacaoDaTroca(d, 'Logan', 'J&T Express', '01310-100', 'EXPRESSO_LOGAN_EXPRESS'))
+            .toBe('Original Logan: Logan desativada (não coleta mais na Unilog desde 14/12/2026); reenvio por J&T Express (cotação: frete R$ 11,00, 6 dias)');
     });
 });
 

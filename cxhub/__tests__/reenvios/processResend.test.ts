@@ -343,6 +343,36 @@ describe('processResend (registro na fila do Metabase e na planilha)', () => {
         });
     });
 
+    // A Logan desativada (2026-12-14): não coleta mais na Unilog, de onde saem as 6 marcas do Cosmos (aviso do time de
+    // transportes). A chave 'Logan' do mapa é EXPRESSO_LOGAN_EXPRESS; o bot pode chegar com o par cru do pedido.
+    describe('o serviço desativado (a Logan): a porta do Cosmos', () => {
+        const MOTIVO = 'Logan desativada (não coleta mais na Unilog desde 14/12/2026): escolha outra transportadora';
+        const comServico = (carrierServiceName: string): ResendSubmissionData =>
+            ({ ...RESEND_DATA, transportadoraReenvio: 'Logan', apiData: { ...RESEND_DATA.apiData!, carrierId: 62, carrierServiceName } });
+
+        it.each([
+            ['EXPRESSO_LOGAN_EXPRESS', 'a chave "Logan" do mapa'],
+            ['NORMAL_LOGAN_EXPRESS', 'o par cru de um pedido que foi pela Logan'],
+        ])('%s (%s): o Cosmos não é chamado, e o reenvio é registrado sem automação, com o motivo', async (servico) => {
+            const { body, status } = await processResend({ ...base, data: comServico(servico), idSolicitacao: 'req-logan' });
+
+            expect(status).toBe(200);
+            expect(body).toEqual({
+                code: 'SUCCESS_SHEETS_ONLY',
+                message: `${MOTIVO} — registrado sem automação. ${SUCESSO}`,
+                sentToAPI: false,
+                idSolicitacao: 'req-logan',
+                reason: 'CARRIER_DISABLED',
+            });
+            expect(cosmos).not.toHaveBeenCalled();
+            expect(recente).not.toHaveBeenCalled();
+            expect(casoEnfileirado().automacao).toBe(false);
+            expect(console.warn).toHaveBeenCalledWith(
+                `[Serviço desativado] kokeshi #SHOPIFY220183: ${servico} barrado → registro sem automação`,
+            );
+        });
+    });
+
     describe('recusa ou silêncio do Cosmos: volta como o Cosmos respondeu, sem registro (paridade com o n8n)', () => {
         it('422 "sem saldo" ⇒ OUT_OF_STOCK com o SKU', async () => {
             cosmosResponde(422, { error: 'SKU sem saldo: KS03010' });

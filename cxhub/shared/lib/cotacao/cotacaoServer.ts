@@ -4,6 +4,7 @@ import { numeroDasLeituras } from '../datamart/pedido';
 import { consultarDataMart, literalSql } from '../metabase/index';
 import { pareceGc } from '../pedido/numeroDaLoja';
 import { pausaDepoisDoLimite } from '../shopify/gateway';
+import { servicoDesativado } from '../servicosDesativados';
 import {
     API_COTACAO_SITE,
     cepDigitos,
@@ -208,7 +209,13 @@ export async function cotarReenvio(
                 notas.push(`memória sem resposta (${mensagemDe(erro).slice(0, 100)})`);
                 return null;
             });
-            if (guardada) return decidida({ ok: true, opcoes: guardada.opcoes }, 'memoria', false);
+            // O serviço desativado sai também da resposta guardada (2026-12-14). A `leituraDaCotacao` só filtra a resposta
+            // nova, e a memória vale 3 dias: a Logan guardada antes de entrar na lista seria escolhida, e a porta do Cosmos
+            // registraria o reenvio sem automação, em vez de ele ir à próxima opção.
+            if (guardada) {
+                const opcoes = guardada.opcoes.filter(o => !servicoDesativado(o.servico));
+                return decidida({ ok: true, opcoes }, 'memoria', false);
+            }
         }
 
         const remessa = await remessaDoPedido(p, deps.consultar ?? consultarDataMart, agora, notas);

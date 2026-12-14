@@ -474,6 +474,12 @@ const GUIA_HTML = `
         caso, e quem trata o caso escolhe outra transportadora. No bot com a cotação ligada, ela nunca é escolhida e é
         trocada pela opção de menor frete do site antes disso. No bot, "Diaslog", "Dias Log" e "DiasLog SP" nunca viram a SP: com o
         serviço do pedido, vale o dele; sem ele, a cotação decide. Na Vercel, o reenvio saía pela SP.</td></tr>
+      <tr><td>Reenvio pela Logan (<code>/api/sheets/append</code> e o bot, desde 14/12/2026)</td><td>A Logan
+        (<code>EXPRESSO_LOGAN_EXPRESS</code> e <code>NORMAL_LOGAN_EXPRESS</code>) está <strong>desativada</strong> pela
+        mesma regra da DiasLog SP: não coleta mais na Unilog, de onde saem as 6 marcas do Cosmos. A resposta é a mesma
+        (<code>reason: CARRIER_DISABLED</code>, ou a troca na cotação), e o pedido que foi pela Logan vai à troca. O bot
+        pedindo "Logan" num pedido de outra transportadora fica com a do pedido. A Ápice segue com a Logan (ela coleta
+        na Estoca, no CD ES), e este app não executa reenvio da Ápice. Na Vercel, o reenvio saía pela Logan.</td></tr>
       <tr><td>Pedido da Gocreators (<code>GC104306BB</code>) em toda rota que recebe o pedido</td><td>Mande o
         <strong>GC inteiro</strong>. Os dígitos dele são os de outro pedido da mesma loja (o <code>#104306</code> da Barbour's
         é de 2024), então o GC é sempre o pedido inteiro: na Shopify (<code>name:GC…</code>), no Cosmos (o

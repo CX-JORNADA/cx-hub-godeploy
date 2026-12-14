@@ -113,7 +113,7 @@ const quotes = (...lista: unknown[]): Resposta => ({ status: 200, corpo: { quote
 /** A DiasLog Standard (a original) vem na resposta, com a J&T mais barata. */
 const ORIGINAL_ATENDE = quotes(q('NORMAL_DIASLOG_STANDARD', 'DiasLog Standard', 12.9, 5), q('NORMAL_J&T', 'J&T', 6.9, 3));
 /** A original fora da resposta: a J&T (a mais barata) é a troca. */
-const TROCA_PELA_JT = quotes(q('NORMAL_J&T', 'J&T', 6.9, 3), q('EXPRESSO_LOGAN_EXPRESS', 'Logan Express', 19.9, 1));
+const TROCA_PELA_JT = quotes(q('NORMAL_J&T', 'J&T', 6.9, 3), q('EXPRESSO_ANJUN_EXPRESS', 'Anjun Express', 19.9, 1));
 const NENHUMA = quotes();
 const CHAVE_RECUSADA: Resposta = { status: 401, corpo: { message: 'invalid api key' } };
 const FORA: Resposta = { status: 503, corpo: { error: 'indisponivel' } };
@@ -332,7 +332,7 @@ describe('POST /api/reenvio/bot — a cotação do site (COTACAO_NO_BOT)', () =>
         const linhas = oQueFoiAoLog().split('\n').filter(l => l.startsWith('[Cotação no bot]'));
         expect(linhas).toHaveLength(1);
         expect(linhas[0]).toContain('lescent SH220183LC (ligado): original DiasLog Standard fora da cotação; fonte site; 2 opções do site '
-            + '(J&T Normal frete R$ 6,90, 3 dias; Logan Express Expresso frete R$ 19,90, 1 dia)');
+            + '(J&T Normal frete R$ 6,90, 3 dias; Anjun Express Expresso frete R$ 19,90, 1 dia)');
         expect(linhas[0]).toContain('troca por J&T Express (frete R$ 6,90, 3 dias); CEP 01310-xxx; peso de 1 kg');
         const log = oQueFoiAoLog();
         expect(log).not.toContain('01310-100');
@@ -381,7 +381,7 @@ describe('POST /api/reenvio/bot — a cotação do site (COTACAO_NO_BOT)', () =>
                 fonte: 'site',
                 atendem: [
                     { nome: 'J&T', modalidade: 'Normal', preco: 6.9, prazoDias: 3 },
-                    { nome: 'Logan Express', modalidade: 'Expresso', preco: 19.9, prazoDias: 1 },
+                    { nome: 'Anjun Express', modalidade: 'Expresso', preco: 19.9, prazoDias: 1 },
                 ],
                 pesoEstimado: true,
             });
@@ -501,6 +501,34 @@ describe('POST /api/reenvio/bot — a cotação do site (COTACAO_NO_BOT)', () =>
             expect(corpo.apiPreview).toMatchObject({ carrierId: 29, carrierServiceName: 'EXPRESSO_J&T' });
             expect(corpo.apiPreview.cotacao).toMatchObject({ decisao: 'troca', original: 'Diaslog', transportadora: 'J&T Express', porque: 'desativada' });
             expect(linhaDoServicoDesativado()).toContain('(ensaio)');
+        });
+    });
+
+    // 2026-12-14: a Logan não coleta mais na Unilog (aviso do time de transportes). O site ainda pode trazê-la, e a mais
+    // barata: ela nunca é a troca, e o pedido que foi por ela vai à troca.
+    describe('a Logan desativada', () => {
+        const LOGAN_MAIS_BARATA = quotes(q('NORMAL_LOGAN_EXPRESS', 'Logan Express', 5.9, 2), q('NORMAL_J&T', 'J&T', 11, 6));
+
+        it('o pedido que foi pela Logan: troca pela de menor frete, nunca pela Logan, com o porquê na linha', async () => {
+            mBuild.mockReturnValue({ brand: 'lescent', submissionData: submissao('Logan', 33, 'EXPRESSO_LOGAN_EXPRESS'), shouldSend: true });
+            siteFalso(() => LOGAN_MAIS_BARATA);
+            const res = await post();
+
+            expect(res.status).toBe(200);
+            const arg = postado();
+            expect(arg.data.apiData).toMatchObject({ carrierId: 29, carrierServiceName: 'EXPRESSO_J&T' });
+            expect(arg.data.comentarios).toBe('relato da cliente | [CXHub] Original Logan: Logan desativada (não coleta mais na '
+                + 'Unilog desde 14/12/2026); reenvio por J&T Express (cotação: frete R$ 11,00, 6 dias)');
+            expect(oQueFoiAoLog()).toContain('[Serviço desativado] lescent SH220183LC: EXPRESSO_LOGAN_EXPRESS barrado → troca por J&T');
+        });
+
+        it('a original fora da resposta e a Logan a mais barata dela: a troca é a J&T', async () => {
+            siteFalso(() => LOGAN_MAIS_BARATA);
+            await post();
+
+            expect(postado().data.apiData).toMatchObject({ carrierId: 29, carrierServiceName: 'EXPRESSO_J&T' });
+            expect(linhaDaCotacao()).toContain('opções do site (J&T Normal frete R$ 11,00, 6 dias)');
+            expect(linhaDaCotacao()).not.toContain('Logan');
         });
     });
 });

@@ -517,6 +517,33 @@ quer dizer "registrado, não repita", e o chamador depende disso.
   - **Código:** `cxhub/shared/lib/servicosDesativados.ts`, a porta em `processResend.ts`, `decidirCotacao` e
     `anotacaoDaTroca` em `cotacao.ts`, `chaveDoNomeDesativado` em `carrierMap.ts` e `escolherTransportadora` em
     `buildBotResendData.ts`.
+- **A Logan desativada (2026-12-14).**
+  - **O aviso:** o time de transportes avisou que a Logan não coleta mais na Unilog e só segue coletando na Estoca, para
+    a Ápice (CD ES). Pediu que os times e as automações não fizessem mais reenvio por ela.
+  - **O que os dados mostram (14/12, só leitura):** na Intelipost (`gold.fct_intelipost_orders`), as 6 marcas do Cosmos
+    e a Yenzah saem da Unilog ("LESCENT/KOKESHI ES" e "BEAUTY HUB VAREJO LTDA ES"). Lá, as remessas pela Logan pararam
+    entre 06 e 09/12, e só 6 da Barbour's apareceram depois de 10/12. A Ápice sai da Estoca ("AP COSMETICS") e segue
+    pela Logan (2.332 remessas de 10 a 14/12). No Cosmos, foram 570 reenvios pela Logan de 14/11 a 08/12, e nenhum
+    depois.
+  - **A regra:** a Logan (`LOGAN_EXPRESS`) entrou em `SERVICOS_DESATIVADOS` e segue tudo o que vale para a DiasLog SP:
+    - a porta do Cosmos registra sem automação, com `reason: CARRIER_DISABLED`;
+    - a cotação nunca a escolhe, e o pedido que foi por ela vai à troca;
+    - o bot pedindo "Logan" num pedido de outra transportadora fica com a do pedido.
+
+    O motivo nos comentários é `Logan desativada (não coleta mais na Unilog desde 14/12/2026): escolha outra
+    transportadora`.
+  - **Por que vale para toda marca:** a lista não tem marca nem CD, e o app só executa reenvio nas 6 marcas do Cosmos,
+    que saem todas da Unilog. A Ápice não tem Cosmos e não passa por nenhuma das barreiras: a operação executa o
+    reenvio dela, e a Logan segue valendo lá. A Yenzah também é executada pela operação. Na Denavita e na Gobeaute (o
+    Bling), não houve remessa pela Logan. Se o app passar a executar reenvio da Ápice, a entrada da Logan precisa de
+    uma exceção para ela.
+  - **A memória da cotação:** a `leituraDaCotacao` tira os desativados só da resposta nova. A resposta guardada (3 dias)
+    também perde o serviço desativado ao ser relida (`cotarReenvio`). Sem isso, uma resposta com a Logan, guardada
+    antes do deploy, faria dela a troca, e a porta do Cosmos registraria o reenvio sem automação, em vez de ele ir à
+    próxima opção.
+  - **A chave `'Logan'`** do `CARRIER_MAP` fica, como a `'Diaslog'`: sem ela, o pedido que foi pela Logan não teria a
+    original para a cotação trocar.
+  - **Os reenvios já criados pela Logan** antes do bloqueio não são tratados pelo app.
 - **O dedup de 24 h com o Data Mart fora decide só pela fila (2026-12-01).**
   - **O problema:** o dedup lê a fila (o `env.DB`) e a raw (o Data Mart, pelo Metabase). Com a réplica do Data Mart
     saturada, a raw não respondia em 5 s, e o reenvio e o reembolso eram recusados: `503` na checagem cruzada, linha

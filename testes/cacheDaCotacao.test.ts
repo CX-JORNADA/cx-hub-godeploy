@@ -25,7 +25,7 @@ type Resposta = { status: number; corpo: unknown; retryAfter?: string };
 const quotes = (...q: unknown[]): Resposta => ({ status: 200, corpo: { quotes: q } });
 const q = (service_code: string, service: string, price: number, days: number) => ({ service_code, name: "Normal", service, price, days, quote_id: 1 });
 /** A original (DiasLog Standard) fora da resposta: a J&T é a troca. */
-const TROCA_PELA_JT = quotes(q("NORMAL_J&T", "J&T", 6.9, 3), q("NORMAL_LOGAN_EXPRESS", "Logan Express", 12.9, 2));
+const TROCA_PELA_JT = quotes(q("NORMAL_J&T", "J&T", 6.9, 3), q("NORMAL_ANJUN_EXPRESS", "Anjun Express", 12.9, 2));
 const FORA: Resposta = { status: 503, corpo: { error: "indisponivel" } };
 
 const JT: OpcaoDoSite = { servico: "J&T", nome: "J&T", modalidade: "Normal", preco: 6.9, prazoDias: 3 };
@@ -208,6 +208,19 @@ describe("a cotação com a memória", () => {
     expect((await m.cotar()).decisao.tipo).toBe("nenhuma_atende");
     expect((await m.cotar()).fonte).toBe("memoria");
     expect(m.chamadas).toHaveLength(1);
+  });
+
+  // 2026-12-14: a Logan entrou na lista dos desativados com respostas dela guardadas de até 3 dias antes. A leitura do site
+  // já a tira; a resposta guardada tem de perder a Logan também, ou ela seria a troca e a porta do Cosmos barraria o reenvio.
+  it("a Logan guardada antes de ser desativada nunca é a troca: sai das opções e da decisão", async () => {
+    const m = montar();
+    const LOGAN: OpcaoDoSite = { servico: "LOGAN_EXPRESS", nome: "Logan Express", modalidade: "Normal", preco: 4.9, prazoDias: 2 };
+    await guardaDaCotacaoNoBanco(() => m.db, m.agora).guardar(chaveDaCotacao("lescent", CEP), { opcoes: [LOGAN, JT], em: m.agora() });
+
+    const c = await m.cotar();
+    expect(c).toMatchObject({ fonte: "memoria", decisao: { tipo: "troca", nova: { servico: "J&T" } } });
+    expect(c.opcoes).toEqual([JT]);
+    expect(m.chamadas).toHaveLength(0);
   });
 
   it("\"sem resposta\" nunca é guardado: a próxima cotação pergunta de novo", async () => {

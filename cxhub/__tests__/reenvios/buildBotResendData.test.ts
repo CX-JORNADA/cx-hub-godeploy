@@ -358,6 +358,30 @@ describe('buildBotResendData — serviço do pedido', () => {
         expect(result.submissionData.apiData!.carrierServiceName).toBe('EXPRESSO_DIASLOG_SP');
     });
 
+    // 2026-12-14: a Logan não coleta mais na Unilog. A regra é a da DiasLog SP: o nome não vale como escolha do bot, e o
+    // pedido que foi pela Logan fica com a chave dela, que a cotação troca ou a porta do Cosmos barra.
+    it.each(['Logan', 'Logan Express', 'LOGAN (Expresso)'])('o bot pedindo "%s" num pedido da Loggi → o serviço do pedido', (nome) => {
+        const result = buildBotResendData({
+            brand: 'barbours',
+            orderData: makeOrder({ transportadora: 'Loggi', carrierId: 153, carrierServiceName: 'NORMAL_LOGGI_STANDARD' }),
+            botPayload: comTransportadora(nome),
+        });
+
+        expect(result.submissionData.apiData!.carrierServiceName).toBe('EXPRESSO_LOGGI_STANDARD');
+    });
+
+    it('pedido NORMAL_LOGAN_EXPRESS sem nome do bot → a chave da Logan, que a cotação ou a porta do Cosmos barram', () => {
+        const result = buildBotResendData({
+            brand: 'kokeshi',
+            orderData: makeOrder({ transportadora: 'Logan Express', carrierId: 60, carrierServiceName: 'NORMAL_LOGAN_EXPRESS' }),
+            botPayload: makeBotPayload(),
+        });
+
+        expect(result.shouldSend).toBe(true);
+        expect(result.submissionData.apiData!.carrierServiceName).toBe('EXPRESSO_LOGAN_EXPRESS');
+        expect(result.submissionData.transportadoraReenvio).toBe('Logan');
+    });
+
     // O reenvio em massa do Norte (07/12/2026) pediu J&T em pedidos que tinham ido pela Loggi.
     it('o bot pedindo outra transportadora vale mais que o serviço do pedido', () => {
         const result = buildBotResendData({

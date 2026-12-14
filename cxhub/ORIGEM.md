@@ -733,6 +733,22 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
     da Auá fica como estava. As linhas antigas gravadas fora do lugar não são corrigidas pelo app.
   - **Testes:** `reenvios/buildResendRow`: a paridade da Lescent e da Auá passou ao layout novo, e um teste novo
     confere as colunas da automação das 6 marcas contra o cabeçalho de produção.
+- **A Logan desativada (2026-12-14, pedido do usuário: "precisamos barrar o reenvio com a LOGAN"):** o time de
+  transportes avisou que a Logan não coleta mais na Unilog, de onde saem as 6 marcas do Cosmos, e só segue na Estoca, para
+  a Ápice. A Logan (`LOGAN_EXPRESS`) entrou na lista da DiasLog SP e segue as mesmas regras: a porta do Cosmos, a
+  cotação e os nomes do bot. Vale para toda marca porque o app só executa reenvio nas 6 do Cosmos. A Ápice segue com
+  ela, porque a operação executa o reenvio da Ápice. O porquê e os números estão em `docs/api.md`.
+  - **O que mudou em `shared/lib/servicosDesativados.ts`:** a entrada `LOGAN_EXPRESS`, com os nomes `logan` e
+    `loganexpress`.
+  - **O que mudou em `shared/lib/cotacao/cotacaoServer.ts` (`cotarReenvio`):** a resposta lida da memória (3 dias) perde
+    o serviço desativado, como a nova já perdia na `leituraDaCotacao`. Sem isso, uma resposta com a Logan guardada
+    antes do deploy faria dela a troca.
+  - **O que mudou em `modules/reenvios/actions/carrierMap.ts`:** só o comentário. A chave `'Logan'` fica para
+    reconhecer o pedido que foi por ela.
+  - **Testes:** `shared/cotacao` (a Logan passou a ser desativada, e a Anjun Express a substituiu como "outra opção"
+    nos casos que não falam dela), `reenvios/processResend` (a porta), `reenvios/buildBotResendData` (os nomes e o
+    pedido da Logan), `integration/api-reenvio-bot-cotacao` (a troca) e, fora do `cxhub/`, `testes/cacheDaCotacao` (a
+    Logan guardada na memória).
 
 ## Testes
 

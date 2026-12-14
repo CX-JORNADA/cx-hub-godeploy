@@ -160,7 +160,13 @@ O contrato é o da Vercel: os mesmos caminhos, métodos, corpos e respostas de s
   - **no bot**, "Diaslog", "Dias Log" e "DiasLog SP" nunca viram a SP. Com o serviço do pedido, vale o dele; sem ele,
     a cotação decide (decisão do usuário: "vai para a cotação");
   - cada reenvio barrado escreve no log `[Serviço desativado] <marca> <pedido>: <serviço> barrado → <destino>`, sem
-    CEP. A chave `'Diaslog'` do `CARRIER_MAP` fica só para reconhecer o nome: tire-a quando a linha sumir do log.
+    CEP. A chave `'Diaslog'` do `CARRIER_MAP` fica só para reconhecer o nome: tire-a quando a linha sumir do log;
+  - **a Logan (`LOGAN_EXPRESS`, decisão de 2026-12-14)** entrou na lista pelas mesmas regras: não coleta mais na
+    Unilog, de onde saem as 6 marcas do Cosmos. A Ápice segue com ela, na Estoca (CD ES). A lista não tem marca nem
+    CD, e isso só está certo porque o app não executa reenvio da Ápice: se passar a executar, a Logan precisa de
+    exceção para ela. A chave `'Logan'` do mapa fica, como a `'Diaslog'`;
+  - a resposta guardada da cotação (3 dias) também perde o serviço desativado ao ser relida, porque a
+    `leituraDaCotacao` só filtra a resposta nova.
 - **A falha da tela registrada (`REGISTRAR_FALHA_DA_TELA=on`, decisões de 2026-11-27 e 2026-12-07):**
   - só nas 6 marcas do Cosmos no reenvio, e fora da Ápice no reembolso: nas outras, a falha volta sem registro;
   - a nova tentativa reaproveita o caso e a linha da que falhou, pelo `idSolicitacao` ou, sem ele, pelo pedido (o caso

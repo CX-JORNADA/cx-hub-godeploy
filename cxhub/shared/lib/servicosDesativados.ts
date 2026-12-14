@@ -30,6 +30,13 @@ export interface ServicoDesativado {
  *   Desde outubro nenhuma remessa por ela foi entregue (`gold.fct_intelipost_orders`), ela não está no cadastro de
  *   nenhuma conta na Intelipost (sonda de 04/12) e, de 13/11 a 07/12, 169 reenvios saíram por ela e nunca foram
  *   despachados. "Diaslog" e "Dias Log" eram a chave dela no mapa de transportadoras.
+ * - LOGAN_EXPRESS (a Logan Express): o time de transportes avisou em 14/12/2026 que ela não coleta mais na Unilog, e só
+ *   segue coletando na Estoca, para a Ápice (CD ES, "AP COSMETICS" na Intelipost). As 6 marcas do Cosmos saem da Unilog
+ *   ("LESCENT/KOKESHI ES" e "BEAUTY HUB VAREJO LTDA ES"), e lá as remessas pela Logan pararam entre 06 e 09/12
+ *   (`gold.fct_intelipost_orders`); de 14/11 a 08/12, o Cosmos recebeu 570 reenvios por ela.
+ *   A entrada vale para toda marca, e está certa só porque o app executa reenvio apenas nas 6 do Cosmos: a Ápice, sem
+ *   Cosmos, não passa por nenhuma das barreiras e segue com a Logan. Se o app passar a executar reenvio da Ápice, esta
+ *   entrada precisa de uma exceção para ela.
  */
 export const SERVICOS_DESATIVADOS: readonly ServicoDesativado[] = [
     {
@@ -38,6 +45,13 @@ export const SERVICOS_DESATIVADOS: readonly ServicoDesativado[] = [
         resumo: 'DiasLog SP desativada (CD SP fechado em 03/2026)',
         motivo: 'DiasLog SP desativada (CD SP fechado em 03/2026): escolha outra transportadora',
         nomes: ['diaslog', 'diaslogsp'],
+    },
+    {
+        servico: 'LOGAN_EXPRESS',
+        desde: '2026-12-14',
+        resumo: 'Logan desativada (não coleta mais na Unilog desde 14/12/2026)',
+        motivo: 'Logan desativada (não coleta mais na Unilog desde 14/12/2026): escolha outra transportadora',
+        nomes: ['logan', 'loganexpress'],
     },
 ];
 
