@@ -674,6 +674,19 @@ Cosmos criou o reenvio ou o pedido já tinha um.
   preenche a coluna é a operação, como antes. As marcas sem Cosmos não mudam: a Denavita com o Bling já recebia a data
   pelas colunas da operação.
 
+### A linha do reenvio da Lescent e da Auá no cabeçalho atual (2026-12-14)
+
+Os layouts das duas marcas eram a cópia do n8n, e as planilhas mudaram de colunas depois dele. Com `PLANILHAS=on`:
+
+- **Lescent:** o "Automação" vai ao "Responsável Reenvio" (AJ). Antes caía no "Status do Reenvio" (AP), que só aceita
+  "No Prazo", "Em atraso" ou "-".
+- **Auá:** os comentários vão aos COMENTÁRIOS GERAIS (AE) e o "Automação" ao "Responsável Reenvio" (AI). Antes caíam
+  na "Data NFD" e no "Ano", porque o n8n não conhecia a coluna "Data NFD" (AD).
+- **O cron** que resolve o "a conferir" tira as colunas do mesmo layout e acompanha sozinho. As linhas antigas,
+  gravadas fora do lugar, ficam como estão.
+- **As outras 4 marcas do Cosmos** conferem com o cabeçalho de produção lido no mesmo dia, e um teste
+  (`cxhub/__tests__/reenvios/buildResendRow.test.ts`) fixa as colunas da automação das 6.
+
 ## Observações e chave Pix cifradas (v45, 2026-12-11)
 
 Até a v44, as observações e a chave Pix ficavam só na planilha: a gold não guardava texto livre. Com o PR #3262 do

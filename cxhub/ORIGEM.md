@@ -716,6 +716,23 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
     O pedido foi só para a linha que já entra resolvida.
   - **Testes:** `reenvios/buildResendRow` (a coluna de cada marca, só com Realizado) e `reenvios/processResend` (o
     sucesso leva a data de hoje).
+- **O layout do reenvio da Lescent e da Auá no cabeçalho de produção (2026-12-14, pedido do usuário: "corrige o layout
+  da Auá e da Lescent também"):** visto ao conferir a Data de Execução. Os dois layouts eram a cópia do n8n, e as
+  planilhas mudaram de colunas depois dele. Só vale com `PLANILHAS=on`.
+  - **Lescent:** o "Automação" caía no "Status do Reenvio" (AP), cuja lista é "No Prazo / Em atraso / -", e o
+    "Responsável Reenvio" (AJ), que tem "Automação" na lista, ficava vazio. Agora vai ao AJ, e a linha termina nos
+    COMENTÁRIOS GERAIS (AO).
+  - **Auá:** a planilha tem a "Data NFD" (AD) entre o Executor e os COMENTÁRIOS GERAIS, e o n8n não. Os comentários
+    caíam na "Data NFD" e o "Automação" no "Ano" (AH). Agora vão aos COMENTÁRIOS GERAIS (AE) e ao "Responsável
+    Reenvio" (AI); a cópia dos comentários nas "Observações - Extra Caso" (R) não mudou.
+  - **O que mudou em `modules/reenvios/actions/buildResendRow.ts`:** só os builders `lescent` e `aua`. As outras 4
+    marcas do Cosmos conferem com o cabeçalho de produção lido no mesmo dia.
+  - **Fora do `cxhub/`:** o cron (`api/conferenciaDoCosmos.ts` e `api/reenviosNoBling.ts`) tira as colunas do layout
+    (`colunasDaAutomacao`) e acompanha sozinho. Numa linha "a conferir" gravada antes do deploy, ele põe o "Automação"
+    na coluna certa; o comentário só é reescrito onde a nota "a conferir" está, então a cópia que caiu na "Data NFD"
+    da Auá fica como estava. As linhas antigas gravadas fora do lugar não são corrigidas pelo app.
+  - **Testes:** `reenvios/buildResendRow`: a paridade da Lescent e da Auá passou ao layout novo, e um teste novo
+    confere as colunas da automação das 6 marcas contra o cabeçalho de produção.
 
 ## Testes
 

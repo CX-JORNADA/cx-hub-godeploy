@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildResendRow, pedidoDoReenvio } from '@modules/reenvios/actions/buildResendRow';
+import { buildResendRow, colunasDaAutomacao, pedidoDoReenvio } from '@modules/reenvios/actions/buildResendRow';
 import { RESEND_DATA as D } from '../helpers/resend-fixtures';
 
 const C = '27/10/2026 15:00:00';
@@ -18,14 +18,15 @@ describe('normalização do node "Data"', () => {
     });
 });
 
-// Esperado transcrito dos code nodes `Create <Marca> Row` do `[PROD] - Webhook CXHub`
+// Esperado transcrito dos code nodes `Create <Marca> Row` do `[PROD] - Webhook CXHub`, menos a Lescent e a Auá, alinhadas
+// ao cabeçalho de produção em 2026-12-14 (as planilhas mudaram de colunas depois do n8n).
 describe('buildResendRow — paridade com o n8n', () => {
-    it('Lescent (tipo de solicitação em B e em X)', () => {
+    it('Lescent (tipo de solicitação em B e em X; desde 14/12, o "Automação" no Responsável Reenvio, AJ)', () => {
         expect(buildResendRow('lescent', D, C)).toEqual([
             C, 'TIPO', 'RESP', 'NOME', P, 'ORIGEM', 'ID', 'CD', 'NF', 'CHAVE', 'END', 'CEP', 'UF', 'PROD_PROB',
             'PROD_REEN', 'LOTE', null, null, 'PROBLEMA', 'T_ORIG', 'T_REEN', T, 'DEVOL', 'TIPO', 'STATUS_PED',
-            'TICKET', null, 'COMPLETO', 'DATA_SOL', null, null, null, 'STATUS', 'VALOR', null, null, 'NFD', null,
-            null, null, 'COMENT', A, null,
+            'TICKET', null, 'COMPLETO', 'DATA_SOL', null, null, null, 'STATUS', 'VALOR', null, A, 'NFD', null,
+            null, null, 'COMENT',
         ]);
     });
 
@@ -46,11 +47,11 @@ describe('buildResendRow — paridade com o n8n', () => {
         ]);
     });
 
-    it('Auá', () => {
+    it('Auá (desde 14/12, com a Data NFD em AD: os comentários em AE e o "Automação" no Responsável Reenvio, AI)', () => {
         expect(buildResendRow('aua', D, C)).toEqual([
             C, 'RESP', 'ORIGEM', 'ID', 'CD', 'NOME', 'NF', 'CHAVE', P, 'END', 'UF', 'PROD_PROB', 'PROD_REEN',
             'PROBLEMA', 'LOTE', 'DEVOL', 'T_ORIG', 'COMENT', T, 'TICKET', 'STATUS_PED', 'COMPLETO', null, 'STATUS',
-            'VALOR', null, null, 'NFD', null, 'COMENT', null, null, null, A,
+            'VALOR', null, null, 'NFD', null, null, 'COMENT', null, null, null, A,
         ]);
     });
 
@@ -77,6 +78,34 @@ describe('buildResendRow — paridade com o n8n', () => {
         expect(linha).not.toContain('01/01/2020, 00:00:00');
         expect(linha).not.toContain('01/01/2020 00:00:00');
     });
+});
+
+// As colunas da automação, que o cron também reescreve (`colunasDaAutomacao`), contra o cabeçalho de produção lido em
+// 2026-12-14. O "Automação" vai sempre ao "Responsável Reenvio"; os comentários, aos COMENTÁRIOS GERAIS e às
+// "Observações - Extra Caso" (a Rituária só tem a segunda; a Lescent e a Kokeshi, só a primeira).
+describe('buildResendRow — as colunas da automação no cabeçalho de produção', () => {
+    const ESPERADO = {
+        lescent: { status: 'AG', codNfd: 'AK', automacao: 'AJ', comentarios: ['AO'] },
+        kokeshi: { status: 'AG', codNfd: 'AJ', automacao: 'AR', comentarios: ['AM'] },
+        bysamia: { status: 'AD', codNfd: 'AG', automacao: 'AL', comentarios: ['Q', 'AA'] },
+        aua: { status: 'X', codNfd: 'AB', automacao: 'AI', comentarios: ['R', 'AE'] },
+        barbours: { status: 'Z', codNfd: 'AC', automacao: 'AE', comentarios: ['Q', 'AF'] },
+        rituaria: { status: 'AH', codNfd: 'AD', automacao: 'AI', comentarios: ['O'] },
+    } as const;
+    const letra = (i: number | null) => (i === null ? null : i < 26 ? String.fromCharCode(65 + i) : `${String.fromCharCode(64 + Math.floor(i / 26))}${String.fromCharCode(65 + (i % 26))}`);
+
+    for (const [marca, colunas] of Object.entries(ESPERADO) as Array<[keyof typeof ESPERADO, (typeof ESPERADO)[keyof typeof ESPERADO]]>) {
+        it(marca, () => {
+            const achadas = colunasDaAutomacao(marca);
+
+            expect({
+                status: letra(achadas.status),
+                codNfd: letra(achadas.codNfd),
+                automacao: letra(achadas.automacao),
+                comentarios: achadas.comentarios.map(letra),
+            }).toEqual(colunas);
+        });
+    }
 });
 
 // 2026-12-14: um Apps Script da operação preenchia a coluna até 08/12 e parou. A coluna de cada marca foi lida do

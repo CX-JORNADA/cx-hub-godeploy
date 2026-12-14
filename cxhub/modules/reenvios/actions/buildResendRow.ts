@@ -12,6 +12,9 @@ import type { ResendSubmissionData } from '../types/index';
  * layout é igual ao outro, e há colunas repetidas de propósito (o "Tipo de solicitação" sai duas vezes na
  * Lescent, os comentários saem duas vezes na BySamia, Auá e Barbours).
  *
+ * A Lescent e a Auá deixaram de ser a cópia do n8n em 2026-12-14: as planilhas mudaram de colunas, e o "Automação" e
+ * os comentários caíam em colunas da operação. Os dois layouts seguem o cabeçalho de produção lido nesse dia.
+ *
  * **O carimbo não vem mais do `timestamp` do corpo** (que o n8n copiava, hora do formulário): é o `criado_em` do caso,
  * o mesmo instante que vai para a gold, formatado por quem monta a linha (ADR-010). É por ele e pelo pedido que o CX
  * Hub acha esta linha depois (`casoNaPlanilha.ts`).
@@ -84,8 +87,10 @@ const BUILDERS: Record<MarcaComPlanilha, (c: Campos) => SheetCell[]> = {
         c.carimbo, c.tipo, c.responsavel, c.nome, c.pedido, c.origem, c.idAtendimento, c.cd, c.nf, c.chaveNF,
         c.endereco, c.cep, c.estado, c.produtoProblema, c.produtoReenviar, c.lote, null, null, c.problema,
         c.transpOriginal, c.transpReenvio, c.telefone, c.devolucao, c.tipo, c.statusPedido, c.ticket, null,
-        c.reenvioCompleto, c.dataSolicitacao, null, null, null, c.status, c.valor, c.dataExecucao, null, c.codNfd, null,
-        null, null, c.comentarios, c.automacao, null,
+        // 2026-12-14: o "Automação" vai ao "Responsável Reenvio" (AJ), que o tem na lista. Ele caía no "Status do
+        // Reenvio" (AP), cuja lista é "No Prazo / Em atraso / -", e o AJ das linhas da Automação ficava vazio.
+        c.reenvioCompleto, c.dataSolicitacao, null, null, null, c.status, c.valor, c.dataExecucao, c.automacao, c.codNfd,
+        null, null, null, c.comentarios,
     ],
     kokeshi: (c) => [
         c.carimbo, null, c.responsavel, c.nome, c.nf, c.chaveNF, c.pedido, c.origem, c.idAtendimento, c.cd,
@@ -105,7 +110,9 @@ const BUILDERS: Record<MarcaComPlanilha, (c: Campos) => SheetCell[]> = {
         c.carimbo, c.responsavel, c.origem, c.idAtendimento, c.cd, c.nome, c.nf, c.chaveNF, c.pedido, c.endereco,
         c.estado, c.produtoProblema, c.produtoReenviar, c.problema, c.lote, c.devolucao, c.transpOriginal,
         c.comentarios, c.telefone, c.ticket, c.statusPedido, c.reenvioCompleto, null, c.status, c.valor, c.dataExecucao,
-        null, c.codNfd, null, c.comentarios, null, null, null, c.automacao,
+        // 2026-12-14: a planilha tem a "Data NFD" (AD) entre o Executor e os COMENTÁRIOS GERAIS, e o layout do n8n não.
+        // Os comentários caíam na "Data NFD" e o "Automação" no "Ano"; agora vão ao AE e ao "Responsável Reenvio" (AI).
+        null, c.codNfd, null, null, c.comentarios, null, null, null, c.automacao,
     ],
     barbours: (c) => [
         c.carimbo, c.responsavel, c.origem, c.idAtendimento, c.cd, c.nome, c.nf, c.chaveNF, c.pedido, c.endereco,
