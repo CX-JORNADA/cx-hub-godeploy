@@ -2943,7 +2943,7 @@ export const ENDPOINTS: Endpoint[] = [
     "responses": [
       {
         "status": 200,
-        "description": "SUCCESS: o Cosmos criou o reenvio (ou o pedido já tinha um das últimas 24 h, e nenhum outro foi criado), ou, na denavita e na gobeaute com REENVIO_NO_BLING=on, o bling-resender o criou no Bling (ou outra solicitação do mesmo pedido já o tinha criado nas 24 h); o caso entrou na fila do Metabase (e a linha na planilha, com PLANILHAS=on); não repita (repetir despacharia outra caixa).",
+        "description": "SUCCESS: o Cosmos criou o reenvio (ou o pedido já tinha um das últimas 24 h, e nenhum outro foi criado), ou, na denavita e na gobeaute com REENVIO_NO_BLING=on, o bling-resender o criou no Bling (ou outra solicitação do mesmo pedido já o tinha criado nas 24 h); o caso entrou na fila do Metabase (e a linha na planilha, com PLANILHAS=on; nas 6 marcas do Cosmos, a linha que entra Realizado traz a Data de Execução do dia, desde 14/12/2026); não repita (repetir despacharia outra caixa).",
         "fields": [
           {
             "name": "code",
@@ -3980,7 +3980,7 @@ export const ENDPOINTS: Endpoint[] = [
     "responses": [
       {
         "status": 200,
-        "description": "SUCCESS: todas as guardas passaram, o Cosmos criou o reenvio (na denavita e na gobeaute com REENVIO_NO_BLING=on, o bling-resender o criou no Bling, ou outra solicitação do pedido já o tinha criado nas 24 h) e a solicitação entrou na fila (e na planilha, com PLANILHAS=on); não repita (repetir despacharia outra caixa).",
+        "description": "SUCCESS: todas as guardas passaram, o Cosmos criou o reenvio (na denavita e na gobeaute com REENVIO_NO_BLING=on, o bling-resender o criou no Bling, ou outra solicitação do pedido já o tinha criado nas 24 h) e a solicitação entrou na fila (e na planilha, com PLANILHAS=on; nas 6 marcas do Cosmos, a linha que entra Realizado traz a Data de Execução do dia, desde 14/12/2026); não repita (repetir despacharia outra caixa).",
         "fields": [
           {
             "name": "code",

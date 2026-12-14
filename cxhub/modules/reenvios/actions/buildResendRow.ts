@@ -31,9 +31,13 @@ function valorEmNumero(valor: string | null | undefined): number | null {
     return Number(texto.replace(',', '.'));
 }
 
-function campos(data: ResendSubmissionData, carimbo: string) {
+function campos(data: ResendSubmissionData, carimbo: string, dataDeExecucao: string | undefined) {
     return {
         carimbo: v(carimbo),
+        // A "Data de Execução" (2026-12-14): só na linha que já entra Realizada, com o dia em que o reenvio saiu. Até 08/12
+        // um Apps Script da operação a preenchia de 5 em 5 minutos, e parou. Nas outras linhas a célula é da operação:
+        // `null` a deixa como está (o append não a toca, e a reescrita da nova tentativa também não).
+        dataExecucao: data.status === 'Realizado' && dataDeExecucao ? dataDeExecucao : null,
         // A data do carimbo (`dd/MM/yyyy`, São Paulo): a "Data solicitação" do reenvio da Ápice, gravada como valor.
         dataDoCarimbo: v(carimbo.slice(0, 10)),
         dataSolicitacao: v(data.dataSolicitacao),
@@ -80,40 +84,40 @@ const BUILDERS: Record<MarcaComPlanilha, (c: Campos) => SheetCell[]> = {
         c.carimbo, c.tipo, c.responsavel, c.nome, c.pedido, c.origem, c.idAtendimento, c.cd, c.nf, c.chaveNF,
         c.endereco, c.cep, c.estado, c.produtoProblema, c.produtoReenviar, c.lote, null, null, c.problema,
         c.transpOriginal, c.transpReenvio, c.telefone, c.devolucao, c.tipo, c.statusPedido, c.ticket, null,
-        c.reenvioCompleto, c.dataSolicitacao, null, null, null, c.status, c.valor, null, null, c.codNfd, null,
+        c.reenvioCompleto, c.dataSolicitacao, null, null, null, c.status, c.valor, c.dataExecucao, null, c.codNfd, null,
         null, null, c.comentarios, c.automacao, null,
     ],
     kokeshi: (c) => [
         c.carimbo, null, c.responsavel, c.nome, c.nf, c.chaveNF, c.pedido, c.origem, c.idAtendimento, c.cd,
         c.endereco, c.cep, c.estado, c.produtoProblema, c.produtoReenviar, c.lote, null, null, c.problema,
         c.transpOriginal, c.transpReenvio, c.telefone, c.devolucao, c.tipo, c.ticket, null, c.statusPedido,
-        c.reenvioCompleto, null, c.dataSolicitacao, null, null, c.status, c.valor, null, c.codNfd, null, null,
+        c.reenvioCompleto, null, c.dataSolicitacao, null, null, c.status, c.valor, c.dataExecucao, c.codNfd, null, null,
         c.comentarios, null, null, null, null, c.automacao,
     ],
     bysamia: (c) => [
         c.carimbo, c.responsavel, c.origem, c.idAtendimento, c.cd, c.nome, c.nf, c.chaveNF, c.pedido, c.endereco,
         c.estado, c.produtoProblema, c.produtoReenviar, c.problema, c.lote, c.transpOriginal, c.comentarios,
         c.telefone, c.devolucao, c.tipo, c.ticket, c.statusPedido, c.reenvioCompleto, null, null, null,
-        c.comentarios, c.dataSolicitacao, null, c.status, c.valor, null, c.codNfd, null, null, null, null,
+        c.comentarios, c.dataSolicitacao, null, c.status, c.valor, c.dataExecucao, c.codNfd, null, null, null, null,
         c.automacao,
     ],
     aua: (c) => [
         c.carimbo, c.responsavel, c.origem, c.idAtendimento, c.cd, c.nome, c.nf, c.chaveNF, c.pedido, c.endereco,
         c.estado, c.produtoProblema, c.produtoReenviar, c.problema, c.lote, c.devolucao, c.transpOriginal,
-        c.comentarios, c.telefone, c.ticket, c.statusPedido, c.reenvioCompleto, null, c.status, c.valor, null,
+        c.comentarios, c.telefone, c.ticket, c.statusPedido, c.reenvioCompleto, null, c.status, c.valor, c.dataExecucao,
         null, c.codNfd, null, c.comentarios, null, null, null, c.automacao,
     ],
     barbours: (c) => [
         c.carimbo, c.responsavel, c.origem, c.idAtendimento, c.cd, c.nome, c.nf, c.chaveNF, c.pedido, c.endereco,
         c.estado, c.produtoProblema, c.produtoReenviar, c.problema, c.transpOriginal, c.telefone, c.comentarios,
         c.lote, c.devolucao, c.ticket, c.statusPedido, c.reenvioCompleto, c.tipo, c.dataSolicitacao, null,
-        c.status, c.valor, c.erp, c.codNfd, null, c.automacao, c.comentarios,
+        c.status, c.valor, c.erp, c.codNfd, c.dataExecucao, c.automacao, c.comentarios,
     ],
     rituaria: (c) => [
         c.carimbo, c.responsavel, c.origem, c.idAtendimento, c.cd, c.nome, c.nf, c.valor, c.chaveNF, c.pedido,
         c.endereco, c.problema, c.produtoReenviar, c.produtoProblema, c.comentarios, c.transpOriginal,
         c.reenvioCompleto, c.lote, c.telefone, null, null, null, c.estado, c.ticket, c.devolucao, c.statusPedido,
-        c.tipo, null, c.erp, c.codNfd, null, null, null, c.status, c.automacao,
+        c.tipo, c.dataExecucao, c.erp, c.codNfd, null, null, null, c.status, c.automacao,
     ],
     // ─── Marcas sem Cosmos (ADR-013): o layout das planilhas que o app "Reenvio e Reembolso" grava, cabeçalho em
     // `shared/lib/sheets/cabecalhos.ts`. O "Endereço de e-mail" (B) fica vazio: o login do CX Hub não identifica a
@@ -139,9 +143,19 @@ const BUILDERS: Record<MarcaComPlanilha, (c: Campos) => SheetCell[]> = {
     ],
 };
 
-/** @param carimbo `dd/MM/yyyy HH:mm:ss` em São Paulo, do `criado_em` do caso (`formatarCarimboSP`) */
-export function buildResendRow(brand: MarcaComPlanilha, data: ResendSubmissionData, carimbo: string): SheetCell[] {
-    return BUILDERS[brand](campos(data, carimbo));
+/**
+ * @param carimbo `dd/MM/yyyy HH:mm:ss` em São Paulo, do `criado_em` do caso (`formatarCarimboSP`)
+ * @param dataDeExecucao `dd/MM/yyyy` em São Paulo (`formatarDataSP`), o dia em que o reenvio saiu. Vai à "Data de
+ *   Execução" das 6 marcas do Cosmos só quando a linha entra Realizada; sem ele, ou em outro status, a célula fica vazia.
+ *   Só o sucesso do `processResend` o passa: a linha sem execução nunca leva data.
+ */
+export function buildResendRow(
+    brand: MarcaComPlanilha,
+    data: ResendSubmissionData,
+    carimbo: string,
+    dataDeExecucao?: string,
+): SheetCell[] {
+    return BUILDERS[brand](campos(data, carimbo, dataDeExecucao));
 }
 
 /**

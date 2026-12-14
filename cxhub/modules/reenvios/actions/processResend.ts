@@ -444,8 +444,10 @@ export async function processResend(input: ProcessResendInput): Promise<{ body: 
         [{
             fluxo: 'reenvio',
             marca: brand,
-            // O carimbo da linha é o `criado_em` do caso, o mesmo instante que foi para a fila (ADR-010).
-            linha: buildResendRow(brand, dados, formatarCarimboSP(criadoEm)),
+            // O carimbo da linha é o `criado_em` do caso, o mesmo instante que foi para a fila (ADR-010). A "Data de Execução"
+            // é hoje, o dia em que o reenvio saiu, e só vai se a linha entra Realizada (2026-12-14). Na nova tentativa de um
+            // caso sem execução, o carimbo é o da primeira e a data é a do reenvio que saiu agora.
+            linha: buildResendRow(brand, dados, formatarCarimboSP(criadoEm), hoje),
             idSolicitacao: id,
             pedido: dados.numeroPedido,
             criadoEm,

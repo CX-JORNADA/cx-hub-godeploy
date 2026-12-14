@@ -410,7 +410,9 @@ const GUIA_HTML = `
         volta com o <code>idSolicitacao</code> (<code>ROW_UNCERTAIN</code> no reenvio, <code>API_TIMEOUT</code> no
         reembolso e no cancelamento: não repita). Na gestão do reembolso, a trava "a planilha vence" saiu e o
         <code>/api/refund/sync</code> responde <code>NO_CHANGE</code>; na lista, o <code>naPlanilha</code> vem sempre
-        <code>null</code>. <code>PLANILHAS=on</code> religa tudo como era, sem deploy.</td></tr>
+        <code>null</code>. <code>PLANILHAS=on</code> religa tudo como era, sem deploy. Religadas, a linha do reenvio que
+        entra Realizado nas 6 marcas do Cosmos traz também a <strong>Data de Execução</strong> do dia (desde 14/12/2026;
+        antes, um script da operação a preenchia).</td></tr>
       <tr><td>Toda marca no <code>/api/shopify/orders</code></td><td>O pedido vem do <strong>gateway da Shopify</strong>,
         com o nome da marca, e não do token da loja: o app não usa chave da Shopify. Nas 6 marcas do Cosmos, a resposta
         traz <strong>0 ou 1 pedido</strong> e só os campos do formulário, como nas sem Cosmos (antes, o objeto completo da

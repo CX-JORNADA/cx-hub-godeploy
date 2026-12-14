@@ -78,3 +78,38 @@ describe('buildResendRow — paridade com o n8n', () => {
         expect(linha).not.toContain('01/01/2020 00:00:00');
     });
 });
+
+// 2026-12-14: um Apps Script da operação preenchia a coluna até 08/12 e parou. A coluna de cada marca foi lida do
+// cabeçalho da planilha de produção em 14/12.
+describe('buildResendRow — a "Data de Execução" da linha que entra Realizada', () => {
+    const HOJE = '27/10/2026';
+    const REALIZADO = { ...D, status: 'Realizado' };
+    const COLUNA = { lescent: 'AI', kokeshi: 'AI', bysamia: 'AF', aua: 'Z', barbours: 'AD', rituaria: 'AB' } as const;
+    const indice = (letra: string) => [...letra].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
+
+    for (const [marca, letra] of Object.entries(COLUNA) as Array<[keyof typeof COLUNA, string]>) {
+        it(`${marca}: o dia vai à coluna ${letra}, e o resto da linha não muda`, () => {
+            const com = buildResendRow(marca, REALIZADO, C, HOJE);
+            const sem = buildResendRow(marca, REALIZADO, C);
+
+            expect(sem[indice(letra)]).toBeNull();
+            expect(com[indice(letra)]).toBe(HOJE);
+            expect(com.length).toBe(sem.length);
+            expect(com.filter((_, i) => i !== indice(letra))).toEqual(sem.filter((_, i) => i !== indice(letra)));
+        });
+    }
+
+    it('sem Realizado (o caso sem automação, o sem execução), a célula fica vazia mesmo com a data', () => {
+        for (const marca of Object.keys(COLUNA) as Array<keyof typeof COLUNA>) {
+            expect(buildResendRow(marca, { ...D, status: '' }, C, HOJE)).not.toContain(HOJE);
+            expect(buildResendRow(marca, { ...D, status: 'Reenvio não realizado (erro de comunicação com o Cosmos)' }, C, HOJE))
+                .not.toContain(HOJE);
+        }
+    });
+
+    it('as marcas sem Cosmos não têm a coluna nesta linha (a Denavita a recebe do Bling, pelas colunas da operação)', () => {
+        for (const marca of ['apice', 'yenzah', 'denavita'] as const) {
+            expect(buildResendRow(marca, REALIZADO, C, HOJE)).toEqual(buildResendRow(marca, REALIZADO, C));
+        }
+    });
+});

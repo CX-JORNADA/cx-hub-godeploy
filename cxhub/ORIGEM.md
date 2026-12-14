@@ -699,6 +699,23 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
     (novo) cobre o caminho desligado do reenvio, do reembolso, do cancelamento e da gestão, sem rede do Google, sem
     gravação e sem aviso `SHEET_*`. Fora do `cxhub/`, `testes/conferenciaDoCosmos` e `testes/reenviosNoBling` ganharam o
     caso desligado.
+- **A "Data de Execução" na linha do reenvio que entra Realizado (2026-12-14, pedido do usuário: "só começa a passar a
+  data de escrita na planilha quando o caso entra como resolvido"):** nas 6 marcas do Cosmos, o CX Hub (e o n8n antes
+  dele) nunca escreveu a coluna. Quem a preenchia era um Apps Script da operação, de 5 em 5 minutos, que parou em
+  08/12 às 10:52 (visto no histórico de edições da célula). A operação preencheu à mão 921 linhas (Kokeshi, Barbour's,
+  Rituária e By Samia; a Lescent e a Auá ficaram de fora do filtro dela). Só vale com `PLANILHAS=on`.
+  - **O que mudou em `modules/reenvios/actions/buildResendRow.ts`:** `buildResendRow` ganhou o `dataDeExecucao`
+    (opcional). Ele vai à coluna "Data de Execução" (AI na Lescent e na Kokeshi, AF na By Samia, Z na Auá, AD na
+    Barbour's, AB na Rituária, lidas do cabeçalho de produção em 14/12) só quando o `status` da linha é `Realizado`. Nas
+    outras linhas fica `null`: a célula é da operação, e nem a reescrita da nova tentativa a toca.
+  - **O que mudou em `modules/reenvios/actions/processResend.ts`:** só o sucesso passa a data, e ela é o dia do reenvio
+    (`hoje`), não o do carimbo: na nova tentativa de um caso sem execução, o carimbo é o da primeira. A linha sem
+    execução (`registrarSemExecucao`) nunca leva data. No mesmo append da linha, sem chamada nova ao Google (a cota de
+    leitura já leva 429).
+  - **Fora daqui:** o "a conferir" que o cron resolve como Realizado (`api/conferenciaDoCosmos.ts`) continua sem a data.
+    O pedido foi só para a linha que já entra resolvida.
+  - **Testes:** `reenvios/buildResendRow` (a coluna de cada marca, só com Realizado) e `reenvios/processResend` (o
+    sucesso leva a data de hoje).
 
 ## Testes
 

@@ -109,6 +109,10 @@ O contrato é o da Vercel: os mesmos caminhos, métodos, corpos e respostas de s
   antes (ADR-010: a linha na planilha da marca junto com a fila) sem deploy, e o código fica dormente até sair numa
   versão própria. Cada ponto que mexe em planilha pergunta `planilhasLigadas() && temPlanilha(marca)`. Os códigos
   `SHEETS_ERROR` e `SUCCESS_SHEETS_ONLY` ficam: são contrato com a Central e o Typebot.
+- **A "Data de Execução" do reenvio que entra Realizado (decisão de 2026-12-14):** com as planilhas ligadas, nas 6
+  marcas do Cosmos, a linha que entra Realizado leva o dia do reenvio na coluna (`buildResendRow`, só pelo sucesso do
+  `processResend`). As outras linhas deixam a célula para a operação. Até 08/12, quem a preenchia era um Apps Script da
+  operação, que parou.
 - **Marcas sem Cosmos:** Ápice, Yenzah e Denavita leem a Shopify pelo gateway, que só enxerga os últimos 60 dias. A
   Gobeaute registra só na fila. As marcas que o bot aceita vêm da rota dados (ADR-015).
 - **Nenhuma chave da Shopify (decisão de 2026-11-17):** o app não usa token de loja. No `/api/shopify/orders`, o pedido

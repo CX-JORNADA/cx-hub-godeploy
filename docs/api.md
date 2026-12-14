@@ -657,6 +657,23 @@ das planilhas fica dormente, e tirá-lo é trabalho de outra versão.
   - a base centralizada de MC&Dados: a carga das planilhas no Supabase e a regra R34, que completa com os casos do
     CX Hub.
 
+### A "Data de Execução" do reenvio que entra Realizado (2026-12-14)
+
+Com `PLANILHAS=on`, a linha do reenvio que entra Realizado traz a "Data de Execução": nas 6 marcas do Cosmos, quando o
+Cosmos criou o reenvio ou o pedido já tinha um.
+
+- **Por quê:** o CX Hub nunca escreveu essa coluna. Quem a preenchia era um Apps Script da operação, de 5 em 5 minutos,
+  que parou em 08/12 às 10:52 (dá para ver no histórico de edições da célula). Desde então, as linhas da Automação
+  saíam Realizado sem data, e a operação preencheu 921 delas à mão.
+- **A data** é o dia em que o reenvio saiu (`dd/MM/yyyy`, Brasília), gravada no mesmo append da linha. Num caso novo,
+  é o dia do carimbo. Na nova tentativa de um caso sem execução, o carimbo continua o da primeira, e a data é a do
+  reenvio que saiu agora.
+- **A coluna**, lida do cabeçalho de produção em 14/12: AI na Lescent e na Kokeshi, AF na By Samia, Z na Auá, AD na
+  Barbour's e AB na Rituária (`buildResendRow.ts`).
+- **Sem data:** a linha sem automação, a sem execução e o "a conferir" que o cron resolve depois. Nesses casos, quem
+  preenche a coluna é a operação, como antes. As marcas sem Cosmos não mudam: a Denavita com o Bling já recebia a data
+  pelas colunas da operação.
+
 ## Observações e chave Pix cifradas (v45, 2026-12-11)
 
 Até a v44, as observações e a chave Pix ficavam só na planilha: a gold não guardava texto livre. Com o PR #3262 do

@@ -725,6 +725,17 @@ describe('processResend (registro na fila do Metabase e na planilha)', () => {
             expect(fila).toBeLessThan(linha);
         });
 
+        it('o reenvio que saiu no Cosmos entra Realizado ⇒ a linha leva a Data de Execução de hoje (AI na Kokeshi)', async () => {
+            const realizado = { ...RESEND_DATA, status: 'Realizado' };
+
+            const { body } = await processResend({ ...base, data: realizado });
+
+            expect(body.code).toBe('SUCCESS');
+            const linha = planilhas.mock.calls[0][0][0].linha;
+            expect(linha).toEqual(buildResendRow('kokeshi', realizado, CARIMBO, '27/10/2026'));
+            expect(linha[34]).toBe('27/10/2026');
+        });
+
         it('sem automação a linha também vai ⇒ SUCCESS_SHEETS_ONLY', async () => {
             const { body } = await processResend({ ...base, data: SEM_AUTOMACAO });
 
