@@ -151,7 +151,8 @@ describe('a trava no reenvio (bot e /api/sheets/append, pelo processResend)', ()
         const { body } = await processResend({ ...REENVIO, travaChargeback: undefined });
 
         expect(body.code).toBe('SUCCESS');
-        expect(dataMart).not.toHaveBeenCalled();
+        // O Data Mart só é lido para o SKU atual (2026-12-15, `skuAtual.ts`), nunca para o chargeback.
+        expect(dataMart.mock.calls.filter(([sql]) => sql.includes('cb_'))).toEqual([]);
     });
 
     it('o duplicado responde antes: DUPLICATE_RESEND', async () => {

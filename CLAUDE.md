@@ -38,6 +38,8 @@ publicado no GoDeploy.
 - `api/conferenciaDoCosmos.ts`: o "a conferir" dos reenvios da tela resolvido no Cosmos, no `waitUntil` do cron do lote.
 - `api/erpDoCosmos.ts`: o reenvio que o Cosmos criou e o ERP recusou, conferido no Cosmos no `waitUntil` do cron do
   lote (`ERP_DO_COSMOS`; as regras em `cxhub/shared/lib/cosmos/erpDoReenvio.ts`).
+- `api/esperaDeSaldo.ts`: o reenvio que espera saldo no Cosmos (`esperaDeSaldo`), guardado no `env.DB` e tentado de
+  novo no `waitUntil` do cron do lote (as regras e os textos em `cxhub/modules/reenvios/actions/esperaDeSaldo.ts`).
 - `api/saude/`: a `/api/saude`. `regras.ts` (puro: o catálogo, os desfechos e os níveis), `registro.ts` (anotar e
   gravar), `medidor.ts` (o envoltório do `fetch`), `pontos.ts` (os pontos de registro das rotas) e `rota.ts`.
 - `api/`: a cola com o Worker. `roteador.ts` (as 23 rotas), `next-server.ts` (o pouco do Next que as rotas usam),
@@ -186,17 +188,42 @@ O contrato é o da Vercel: os mesmos caminhos, métodos, corpos e respostas de s
   - **a trava (com `on`):** o pedido com um reenvio travado e não cancelado, de qualquer idade, não ganha outro
     (`reenvioRecenteNoCosmos` devolve `travado`): a tela recebe `API_ERROR` com o reenvio e o motivo, e o bot registra
     sem automação com `ERP_REFUSED`. Nenhum `reason` novo para o Typebot;
-  - **sem saldo não vai à planilha nem ao Metabase (decisão do usuário, 2026-12-15):** o travado sem saldo e o
-    `OUT_OF_STOCK` do Cosmos na hora respondem `OUT_OF_STOCK`, sem `reason`, sem fila e sem planilha, também com
-    `REGISTRAR_FALHA_DA_TELA=on` (`semRegistroPorFaltaDeSaldo`); o bot não o regrava (só reposta o `API_ERROR`). Quem
-    pediu tenta de novo quando o saldo voltar. O caso que o Cosmos criou e o ERP travou por saldo já está na fila: esse
-    a conferência faz Cancelado, como os outros;
+  - **sem saldo, para quem não pede a espera, não vai à planilha nem ao Metabase (decisão do usuário, 2026-12-15):** o
+    travado sem saldo e o `OUT_OF_STOCK` do Cosmos na hora respondem `OUT_OF_STOCK`, sem `reason`, sem fila e sem
+    planilha, também com `REGISTRAR_FALHA_DA_TELA=on` (`semRegistroPorFaltaDeSaldo`); o bot não o regrava (só reposta o
+    `API_ERROR`). Quem pediu tenta de novo quando o saldo voltar. Com `"esperaDeSaldo": true`, vale a espera de saldo
+    (abaixo). O caso que o Cosmos criou e o ERP travou por saldo já está na fila: esse a conferência faz Cancelado, como
+    os outros, com o `motivo_atraso` começando por "Esperando Cosmos liberar saldo" (v52);
   - **a conferência (com `on`, no cron do lote, `api/erpDoCosmos.ts`):** o caso do CX Hub cujo reenvio travou vira
     Cancelado com "CX Hub" (só o Cancelado impede o dbt de mostrar Realizado) e o motivo no `motivo_atraso`, numa
     atualização à parte; destravado no Cosmos, volta a Pendente com "Automação". Por até 30 dias, na tabela
     `erp_dos_reenvios`;
   - o Cancelado libera o dedup de 24 h: é a trava que impede o segundo reenvio. Não ligue a conferência sem a trava;
   - **o desconto negativo** vai ao Cosmos como `0.00`, sempre (`descontoDoReenvio`, em `cosmosResend.ts`).
+- **O que o ERP do Cosmos recusava, conferido antes do `POST /resend` (decisão de 2026-12-15, v52, sem chave):**
+  - **o SKU atual:** a marca renomeia o SKU de uma variante da Shopify, o Cosmos guarda os dois produtos, e o reenvio
+    com o antigo travava. Nas 6 marcas do Cosmos, o SKU do item é trocado pelo da venda mais recente da **mesma
+    `variant_id`** no Data Mart (pelo menos 2 vendas em 120 dias), só se ele existe ativo no Cosmos, com a nota
+    `[CXHub] SKU antigo trocado pelo atual…` (`skuAtual.ts`). Nunca compare pelo texto do SKU (o KS03020 passou 2 dias
+    na variante do sabonete e é outro produto). Kit e GC ficam como vieram; sem resposta, segue como veio;
+  - **a entrega completa:** sem o nome, o telefone com DDD, a rua, a cidade e a UF ou o CEP, o Cosmos não é chamado
+    (`dadoDeEntregaQueFalta`): a tela recebe `API_ERROR` "Falta <dado>…", e o bot registra sem automação com
+    `ERP_REFUSED`.
+- **O reenvio que espera saldo (`esperaDeSaldo`, decisão do usuário de 2026-12-15, v52):**
+  - só com `"esperaDeSaldo": true` no corpo do `/api/sheets/append` ou do bot (só o booleano, como o `crossDedup`):
+    o `OUT_OF_STOCK` do Cosmos na hora vira o caso registrado com `status_execucao` Pendente, "CX Hub" e o
+    `motivo_atraso` "Esperando Cosmos liberar saldo: <SKU>" (a linha, só com `PLANILHAS=on`, com o mesmo status), e a
+    resposta é `200 WAITING_STOCK` com o `idSolicitacao`, sem `reason` e sem aviso. O travado sem saldo responde
+    `WAITING_STOCK` sem `idSolicitacao` e sem gravar nada. O código novo é contrato com a Central, o Typebot e o
+    extravios-gobeaute: não renomeie;
+  - **as tentativas (no cron do lote, `api/esperaDeSaldo.ts`, tabela `espera_de_saldo`):** até 3, de 6 em 6 h (estoque
+    novo leva até 12 h para chegar ao Cosmos). Antes de cada uma, o Cosmos é perguntado se o reenvio já existe (a
+    agente pode tê-lo feito à mão; decisão do usuário, para não duplicar): achado ou criado, Realizado (Pendente com
+    "Automação"); a 3ª sem saldo fica Pendente com "Sem saldo no Cosmos depois de 3 tentativas", para as agentes; outra
+    recusa, Cancelado. O caso que mudou por fora sai da espera sem ser tocado;
+  - o "a conferir" (`api/conferenciaDoCosmos.ts`) ignora o caso em espera pelo prefixo do `motivo_atraso`
+    (`sqlForaDaEspera`): os dois são Pendente com "CX Hub". Mudou o texto, mude os dois;
+  - `ESPERA_DE_SALDO=off` desliga sem deploy (volta o `OUT_OF_STOCK`, e a rodada para).
 - **Reenvio × reembolso do mesmo pedido (`crossDedup`, decisão de 2026-11-30):**
   - com `"crossDedup": true` no corpo, o bot barra o pedido que tem reembolso (`REFUND_EXISTS`) e o `/api/refund/submit`
     barra o que tem reenvio (`RESEND_EXISTS`), pela regra do dedup de 24 h e sem gravar nada (`api/checagemCruzada.ts`);
@@ -347,7 +374,7 @@ rota responde 503 só com um crítico em `erro`. O leitor de fora chama com a `g
 
 | Rota | Agenda |
 |---|---|
-| `POST /api/v1/interno/lote` (a fila, as edições do backoffice e, em segundo plano, o "a conferir" e o reenvio travado no ERP do Cosmos) | `*/10 * * * *` |
+| `POST /api/v1/interno/lote` (a fila, as edições do backoffice e, em segundo plano, o "a conferir", o reenvio travado no ERP do Cosmos e o que espera saldo) | `*/10 * * * *` |
 | `POST /api/interno/rota-dados` (a cache e, em segundo plano, a cópia do catálogo) | `*/5 * * * *` |
 
 O backoffice daqui não tem cron próprio (fila única); o do app `backoffice-hub` continua lá (veja "A tela do

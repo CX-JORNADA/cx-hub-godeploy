@@ -135,6 +135,24 @@ export async function registrarCasosNovos(db: Banco, agora: number): Promise<num
   );
 }
 
+/**
+ * O caso da espera de saldo (api/esperaDeSaldo.ts) cujo reenvio saiu horas depois do caso: entra com o instante do
+ * reenvio no lugar do criado_em (a janela do reenvioDoCaso vai até 15 min depois dele) e, quando se sabe, o nome do
+ * reenvio. Já na tabela, fica como está.
+ */
+export async function acompanharNoErp(
+  db: Banco,
+  caso: { idSolicitacao: string; marca: string; numeroPedido: string; reenvioEm: number; reenvio: string | null },
+  agora: number,
+): Promise<void> {
+  await garantirTabela(db);
+  await db.exec(
+    `INSERT INTO erp_dos_reenvios (id_solicitacao, marca, numero_pedido, criado_em_utc, reenvio, visto, mudou_em)
+     VALUES (?, ?, ?, ?, ?, 'novo', ?) ON CONFLICT(id_solicitacao) DO NOTHING`,
+    [caso.idSolicitacao, caso.marca, caso.numeroPedido, iso(caso.reenvioEm), caso.reenvio, iso(agora)],
+  );
+}
+
 export interface CasoNoErp {
   idSolicitacao: string;
   marca: string;

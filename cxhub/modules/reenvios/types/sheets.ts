@@ -121,6 +121,12 @@ export type WebhookResponseCode =
     /** Só com `"travaChargeback": true` no corpo (2026-12-04, `travaDoChargeback`): o pedido tem chargeback */
     | 'CHARGEBACK_EXISTS'
     | 'OUT_OF_STOCK'
+    /**
+     * Só com `"esperaDeSaldo": true` no corpo (2026-12-15, `esperaDeSaldo.ts`): faltou saldo no Cosmos, e o reenvio vai
+     * sair sozinho quando ele voltar. Com o `idSolicitacao`, foi registrado "Esperando Cosmos liberar saldo" e o cron
+     * tenta de novo; sem ele, o pedido já tem um reenvio travado sem saldo, que o Cosmos tenta de novo. Não repita.
+     */
+    | 'WAITING_STOCK'
     /** Reenvio parcial recusado pela rota do bot: itens não conferem com o pedido (nada foi gravado) */
     | 'INVALID_ITEMS'
     /** Só na rota do bot com `COTACAO_NO_BOT=ligado` (2026-12-08): a cotação do site não respondeu (424, nada gravado) */

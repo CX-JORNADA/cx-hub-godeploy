@@ -34,6 +34,14 @@ export const pedeTravaChargeback = (corpo: unknown): boolean =>
 export const pedeRetentarSemCobertura = (corpo: unknown): boolean =>
   (corpo as { retryNoCoverage?: unknown } | null)?.retryNoCoverage === true;
 
+/**
+ * O corpo pede a espera de saldo (2026-12-15, `cxhub/modules/reenvios/actions/esperaDeSaldo.ts`): o reenvio que esbarra
+ * na falta de saldo no Cosmos é registrado "Esperando Cosmos liberar saldo" e tentado de novo pelo cron, e a resposta é o
+ * `WAITING_STOCK`. Só o `true` de verdade, como o `crossDedup`: sem ele, o `OUT_OF_STOCK` sem registro de antes.
+ */
+export const pedeEsperaDeSaldo = (corpo: unknown): boolean =>
+  (corpo as { esperaDeSaldo?: unknown } | null)?.esperaDeSaldo === true;
+
 /** A operação que está sendo pedida; a checagem procura a outra. */
 export type OperacaoCruzada = "REENVIO" | "REEMBOLSO";
 

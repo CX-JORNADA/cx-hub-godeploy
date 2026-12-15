@@ -2555,6 +2555,12 @@ export const ENDPOINTS: Endpoint[] = [
           "description": "Só true tem efeito (2026-12-04): pedido com chargeback não tem reenvio nem reembolso. Depois de o dedup (DUPLICATE_RESEND responde antes) e antes de qualquer gravação (fila, planilha, Cosmos), confere no Data Mart se a operadora do cartão abriu chargeback para o pedido (qualquer motivo e situação, na gold.cb_unificado_detalhe ou no dossiê (raw.cb_dossies), ligado pelo número do checkout nas tags do pedido, sem filtro de marca) e, com um, responde CHARGEBACK_EXISTS sem gravar nada, nem com a trava REGISTRAR_FALHA_DA_TELA. Vale também no modo de teste. Só nas 9 marcas Gobeaute (na gobeaute não roda). Com o Data Mart fora ou sem resposta em 3 s, não barra: registra, com a nota [CHARGEBACK NÃO CONFERIDO: DATA MART SEM RESPOSTA] nas observações. O chargeback do Pagar.me não é achado (o código dele não fica nas tags). Quem não manda segue como antes."
         },
         {
+          "name": "esperaDeSaldo",
+          "type": "boolean",
+          "required": false,
+          "description": "Só true tem efeito (2026-12-15; \"true\" em texto vale como ausente), e só no reenvio que o Cosmos executaria (as 6 marcas do Cosmos, com automação): quando o Cosmos recusa o reenvio por SKU sem saldo (HTTP 422), a solicitação não volta OUT_OF_STOCK. Ela é registrada (na fila e, com PLANILHAS=on, na planilha) como \"Esperando Cosmos liberar saldo\" (status_execucao Pendente, responsável CX Hub, o SKU no motivo_atraso), e a resposta é WAITING_STOCK com o idSolicitacao. O cron do lote tenta de novo sozinho até 3 vezes, de 6 em 6 h (estoque novo leva até 12 h para chegar ao Cosmos), e antes de cada tentativa confere se o pedido já tem reenvio no Cosmos (um feito à mão, por exemplo), para não criar outro. Achou o reenvio, ou o Cosmos o criou: o caso fica Realizado (Pendente com Automação, como todo reenvio do Cosmos). A 3ª tentativa ainda sem saldo deixa o caso Pendente com \"Sem saldo no Cosmos depois de 3 tentativas\" no motivo_atraso, para a operação conferir; outra recusa do Cosmos o faz Cancelado. Com ERP_DO_COSMOS=on, o pedido que já tem um reenvio travado sem saldo no ERP também responde WAITING_STOCK, sem registrar nada (o Cosmos tenta de novo a cada 3 h). ESPERA_DE_SALDO=off desliga sem deploy (volta o OUT_OF_STOCK). Quem não manda segue como antes: OUT_OF_STOCK, nada registrado."
+        },
+        {
           "name": "data.timestamp",
           "type": "string",
           "required": false,
@@ -3176,7 +3182,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 200,
-        "description": "OUT_OF_STOCK: falta de saldo. O Cosmos recusou com HTTP 422 por SKU sem saldo ou, com ERP_DO_COSMOS=on (2026-12-15), o pedido já tem um reenvio criado no Cosmos e travado sem saldo no ERP, de qualquer idade (o message diz qual, e que o Cosmos tenta de novo a cada 3 h). Nada foi registrado, nem na fila nem na planilha, também com a trava REGISTRAR_FALHA_DA_TELA (decisão de 2026-12-15: sem saldo não vai à planilha nem ao Metabase); pode repetir depois de ajustar os itens ou o estoque.",
+        "description": "OUT_OF_STOCK: falta de saldo, para quem não manda esperaDeSaldo true (com ele, a resposta é WAITING_STOCK, a não ser com ESPERA_DE_SALDO=off). O Cosmos recusou com HTTP 422 por SKU sem saldo ou, com ERP_DO_COSMOS=on (2026-12-15), o pedido já tem um reenvio criado no Cosmos e travado sem saldo no ERP, de qualquer idade (o message diz qual, e que o Cosmos tenta de novo a cada 3 h). Nada foi registrado, nem na fila nem na planilha, também com a trava REGISTRAR_FALHA_DA_TELA (decisão de 2026-12-15: sem saldo não vai à planilha nem ao Metabase); pode repetir depois de ajustar os itens ou o estoque.",
         "fields": [
           {
             "name": "code",
@@ -3208,7 +3214,53 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 200,
-        "description": "API_ERROR: o Cosmos recusou, não respondeu, o prazo acabou antes da chamada, faltou dado da automação (token, apiData, cosmosId), não deu para conferir se o pedido já tem reenvio ou, com ERP_DO_COSMOS=on (2026-12-15), o pedido já tem um reenvio criado no Cosmos e travado no ERP por outro motivo que não a falta de saldo (essa responde OUT_OF_STOCK), de qualquer idade (nenhum outro é criado: peça ao Cosmos para destravar ou cancelar o travado); nada foi registrado; repita só depois de corrigir. Quando o message diz que o reenvio PODE ter sido criado (a tela já perguntou ao Cosmos por 20 s depois do POST sem resposta, sem achar o reenvio), repetir é seguro: a nova chamada acha o reenvio no Cosmos e só o registra.",
+        "description": "WAITING_STOCK (2026-12-15, só com esperaDeSaldo true): falta de saldo, e o reenvio espera. Com idSolicitacao, o Cosmos recusou por SKU sem saldo e a solicitação foi registrada como \"Esperando Cosmos liberar saldo\": o CX Hub tenta de novo sozinho 3 vezes em até 18 h, conferindo antes de cada tentativa se o reenvio já existe no Cosmos. Sem idSolicitacao (só com ERP_DO_COSMOS=on), o pedido já tem um reenvio criado no Cosmos e travado sem saldo no ERP: nada foi registrado, e o Cosmos tenta de novo a cada 3 h. Nos dois casos, não repita a solicitação.",
+        "fields": [
+          {
+            "name": "code",
+            "type": "string",
+            "required": true,
+            "description": "Desfecho da solicitação.",
+            "enum": [
+              "WAITING_STOCK"
+            ]
+          },
+          {
+            "name": "message",
+            "type": "string",
+            "required": true,
+            "description": "Diz o SKU sem saldo e o que acontece: o registro e as 3 tentativas, ou o reenvio travado que o Cosmos vai tentar de novo."
+          },
+          {
+            "name": "sentToAPI",
+            "type": "boolean",
+            "required": true,
+            "description": "Sempre false: o reenvio ainda não foi criado."
+          },
+          {
+            "name": "idSolicitacao",
+            "type": "string",
+            "required": "condicional",
+            "description": "O id do caso registrado em espera. Ausente quando nada foi registrado (o reenvio travado sem saldo no ERP)."
+          },
+          {
+            "name": "statusRegistrado",
+            "type": "string",
+            "required": "condicional",
+            "description": "\"Esperando Cosmos liberar saldo\", quando o caso foi registrado."
+          }
+        ],
+        "example": {
+          "code": "WAITING_STOCK",
+          "message": "O SKU KS01002 está sem saldo no Cosmos agora. O reenvio foi registrado como \"Esperando Cosmos liberar saldo\", e o CX Hub tenta de novo sozinho 3 vezes em até 18 h (estoque novo leva até 12 h para chegar ao Cosmos). Não repita a solicitação.",
+          "sentToAPI": false,
+          "idSolicitacao": "3b8e2d1c-5a4f-4e6b-9c7d-2f1a0b9c8d7e",
+          "statusRegistrado": "Esperando Cosmos liberar saldo"
+        }
+      },
+      {
+        "status": 200,
+        "description": "API_ERROR: o Cosmos recusou, não respondeu, o prazo acabou antes da chamada, faltou dado da automação (token, apiData, cosmosId), faltou dado de entrega que o ERP do Cosmos exige (2026-12-15: o nome, o telefone com DDD, a rua, a cidade e a UF, ou o CEP; sem eles o reenvio nascia travado, sem NF), não deu para conferir se o pedido já tem reenvio ou, com ERP_DO_COSMOS=on (2026-12-15), o pedido já tem um reenvio criado no Cosmos e travado no ERP por outro motivo que não a falta de saldo (essa responde OUT_OF_STOCK), de qualquer idade (nenhum outro é criado: peça ao Cosmos para destravar ou cancelar o travado); nada foi registrado; repita só depois de corrigir. Quando o message diz que o reenvio PODE ter sido criado (a tela já perguntou ao Cosmos por 20 s depois do POST sem resposta, sem achar o reenvio), repetir é seguro: a nova chamada acha o reenvio no Cosmos e só o registra.",
         "fields": [
           {
             "name": "code",
@@ -3223,7 +3275,7 @@ export const ENDPOINTS: Endpoint[] = [
             "name": "message",
             "type": "string",
             "required": true,
-            "description": "Uma de: \"O Cosmos recusou o reenvio: <erro>\", \"Ocorreu um erro ao se conectar ao servidor do Cosmos.\", \"O Cosmos não respondeu — o reenvio PODE ter sido criado. Confira no Cosmos antes de repetir.\", \"O tempo acabou antes de chamar o Cosmos — o reenvio não foi enviado.\", \"Os dados da automação estão incompletos — o reenvio não foi enviado ao Cosmos.\" , \"Não deu para conferir no Cosmos se o pedido já tem reenvio (<motivo>). Nenhum reenvio foi criado e nada foi registrado: tente de novo em alguns instantes.\" ou, com ERP_DO_COSMOS=on, \"O pedido já tem o reenvio <SH…-R-n>, criado no Cosmos e travado no ERP (<motivo>). Nenhum outro foi criado: um segundo sairia junto quando o primeiro fosse destravado. Peça ao Cosmos para destravar o <SH…-R-n> ou cancelá-lo; cancelado, peça de novo.\" (sem o motivo quando a leitura dele não respondeu)."
+            "description": "Uma de: \"O Cosmos recusou o reenvio: <erro>\", \"Ocorreu um erro ao se conectar ao servidor do Cosmos.\", \"O Cosmos não respondeu — o reenvio PODE ter sido criado. Confira no Cosmos antes de repetir.\", \"O tempo acabou antes de chamar o Cosmos — o reenvio não foi enviado.\", \"Os dados da automação estão incompletos — o reenvio não foi enviado ao Cosmos.\" , \"Falta <dado>: o Cosmos criaria o reenvio, mas o ERP dele o recusaria sem isso (ficaria travado, sem NF). Preencha e envie de novo. Nenhum reenvio foi criado.\", \"Não deu para conferir no Cosmos se o pedido já tem reenvio (<motivo>). Nenhum reenvio foi criado e nada foi registrado: tente de novo em alguns instantes.\" ou, com ERP_DO_COSMOS=on, \"O pedido já tem o reenvio <SH…-R-n>, criado no Cosmos e travado no ERP (<motivo>). Nenhum outro foi criado: um segundo sairia junto quando o primeiro fosse destravado. Peça ao Cosmos para destravar o <SH…-R-n> ou cancelá-lo; cancelado, peça de novo.\" (sem o motivo quando a leitura dele não respondeu)."
           },
           {
             "name": "sentToAPI",
@@ -3629,7 +3681,9 @@ export const ENDPOINTS: Endpoint[] = [
     "notes": [
       "Decida pelo code (e pelo reason) do corpo, não pelo status HTTP: DUPLICATE_RESEND, OUT_OF_STOCK, API_ERROR e SHEETS_ERROR chegam como 200.",
       "A rota não confere credencial própria: o token do Cosmos vai no corpo (token), e o header x-cosmos-token não é lido aqui.",
-      "Ordem do processamento: configuração → dedup de 24 h (só pela fila com o Data Mart fora, 2026-12-01; com a conferência no Data Mart junto, na apice, na yenzah e na denavita, a busca da NF que não veio e a do reenvio que o pedido já tem, nas do Cosmos) → com travaChargeback true, o chargeback do pedido (CHARGEBACK_EXISTS, 2026-12-04) → POST /resend no Cosmos, só sem reenvio anterior (na denavita e na gobeaute com REENVIO_NO_BLING=on, o reenvio no Bling) → fila do Metabase (→ planilha, só com PLANILHAS=on); recusa ou silêncio do Cosmos voltam sem registro nenhum (diferente do /api/reenvio/bot, que garante o registro), a não ser com a trava REGISTRAR_FALHA_DA_TELA.",
+      "Ordem do processamento: configuração → dedup de 24 h (só pela fila com o Data Mart fora, 2026-12-01; com a conferência no Data Mart junto, na apice, na yenzah e na denavita, a busca da NF que não veio e a do reenvio que o pedido já tem, nas do Cosmos) → com travaChargeback true, o chargeback do pedido (CHARGEBACK_EXISTS, 2026-12-04) → a troca do SKU antigo pelo atual e a conferência do nome, do telefone e do endereço de entrega (2026-12-15) → POST /resend no Cosmos, só sem reenvio anterior (na denavita e na gobeaute com REENVIO_NO_BLING=on, o reenvio no Bling) → fila do Metabase (→ planilha, só com PLANILHAS=on); recusa ou silêncio do Cosmos voltam sem registro nenhum (diferente do /api/reenvio/bot, que garante o registro), a não ser com a trava REGISTRAR_FALHA_DA_TELA ou, na falta de saldo, com esperaDeSaldo true (WAITING_STOCK).",
+      "A troca do SKU antigo pelo atual (2026-12-15, a pedido do Cosmos): quando a marca renomeia o SKU de uma variante da Shopify, o catálogo do Cosmos guarda os dois produtos, e o reenvio com o antigo travava no ERP dele (a loja do CD não tem mais variante com aquele SKU). Nas 6 marcas do Cosmos, antes do POST /resend, a rota procura no Data Mart (gold.shopify_order_items) os itens do pedido cuja variante vende hoje com outro SKU: vale o SKU da venda mais recente da mesma variant_id, quando ele tem pelo menos 2 vendas nos últimos 120 dias. A comparação é pela variant_id, nunca pelo texto do SKU. Só troca quando o SKU atual existe ativo no catálogo do Cosmos; a remessa vai com o product_id dele, e os comentários da linha levam \"[CXHub] SKU antigo trocado pelo atual (a variante da Shopify mudou de SKU): <antigo> → <atual>\". Sem resposta do Data Mart ou do Cosmos no prazo, o reenvio segue com os SKUs do pedido. Os componentes de kit e os pedidos GC não são trocados (não têm variante própria no pedido).",
+      "O telefone e o endereço de entrega (2026-12-15): o ERP do Cosmos recusa o reenvio sem o nome da cliente, sem o telefone com DDD (10 dígitos ou mais), sem a rua, a cidade e a UF ou sem o CEP de 8 dígitos, e o reenvio ficava travado, sem NF. A rota confere antes do POST /resend e, sem um deles, responde API_ERROR (\"Falta <dado>…\") sem chamar o Cosmos. O número e o bairro continuam opcionais.",
       "A solicitação sem execução (trava REGISTRAR_FALHA_DA_TELA=on, desligada por padrão; 2026-11-27, depois de o Cosmos lento barrar reenvios na Black sem deixar rastro), só nas 6 marcas do Cosmos (2026-12-07: nas outras, o reenvio é da operação, e a linha \"não realizado\" o tirava do fluxo): o caso vai à fila sem automação e com status_execucao Cancelado e responsavel_execucao \"CX Hub\" (a DAG só aceita Realizado, Cancelado e Pendente), o que tira o caso dos indicadores e libera o dedup. O \"a conferir\" (o Cosmos não respondeu depois do POST) vai Pendente: se o reenvio foi criado, a gold casa o -R-n do Cosmos e o mostra Realizado. A nota [CXHub] <status>: <o que fazer> vai nas observações do caso (e, com PLANILHAS=on, a linha vai à planilha sem os campos da automação, com o status na célula de status). A nova tentativa (com o idSolicitacao ou, sem ele, pelo pedido: o caso sem execução mais recente dele nas últimas 24 h, 2026-12-07) atualiza o mesmo caso (Pendente, com \"Automação\" de responsável quando o Cosmos fez o reenvio) (e, com PLANILHAS=on, reescreve a mesma linha); ela passa de novo pela consulta do reenvio que o pedido já tem, então o \"a conferir\" que o Cosmos criou é só registrado. O \"a conferir\" também se resolve sozinho (2026-12-07): depois de cada rodada do lote, o cron pergunta ao Cosmos se o pedido tem um reenvio criado desde o caso (e antes do caso seguinte do mesmo pedido, se ele foi refeito em outra linha); com ele, o caso vira Pendente com \"Automação\"; sem ele 1 h depois do envio, Cancelado com \"CX Hub\" (com PLANILHAS=on, a linha acompanha: Realizado com a automação, ou \"Reenvio não realizado (o Cosmos não criou o reenvio)\", mudando só a célula de status que ainda diz \"a conferir\" e a nota [CXHub]; e a fila que recusa não tira a linha da planilha, ROW_UNCERTAIN). Com as planilhas desligadas, a fila que recusa deixa a falha sem registro, e a resposta é a de antes. A falta de saldo fica de fora (2026-12-15, decisão do usuário): o OUT_OF_STOCK, do Cosmos na hora ou do reenvio travado sem saldo, volta sem nada gravado, nem na fila nem na planilha. Sem a trava, nada disso muda.",
       "O reenvio travado no ERP do Cosmos (ERP_DO_COSMOS, 2026-12-15; em simular, o padrão, só vai ao log): o Cosmos cria o reenvio na hora (erp_status waiting) e só o leva ao ERP no job de 10 em 10 min, onde ele pode travar (integration_error: sem saldo no CD roteado, produto sem variante na Shopify do Cosmos, desconto negativo, telefone em branco), sem NF nem rastreio. Com on, a consulta do reenvio que o pedido já tem também olha o erp_status: com um reenvio do pedido travado e não cancelado, de qualquer idade, nenhum outro é criado: API_ERROR com o reenvio e o motivo (lido do invoice_error em até 3 s) ou, quando o motivo é a falta de saldo, OUT_OF_STOCK sem nada gravado, nem na fila nem na planilha (o retry de 3 h do Cosmos leva o reenvio quando o saldo volta). O cron do lote confere no Cosmos, por até 30 dias, os casos que esta rota mandou ao Cosmos (esses já estão na fila desde a criação, sem saldo inclusive): o travado vira Cancelado com \"CX Hub\" e o motivo no motivo_atraso, e volta a Pendente com \"Automação\" (Realizado na gold) se o Cosmos o destravar. O discount_amount negativo vai ao Cosmos como 0.00, sempre (a Shopify do Cosmos recusava o pedido).",
       "O reenvio que o pedido já tem: com automação, a rota lista os reenvios do pedido no Cosmos (GET /organizations/{org}/orders?external_id=<dígitos, ou o GC inteiro>, de qualquer origem desde 27/11/2026, com o token do agente, até 5 s por tentativa e duas tentativas quando o Cosmos não responde ou dá 5xx) e conta o criado nas últimas 24 h e não cancelado. Sem resposta do Cosmos, procura a remessa do reenvio na Intelipost do Data Mart, que só a recebe cerca de 1 h depois; sem ela lá, a resposta é API_ERROR, porque o reenvio pode ser de minutos atrás. O motivo: em 19/11/2026 o Cosmos criou reenvios de 10 a 50 s depois de a rota desistir do POST, e a repetição do agente criava outro.",
@@ -3743,6 +3797,12 @@ export const ENDPOINTS: Endpoint[] = [
           "type": "boolean",
           "required": false,
           "description": "Só true tem efeito (2026-12-08; \"true\" em texto vale como ausente, como no crossDedup), e só com COTACAO_NO_BOT ligado: quando a cotação do site não traz nenhuma transportadora que o mapa do CX Hub conheça para o CEP de entrega, a rota responde 200 CARRIER_NO_COVERAGE sem gravar nada (nem fila, nem planilha, nem Cosmos) e sem aviso ao time, para quem chama tentar de novo depois. A resposta do site fica guardada 3 dias para a mesma marca e o mesmo CEP, então a nova tentativa antes disso recebe a mesma resposta. A resposta sai antes do registro: o dedup de 24 h e o travaChargeback não chegam a rodar. Quem não manda segue como antes (o caso é registrado sem automação, com reason CARRIER_NO_COVERAGE)."
+        },
+        {
+          "name": "esperaDeSaldo",
+          "type": "boolean",
+          "required": false,
+          "description": "Só true tem efeito (2026-12-15; \"true\" em texto vale como ausente, como no crossDedup), e só no reenvio que vai ao Cosmos: quando o Cosmos recusa o reenvio por SKU sem saldo (HTTP 422), a solicitação não volta OUT_OF_STOCK. Ela é registrada (na fila e, com PLANILHAS=on, na planilha) como \"Esperando Cosmos liberar saldo\" (status_execucao Pendente, responsável CX Hub, o SKU no motivo_atraso), e a resposta é WAITING_STOCK com o idSolicitacao, sem reason e sem aviso ao time. O cron do lote tenta de novo sozinho até 3 vezes, de 6 em 6 h (estoque novo leva até 12 h para chegar ao Cosmos), e antes de cada tentativa confere se o pedido já tem reenvio no Cosmos (um feito à mão pela agente, por exemplo), para não criar outro. Achou o reenvio, ou o Cosmos o criou: o caso fica Realizado (Pendente com Automação, como todo reenvio do Cosmos). A 3ª tentativa ainda sem saldo deixa o caso Pendente com \"Sem saldo no Cosmos depois de 3 tentativas\" no motivo_atraso, para a operação conferir; outra recusa do Cosmos o faz Cancelado. Com ERP_DO_COSMOS=on, o pedido que já tem um reenvio travado sem saldo no ERP também responde WAITING_STOCK, sem registrar nada (o Cosmos tenta de novo a cada 3 h). ESPERA_DE_SALDO=off desliga sem deploy (volta o OUT_OF_STOCK). Quem não manda segue como antes: OUT_OF_STOCK, nada registrado."
         },
         {
           "name": "handledBy",
@@ -4490,7 +4550,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 200,
-        "description": "OUT_OF_STOCK: falta de saldo. O Cosmos recusou o reenvio por SKU sem saldo (HTTP 422) ou, com ERP_DO_COSMOS=on (2026-12-15), o pedido já tem um reenvio travado sem saldo no ERP do Cosmos, que o Cosmos tenta de novo a cada 3 h. A rota não regrava a linha nesse caso (decisão de 2026-12-15: sem saldo não vai à planilha nem ao Metabase), então nada foi registrado e não há reason nem aviso; não repita igual, encaminhe para tratativa manual.",
+        "description": "OUT_OF_STOCK: falta de saldo, para quem não manda esperaDeSaldo true (com ele, a resposta é WAITING_STOCK, a não ser com ESPERA_DE_SALDO=off). O Cosmos recusou o reenvio por SKU sem saldo (HTTP 422) ou, com ERP_DO_COSMOS=on (2026-12-15), o pedido já tem um reenvio travado sem saldo no ERP do Cosmos, que o Cosmos tenta de novo a cada 3 h. A rota não regrava a linha nesse caso (decisão de 2026-12-15: sem saldo não vai à planilha nem ao Metabase), então nada foi registrado e não há reason nem aviso; não repita igual, encaminhe para tratativa manual.",
         "fields": [
           {
             "name": "code",
@@ -4524,6 +4584,64 @@ export const ENDPOINTS: Endpoint[] = [
           "code": "OUT_OF_STOCK",
           "message": "Não foi possível reenviar: o SKU KS01002 está sem saldo no Cosmos. Verifique o estoque ou solicite reenvio manual.",
           "sentToAPI": false
+        }
+      },
+      {
+        "status": 200,
+        "description": "WAITING_STOCK (2026-12-15, só com esperaDeSaldo true): falta de saldo, e o reenvio espera; sem reason e sem aviso ao time, e a rota não o regrava (só reposta o API_ERROR). Com idSolicitacao, o Cosmos recusou por SKU sem saldo e a solicitação foi registrada como \"Esperando Cosmos liberar saldo\": o CX Hub tenta de novo sozinho 3 vezes em até 18 h, conferindo antes de cada tentativa se o reenvio já existe no Cosmos. Sem idSolicitacao (só com ERP_DO_COSMOS=on), o pedido já tem um reenvio criado no Cosmos e travado sem saldo no ERP: nada foi registrado, e o Cosmos tenta de novo a cada 3 h. Nos dois casos, diga à cliente que o reenvio está em andamento e não repita a solicitação.",
+        "fields": [
+          {
+            "name": "code",
+            "type": "string",
+            "required": true,
+            "description": "Desfecho da solicitação.",
+            "enum": [
+              "WAITING_STOCK"
+            ]
+          },
+          {
+            "name": "message",
+            "type": "string",
+            "required": true,
+            "description": "Diz o SKU sem saldo e o que acontece: o registro e as 3 tentativas, ou o reenvio travado que o Cosmos vai tentar de novo. Texto para a agente, não para a cliente."
+          },
+          {
+            "name": "sentToAPI",
+            "type": "boolean",
+            "required": true,
+            "description": "Sempre false: o reenvio ainda não foi criado."
+          },
+          {
+            "name": "idSolicitacao",
+            "type": "string",
+            "required": "condicional",
+            "description": "O id do caso registrado em espera. Ausente quando nada foi registrado (o reenvio travado sem saldo no ERP)."
+          },
+          {
+            "name": "statusRegistrado",
+            "type": "string",
+            "required": "condicional",
+            "description": "\"Esperando Cosmos liberar saldo\", quando o caso foi registrado."
+          },
+          {
+            "name": "items",
+            "type": "array",
+            "required": "condicional",
+            "description": "Só no reenvio parcial: { sku, quantity } dos itens pedidos."
+          },
+          {
+            "name": "cotacao",
+            "type": "object",
+            "required": "condicional",
+            "description": "A decisão da cotação, quando ela rodou antes (COTACAO_NO_BOT ligado ou modo de teste), como nas outras respostas."
+          }
+        ],
+        "example": {
+          "code": "WAITING_STOCK",
+          "message": "O SKU KS01002 está sem saldo no Cosmos agora. O reenvio foi registrado como \"Esperando Cosmos liberar saldo\", e o CX Hub tenta de novo sozinho 3 vezes em até 18 h (estoque novo leva até 12 h para chegar ao Cosmos). Não repita a solicitação.",
+          "sentToAPI": false,
+          "idSolicitacao": "3b8e2d1c-5a4f-4e6b-9c7d-2f1a0b9c8d7e",
+          "statusRegistrado": "Esperando Cosmos liberar saldo"
         }
       },
       {
@@ -5053,8 +5171,8 @@ export const ENDPOINTS: Endpoint[] = [
       }
     ],
     "notes": [
-      "Decida pelo code e pelo reason do corpo, nunca pelo status HTTP nem pelo texto do message: DUPLICATE_RESEND, OUT_OF_STOCK e SHEETS_ERROR chegam como 200, e o message muda de redação.",
-      "Ordem das checagens: segredo configurado (503) → x-bot-secret (401) → JSON (400) → brand presente e aceita (400) → testMode booleano (400) → order.ecommerceOrderId fora do teste (400) → reenvio parcial com itens (422) → com crossDedup true, o reembolso do pedido nas 24 h (REFUND_EXISTS, ou 503 se o registro não responder) → busca do pedido e guardas → com COTACAO_NO_BOT ligado, a cotação na Intelipost (424 CARRIER_QUOTE_UNAVAILABLE, ou o registro sem automação CARRIER_NO_COVERAGE; com retryNoCoverage true, 200 CARRIER_NO_COVERAGE sem gravar) → no registro: dedup (DUPLICATE_RESEND) → com travaChargeback true, o chargeback do pedido (CHARGEBACK_EXISTS, 2026-12-04) → Cosmos (na denavita e na gobeaute com REENVIO_NO_BLING=on, o Bling) → fila → planilha (só com PLANILHAS=on).",
+      "Decida pelo code e pelo reason do corpo, nunca pelo status HTTP nem pelo texto do message: DUPLICATE_RESEND, OUT_OF_STOCK, WAITING_STOCK e SHEETS_ERROR chegam como 200, e o message muda de redação.",
+      "Ordem das checagens: segredo configurado (503) → x-bot-secret (401) → JSON (400) → brand presente e aceita (400) → testMode booleano (400) → order.ecommerceOrderId fora do teste (400) → reenvio parcial com itens (422) → com crossDedup true, o reembolso do pedido nas 24 h (REFUND_EXISTS, ou 503 se o registro não responder) → busca do pedido e guardas → com COTACAO_NO_BOT ligado, a cotação no site da Gobeaute (424 CARRIER_QUOTE_UNAVAILABLE, ou o registro sem automação CARRIER_NO_COVERAGE; com retryNoCoverage true, 200 CARRIER_NO_COVERAGE sem gravar) → no registro: dedup (DUPLICATE_RESEND) → com travaChargeback true, o chargeback do pedido (CHARGEBACK_EXISTS, 2026-12-04) → a troca do SKU antigo pelo atual e a conferência do nome, do telefone e do endereço de entrega (2026-12-15, as mesmas do /api/sheets/append) → Cosmos (na denavita e na gobeaute com REENVIO_NO_BLING=on, o Bling; com esperaDeSaldo true, a falta de saldo responde WAITING_STOCK) → fila → planilha (só com PLANILHAS=on).",
       "Cotação do frete (COTACAO_NO_BOT, 2026-12-08, decisão deste app): só no reenvio que iria ao Cosmos, depois das guardas. Desde 2026-12-10 é a API de cotação do site da Gobeaute, a mesma do checkout (POST cotacao.gobeaute.com.br/api/v1/quote/{marca}, com a chave COTACAO_GOBEAUTE_API_KEY no x-api-key), porque a Intelipost dava respostas inconsistentes; de 08 a 10/12 era a Intelipost pelo GoAccess. Uma pergunta por reenvio, com o CEP de entrega e os SKUs, com o peso da remessa do pedido no Data Mart (sem ela, 1 kg); o CD de origem quem escolhe é o site. O site só devolve o que o checkout venderia para o CEP: a melhor opção de cada modalidade (Normal e Expresso). A original dos Correios (Sedex ou PAC) fica sempre, sem perguntar, porque os Correios atendem todo CEP. A original que o site trouxe segue; a que ele não trouxe é trocada pela opção de menor frete do site que tem cadastro no mapa do CX Hub (empate: o menor prazo), e os comentários da linha ganham \"Original X não atende o CEP 01310-xxx na cotação do site; reenvio por Y (cotação: frete R$ 6,90, 3 dias)\". A resposta do site (inclusive a sem nenhuma opção) vale 3 dias para a mesma marca e o mesmo CEP, inclusive em outro pedido; a falta de resposta nunca é guardada, e o 5xx, o 429 e o tempo esgotado têm uma nova tentativa. Em simular, a cotação roda depois da resposta e não muda nada; no modo de teste, roda antes e a decisão vem no cotacao e no apiPreview.cotacao. Desligado, ou sem o secret, nada muda. Os serviços desativados (a DiasLog SP, desde 2026-12-08, porque o CD SP fechou em 03/2026, e a Logan, desde 2026-12-14, porque não coleta mais na Unilog) nunca são escolhidos, nem quando o site os traz: a original desativada vai à troca (porque: desativada), e a anotação diz \"Original X: DiasLog SP desativada (CD SP fechado em 03/2026); reenvio por Y (…)\", sem o CEP. Sem a cotação, o reenvio com ela é registrado sem automação (reason CARRIER_DISABLED). A cotação usa o que sobra da fase do Cosmos (até 25 s), sem tocar na reserva das postagens: o orçamento de 150 s não muda.",
       "A decisão da cotação na resposta (cotacao, 2026-12-08, pedido do extravios-gobeaute): sempre que a cotação roda antes da resposta (COTACAO_NO_BOT ligado, ou o modo de teste), toda resposta que sai depois dela traz o campo cotacao (o sucesso, o registro sem automação, o DUPLICATE_RESEND, o CARRIER_NO_COVERAGE e o 424), menos o CHARGEBACK_EXISTS, que volta sozinho. Nunca leva o CEP nem a chave. Em simular fora do modo de teste não vem, e as marcas sem Cosmos não são cotadas.",
       "retryNoCoverage (2026-12-08, decisão deste app): é opcional porque o Typebot e a tela tratam o \"nenhuma atende\" pelo registro sem automação (reason CARRIER_NO_COVERAGE); quem manda é o extravios-gobeaute, que prefere tentar de novo a deixar uma linha para tratativa manual.",
@@ -5062,9 +5180,9 @@ export const ENDPOINTS: Endpoint[] = [
       "As marcas aceitas vêm da rota dados (as mesmas do formulário de reenvio da tela); se ela não responder em 5 s, valem as 10 marcas do enum.",
       "Busca do pedido: nas marcas com Cosmos usa só os dígitos de order.ecommerceOrderId e aceita o external_id SH<dígitos><2 letras> ou #SHOPIFY<dígitos>; nas marcas sem Cosmos procura SH<dígitos><sufixo da marca> (AP, YE, DN, GB) e depois só os dígitos na Shopify (últimos 60 dias) e, sem o pedido, no Data Mart (a Gobeaute só na Shopify). O pedido da Gocreators (GC<dígitos><sigla>) é buscado pelo nome inteiro em todas as fontes: no Cosmos, o external_id dele é o GC; na Shopify, name:GC…; no Data Mart, o order_name. Os valores do reason não mudam.",
       "Toda reprovação de guarda grava a solicitação sem automação, então corrigir o dado (endereço, CEP, número) e chamar de novo para o mesmo pedido em 24 h volta DUPLICATE_RESEND; não confirmado se há um caminho previsto para reenviar com a correção.",
-      "OUT_OF_STOCK (a falta de saldo: do Cosmos na hora ou do reenvio travado sem saldo no ERP) é a única recusa do Cosmos que a rota não regrava como ERP_REFUSED (ela só reposta quando o code é API_ERROR): de propósito (2026-12-15), a solicitação não fica registrada em lugar nenhum, nem na planilha nem no Metabase, sem reason e sem aviso ao time.",
+      "OUT_OF_STOCK (a falta de saldo, sem esperaDeSaldo true: do Cosmos na hora ou do reenvio travado sem saldo no ERP) e WAITING_STOCK (com ele) são as únicas recusas do Cosmos que a rota não regrava como ERP_REFUSED (ela só reposta quando o code é API_ERROR), de propósito (2026-12-15), e nenhuma das duas tem reason nem aviso ao time. No OUT_OF_STOCK, a solicitação não fica registrada em lugar nenhum, nem na planilha nem no Metabase; no WAITING_STOCK com idSolicitacao, ela já foi registrada em espera, e o cron do lote cuida das novas tentativas.",
       "API_ERROR e API_TIMEOUT nunca chegam a quem chama esta rota: API_ERROR vira a repostagem com reason ERP_REFUSED, e API_TIMEOUT não é mais produzido.",
-      "ERP_REFUSED cobre recusa e falta de resposta do Cosmos, e também a consulta do reenvio anterior sem resposta (nada foi criado) e, com ERP_DO_COSMOS=on, o reenvio anterior travado no ERP do Cosmos por outro motivo que não a falta de saldo, de qualquer idade (nada foi criado; o reenvio travado e o motivo vão aos comentários da linha); o erro do ERP vai só aos comentários da linha e ao aviso, não ao message, e quando o Cosmos não respondeu ao POST a remessa pode ter saído.",
+      "ERP_REFUSED cobre recusa e falta de resposta do Cosmos, e também a consulta do reenvio anterior sem resposta (nada foi criado), o pedido sem o nome, o telefone com DDD, a rua, a cidade e a UF ou o CEP que o ERP do Cosmos exige (2026-12-15: nada foi criado, e o dado que falta vai aos comentários da linha) e, com ERP_DO_COSMOS=on, o reenvio anterior travado no ERP do Cosmos por outro motivo que não a falta de saldo, de qualquer idade (nada foi criado; o reenvio travado e o motivo vão aos comentários da linha); o erro do ERP vai só aos comentários da linha e ao aviso, não ao message, e quando o Cosmos não respondeu ao POST a remessa pode ter saído.",
       "Antes de criar o reenvio, o registro pergunta ao Cosmos se o pedido já tem um das últimas 24 h e não cancelado (a mesma consulta do /api/sheets/append): com um, a solicitação é registrada com automação e com ele, sem criar outro, e a resposta é a de sucesso.",
       "Sem addressChange (ou com enabled false) o reenvio executa no endereço original do pedido; o CEP do endereço novo só tem o formato conferido (8 dígitos), não a existência.",
       "Em marca com Cosmos, a remessa é sempre montada a partir do pedido real: o pedido inteiro, ou só reshipment.items no parcial; problemItems e reshipmentItems são texto da linha.",

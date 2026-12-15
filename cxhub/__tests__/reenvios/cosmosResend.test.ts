@@ -42,6 +42,8 @@ describe('interpretarErroCosmos', () => {
         expect(interpretarErroCosmos(422, { error: 'SKU sem saldo: KS03010' })).toEqual({
             code: 'OUT_OF_STOCK',
             message: 'Não foi possível reenviar: o SKU KS03010 está sem saldo no Cosmos. Verifique o estoque ou solicite reenvio manual.',
+            // O que faltou, para a espera de saldo (2026-12-15).
+            sku: 'KS03010',
         });
     });
 

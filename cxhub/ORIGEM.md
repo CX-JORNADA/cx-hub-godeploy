@@ -786,6 +786,34 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
     sem `POST`, o registro sem execução e a falta de saldo sem registro), `reenvios/cosmosResend` (o desconto),
     `integration/api-reenvio-bot-alertas` (o `OUT_OF_STOCK` sem repostar) e, fora do `cxhub/`, `testes/erpDoCosmos` (a
     rodada do cron e as regras puras).
+- **O SKU atual, a entrega completa e a espera de saldo (2026-12-15, v52, depois da conversa com o time do Cosmos e por
+  decisão do usuário: "pode implementar"):** dos motivos que travavam o reenvio no ERP do Cosmos, o CX Hub resolve dois
+  antes do `POST /resend` (o SKU que a marca renomeou na Shopify e o telefone ou o endereço que faltam), e a falta de
+  saldo deixa de sumir para quem pede a espera: o reenvio fica registrado "Esperando Cosmos liberar saldo", e o cron do
+  lote tenta de novo 3 vezes, conferindo antes se o reenvio já existe. As regras, os números e o porquê estão em
+  `docs/api.md`.
+  - **Arquivos novos:** `modules/reenvios/actions/skuAtual.ts` (a busca no Data Mart pela `variant_id`, a conferência
+    do SKU atual ativo no Cosmos, a troca no corpo e na linha) e `modules/reenvios/actions/esperaDeSaldo.ts` (a chave
+    `ESPERA_DE_SALDO`, os textos, a execução do caso em espera e a guarda que o `api/esperaDeSaldo.ts` implementa no
+    `env.DB`). Os dois são server-only, fora do barrel.
+  - **O que mudou em `modules/reenvios/actions/processResend.ts`:** o campo `esperaDeSaldo` na entrada; a busca das
+    trocas de SKU junto do dedup e a troca antes do `executarNoCosmos`; o `OUT_OF_STOCK` na hora, com o campo, vai à
+    `registrarEsperaDeSaldo` (a guarda antes da fila, a fila, a planilha só com `PLANILHAS=on`, o `WAITING_STOCK`), e o
+    travado sem saldo responde `WAITING_STOCK` sem registro; a conferência da entrega antes do `POST`; o `POST` e o
+    `cosmosSimulado` saíram para a `enviarAoCosmos` (exportada: o cron a usa).
+  - **O que mudou em `modules/reenvios/actions/cosmosResend.ts`:** a `dadoDeEntregaQueFalta` (o nome, o telefone com
+    DDD, a rua, a cidade e a UF, o CEP) e o `sku` no `FalhaCosmos` do `OUT_OF_STOCK`.
+  - **O que mudou em `modules/reenvios/actions/postResendWebhook.ts` e `types/sheets.ts`:** o `WAITING_STOCK` no
+    `WebhookResponseCode` e nos sucessos de produção, e o `esperaDeSaldo` passado adiante.
+  - **O que mudou em `app/api/sheets/append/route.ts` e `app/api/reenvio/bot/route.ts`:** passam o
+    `esperaDeSaldo: pedeEsperaDeSaldo(body)` (só o booleano `true`, `api/checagemCruzada.ts`). No bot, o `WAITING_STOCK`
+    não é `API_ERROR` e não é repostado.
+  - **O que mudou em `shared/lib/cosmos/erpDoReenvio.ts`:** o `motivo_atraso` do travado sem saldo começa com
+    "Esperando Cosmos liberar saldo", para o Metabase mostrar que o reenvio espera (o caso segue Cancelado).
+  - **Fora do `cxhub/`:** a guarda e a rodada do cron (`api/esperaDeSaldo.ts`, com a tabela `espera_de_saldo`, ligadas no
+    `worker.ts`), o `acompanharNoErp` (`api/erpDoCosmos.ts`: o reenvio criado depois da espera entra na conferência do
+    ERP), o `sqlForaDaEspera` e a reescrita da linha de outra origem (`api/conferenciaDoCosmos.ts`: o "a conferir" não
+    pega o caso em espera) e o `WAITING_STOCK` na saúde (`api/saude/regras.ts`).
 
 ## Testes
 
@@ -875,6 +903,20 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
     não é de saldo;
   - `reenvios/cosmosResend.test.ts`, 7 casos: o −0,01 vira `0.00` com o aviso, e o resto passa como veio;
   - `integration/api-reenvio-bot-alertas.test.ts`, 1 caso: o `OUT_OF_STOCK` volta como veio, sem repostar nem avisar.
+- O SKU atual, a entrega completa e a espera de saldo (2026-12-15, v52):
+  - novo `reenvios/skuAtual.test.ts` (17 casos): o SQL pela variante, os pares do Data Mart sem repetir, a By Samia como
+    `by_samia`, o GC sem consulta, o Data Mart fora e o prazo acabado (segue como veio), o SKU atual ativo no Cosmos (e
+    o inativo, o de outro SKU, o Cosmos fora, sem token), a troca no corpo e no texto da linha (palavra inteira) e a
+    `dadoDeEntregaQueFalta` (o número e o bairro opcionais, o telefone com +55);
+  - novo `reenvios/esperaDeSaldo.test.ts` (15 casos): o `WAITING_STOCK` com a guarda, o caso e a linha; a nova
+    tentativa da tela no mesmo caso; sem o campo, com a chave em `off` e sem a guarda (o `OUT_OF_STOCK` de antes); a
+    guarda que falha e a fila que recusa; o travado sem saldo; outra recusa; o modo de teste; o telefone e o CEP que
+    faltam sem chamar o Cosmos; e a troca do SKU no `POST`;
+  - ajustados: `integration/api-sheets-append` e `reenvios/cosmosResend` (os campos novos), `shared/travaDoChargeback`
+    (o Data Mart agora também é lido pelo SKU atual: o teste olha só o SQL do chargeback) e, fora do `cxhub/`,
+    `testes/erpDoCosmos` (o motivo novo do travado sem saldo), `testes/saudeRegras` (o `WAITING_STOCK`) e o novo
+    `testes/esperaDeSaldo` (14 casos: a vez, as 3 tentativas, o já feito à mão, a planilha que falha depois do `POST`, o
+    `POST` sem resposta, o Cosmos sem conferir por 3 dias, o caso cancelado por fora e o "a conferir" que não o pega).
 
 ## Atualizar para um commit novo do CX Hub
 

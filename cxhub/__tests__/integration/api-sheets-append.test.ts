@@ -100,6 +100,8 @@ describe('POST /api/sheets/append', () => {
             tentativaAnterior: undefined,
             // A trava do chargeback (2026-12-04): a tela não manda.
             travaChargeback: false,
+            // A espera de saldo (2026-12-15): só quem manda o campo.
+            esperaDeSaldo: false,
         });
         expect(fetchSpy).not.toHaveBeenCalled();
     });

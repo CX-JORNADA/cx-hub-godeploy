@@ -72,9 +72,28 @@ export function descontoDoReenvio(valor: string): string {
     return '0.00';
 }
 
+/**
+ * O dado da entrega que falta para o ERP do Cosmos aceitar o reenvio, ou `null` (decisão deste app em 2026-12-15). O
+ * Cosmos cria o `-R-n` sem conferir, e o ERP dele (a loja Shopify do CD) o recusa depois, sem NF: em 15/12 eram 5
+ * reenvios travados por "Customer phone number can't be blank", de pedidos de bonificação sem telefone nenhum. O
+ * telefone vazio que ia no corpo ainda impedia o Cosmos de usar o do endereço original. O número e o bairro ficam de
+ * fora: há endereço sem eles, e o ERP não os exige.
+ */
+export function dadoDeEntregaQueFalta(corpo: CosmosResendBody): string | null {
+    const endereco = corpo.order.shipping_address;
+    const vazio = (valor: unknown) => typeof valor !== 'string' || !valor.trim();
+    if (vazio(endereco.name)) return 'o nome da cliente';
+    if (endereco.phone.replace(/\D/g, '').length < 10) return 'o telefone da cliente (com DDD)';
+    if (vazio(endereco.street) || vazio(endereco.city) || vazio(endereco.state)) return 'o endereço de entrega (rua, cidade e UF)';
+    if (String(endereco.postal_code ?? '').replace(/\D/g, '').length !== 8) return 'o CEP de entrega';
+    return null;
+}
+
 export interface FalhaCosmos {
     code: Extract<WebhookResponseCode, 'API_ERROR' | 'OUT_OF_STOCK'>;
     message: string;
+    /** No `OUT_OF_STOCK`: o que o Cosmos disse que faltou ("KS03020 (CD-ES)"), para a espera de saldo */
+    sku?: string;
 }
 
 /**
@@ -91,6 +110,7 @@ export function interpretarErroCosmos(status: number, corpo: unknown): FalhaCosm
         return {
             code: 'OUT_OF_STOCK',
             message: `Não foi possível reenviar: o SKU ${sku} está sem saldo no Cosmos. Verifique o estoque ou solicite reenvio manual.`,
+            sku,
         };
     }
     if (erro) {

@@ -29,7 +29,9 @@ const AGORA = Date.parse(CRIADO_EM) + 30 * MINUTO;
 const NAO_REALIZADO = { status_execucao: "Cancelado", responsavel_execucao: "CX Hub" };
 const REALIZADO = { status_execucao: "Pendente", responsavel_execucao: "Automação" };
 const SEM_SALDO = "SKU sem saldo: KS03020 (CD-ES)";
-const MOTIVO_SEM_SALDO = `Reenvio SH1909662KS-R-1 travado no ERP do Cosmos (sem saldo no CD: KS03020 (CD-ES)): ${SEM_SALDO}`;
+// O sem saldo começa como o da espera de saldo (2026-12-15): o Metabase mostra que o reenvio espera.
+const MOTIVO_SEM_SALDO = "Esperando Cosmos liberar saldo: o reenvio SH1909662KS-R-1 travou no ERP do Cosmos (sem saldo no CD: "
+  + "KS03020 (CD-ES)), e o Cosmos tenta de novo a cada 3 h";
 
 function reenvio(sobre: Partial<ReenvioListado> = {}): ReenvioListado {
   return { id: 77, externalId: "SH1909662KS-R-1", criadoEm: "2026-12-11T19:10:20-03:00", cancelado: false, erpStatus: "integration_error", ...sobre };

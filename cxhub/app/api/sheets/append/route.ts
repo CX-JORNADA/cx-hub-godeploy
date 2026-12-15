@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from '../../../../../api/next-server';
 import { MarcaCxHub, ResendSubmissionData, SheetsAppendResponse } from '../../../../modules/reenvios/types/index';
 import { VALID_RESEND_BRANDS, postResendWebhook } from '../../../../modules/reenvios/actions/postResendWebhook';
 import { registrarFalhaDaTela } from '../../../../shared/lib/fila/semExecucao';
-import { pedeTravaChargeback } from '../../../../../api/checagemCruzada';
+import { pedeEsperaDeSaldo, pedeTravaChargeback } from '../../../../../api/checagemCruzada';
 import { emailDeQuemChama } from '../../../../../api/quemChama';
 
 /**
@@ -91,6 +91,8 @@ export async function POST(request: NextRequest): Promise<NextResponse<SheetsApp
             registrarFalha,
             tentativaAnterior: registrarFalha ? idSolicitacao : undefined,
             travaChargeback: pedeTravaChargeback(body),
+            // A espera de saldo (2026-12-15): só quem pede, porque o `WAITING_STOCK` é código novo.
+            esperaDeSaldo: pedeEsperaDeSaldo(body),
             emNomeDe: emailDeQuemChama(request.headers),
         });
         return NextResponse.json(result, { status });

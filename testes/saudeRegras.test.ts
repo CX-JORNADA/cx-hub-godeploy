@@ -64,6 +64,12 @@ describe("desfecho dos envios (o code do corpo, como a tela e a Central leem)", 
     expect(desfechoDoEnvio("refund/submit", 200, { code: "API_TIMEOUT" })!.resultado).toBe("erro");
   });
 
+  it("a espera de saldo (2026-12-15): com o caso registrado é ok; o reenvio já travado sem saldo, sem caso, é neutro", () => {
+    expect(desfechoDoEnvio("sheets/append", 200, { code: "WAITING_STOCK", idSolicitacao: "caso-1" })).toEqual({ resultado: "ok" });
+    expect(desfechoDoEnvio("reenvio/bot", 200, { code: "WAITING_STOCK", idSolicitacao: "caso-1", sentToAPI: false })).toEqual({ resultado: "ok" });
+    expect(desfechoDoEnvio("reenvio/bot", 200, { code: "WAITING_STOCK", sentToAPI: false })).toEqual({ resultado: "neutro" });
+  });
+
   it("o que é dado de quem chama é neutro: duplicado, estoque, itens, 400, 409 e 422", () => {
     for (const code of ["DUPLICATE_REFUND", "DUPLICATE_RESEND", "OUT_OF_STOCK", "INVALID_ITEMS"]) {
       expect(desfechoDoEnvio("sheets/append", 200, { code }), code).toEqual({ resultado: "neutro" });

@@ -35,7 +35,17 @@ import { stripAutomation } from './buildBotResendData';
 import { buildResendRow } from './buildResendRow';
 import { casoDoReenvio } from './casoDoReenvio';
 import { aplicarConferenciaAoReenvio, type ConferenciaDoReenvio } from './conferenciaDoReenvio';
-import { buildCosmosResendBody, interpretarErroCosmos, type FalhaCosmos } from './cosmosResend';
+import { buildCosmosResendBody, dadoDeEntregaQueFalta, interpretarErroCosmos, type CosmosResendBody, type FalhaCosmos } from './cosmosResend';
+import {
+    STATUS_ESPERANDO_SALDO,
+    esperaDeSaldoLigada,
+    execucaoDaEspera,
+    guardaDaEspera,
+    mensagemDaEspera,
+    notaDaEspera,
+    skuDaFalta,
+} from './esperaDeSaldo';
+import { aplicarTrocasDeSku, trocasDeSkuDoPedido, type TrocaDeSku } from './skuAtual';
 import {
     JANELA_DO_REENVIO_RECENTE_MS,
     notaDoReenvioExistente,
@@ -92,6 +102,11 @@ export interface ProcessResendInput {
     tentativaAnterior?: string;
     /** A trava do chargeback (2026-12-04, `travaDoChargeback`): só quem pede com `"travaChargeback": true`. */
     travaChargeback?: boolean;
+    /**
+     * A espera de saldo (2026-12-15, `esperaDeSaldo.ts`): só quem pede com `"esperaDeSaldo": true`. O `OUT_OF_STOCK` do
+     * Cosmos vira um registro "Esperando Cosmos liberar saldo" que o cron tenta de novo, e a resposta é o `WAITING_STOCK`.
+     */
+    esperaDeSaldo?: boolean;
     /**
      * Reenvio no Bling (Denavita e Gobeaute, 2026-12-08, `reenvioNoBling.ts`): o e-mail de quem pediu, que o
      * bling-resender exige no `X-On-Behalf-Of`. A tela manda o do `x-usuario-email` ou o do login; o bot, o do dono da chave.
@@ -193,6 +208,9 @@ export async function processResend(input: ProcessResendInput): Promise<{ body: 
     // Só nas marcas com Cosmos (2026-12-07): nas outras, quem executa o reenvio é a operação, e o "não realizado" na linha
     // a tirava do fluxo e fazia a agente mandar de novo (o SH1840791AP ficou com 3 linhas). Lá a falha volta sem registro.
     const registrarFalha = input.registrarFalha === true && !testMode && temOrganizacaoNoCosmos(brand);
+    // A espera de saldo (2026-12-15) só com quem pede, com o interruptor ligado e a guarda do env.DB registrada: sem ela,
+    // o cron não teria o que tentar de novo, e o caso ficaria esperando para sempre.
+    const esperar = executar && input.esperaDeSaldo === true && esperaDeSaldoLigada() && guardaDaEspera() !== null;
     let anterior: TentativaAnterior | null = null;
     // Toda saída sem sucesso depois da configuração passa por aqui: sem a trava, responde como sempre.
     const semExecucao = (resposta: Resultado, sem: SemExecucao, dadosDaLinha: ResendSubmissionData): Promise<Resultado> =>
@@ -244,6 +262,11 @@ export async function processResend(input: ProcessResendInput): Promise<{ body: 
         : null;
     // A trava do chargeback (2026-12-04), só para quem pede: também junto do dedup (as duas só leem). Nunca lança.
     const chargeback = input.travaChargeback && data.numeroPedido ? travaDoChargeback(brand, data.numeroPedido.trim()) : null;
+    // O SKU renomeado na Shopify (2026-12-15, `skuAtual.ts`), também junto do dedup e no teto da conferência: só lê, e
+    // nunca lança. Sem conferir, o reenvio segue como veio.
+    const trocasDeSku = executar && temOrganizacaoNoCosmos(brand)
+        ? trocasDeSkuDoPedido(brand, data.numeroPedido, token, prazoDaConferencia(prazo))
+        : null;
     try {
         const [existente, tentativa] = await Promise.all([
             solicitacaoRecenteNoRegistro('REENVIO', brand, data.numeroPedido),
@@ -348,8 +371,11 @@ export async function processResend(input: ProcessResendInput): Promise<{ body: 
             if (noCosmosAntes.motivo?.semSaldo) {
                 console.warn(`${LOG} ${idSolicitacao}: o pedido ${data.numeroPedido} tem o reenvio ${noCosmosAntes.externalId} travado `
                     + `sem saldo — nada criado nem registrado`);
-                return semRegistroPorFaltaDeSaldo(
-                    mensagemDoReenvioSemSaldo(noCosmosAntes.externalId, noCosmosAntes.motivo), idSolicitacao, anterior);
+                const mensagem = mensagemDoReenvioSemSaldo(noCosmosAntes.externalId, noCosmosAntes.motivo);
+                // Com a espera de saldo (2026-12-15), o código novo: o reenvio vai sair sozinho, não repita. Nada novo é
+                // registrado, porque o reenvio já existe e o Cosmos o tenta de novo a cada 3 h.
+                if (esperar) return { body: { code: 'WAITING_STOCK', message: mensagem, sentToAPI: false }, status: 200 };
+                return semRegistroPorFaltaDeSaldo(mensagem, idSolicitacao, anterior);
             }
             const mensagem = mensagemDoReenvioTravado(noCosmosAntes.externalId, noCosmosAntes.motivo);
             console.warn(`${LOG} ${idSolicitacao}: o pedido ${data.numeroPedido} tem o reenvio ${noCosmosAntes.externalId} travado no ERP — nada criado`);
@@ -371,9 +397,23 @@ export async function processResend(input: ProcessResendInput): Promise<{ body: 
             const confirmacao = input.confirmarNoCosmosMs
                 ? { ate: prazo + input.confirmarNoCosmosMs, desde: agora.getTime() - JANELA_DO_REENVIO_RECENTE_MS }
                 : null;
+            // O SKU antigo pelo atual (2026-12-15): o ERP do Cosmos recusa o produto que a Shopify já não tem.
+            const comSkuAtual = aplicarTrocasDeSku(dados, trocasDeSku ? await trocasDeSku : []);
+            if (comSkuAtual.trocadas.length) {
+                console.log(`${LOG} ${idSolicitacao}: SKU antigo trocado pelo atual no pedido ${data.numeroPedido}: ${resumoDasTrocas(comSkuAtual.trocadas)}`);
+                dados = comSkuAtual.data;
+            }
             const falha = await executarNoCosmos(brand, dados, token, prazo, idSolicitacao, confirmacao);
-            // O Cosmos recusou por saldo (2026-12-15): como o travado sem saldo, nada vai à planilha nem à fila.
-            if (falha?.resposta.code === 'OUT_OF_STOCK') return semRegistroPorFaltaDeSaldo(falha.resposta.message, idSolicitacao, anterior);
+            // O Cosmos recusou por saldo. Com a espera de saldo (2026-12-15), o reenvio é registrado esperando e o cron
+            // tenta de novo; sem ela, nada vai à planilha nem à fila (a v51).
+            if (falha?.resposta.code === 'OUT_OF_STOCK') {
+                return esperar
+                    ? registrarEsperaDeSaldo({
+                        brand, dados, sku: skuDaFalta(falha.resposta.sku), mensagemDoCosmos: falha.resposta.message,
+                        anterior, idSolicitacao, agora, prazoFila: input.prazoFila,
+                    })
+                    : semRegistroPorFaltaDeSaldo(falha.resposta.message, idSolicitacao, anterior);
+            }
             if (falha) return semExecucao({ body: { ...falha.resposta, sentToAPI: false }, status: 200 }, falha.sem, dados);
         }
     }
@@ -652,6 +692,81 @@ function semRegistroPorFaltaDeSaldo(mensagem: string, idSolicitacao: string, ant
 }
 
 /**
+ * O reenvio sem saldo que espera (2026-12-15, `esperaDeSaldo.ts`): o corpo do `POST /resend` vai à guarda do `env.DB`
+ * antes de tudo (sem ele, o cron não teria o que tentar de novo), o caso vai à fila Pendente com "CX Hub" e o motivo, e
+ * a linha vai à planilha com o status "Esperando Cosmos liberar saldo", sem os campos da automação. A tentativa anterior
+ * que a tela mandou é reescrita, como no registro sem execução.
+ *
+ * O que não dá para guardar, ou a fila que recusa o caso, volta ao `OUT_OF_STOCK` sem registro de antes: um caso
+ * esperando sem a guarda nunca sairia do lugar.
+ */
+async function registrarEsperaDeSaldo(p: {
+    brand: SupportedBrand;
+    dados: ResendSubmissionData;
+    sku: string;
+    mensagemDoCosmos: string;
+    anterior: TentativaAnterior | null;
+    idSolicitacao: string;
+    agora: Date;
+    prazoFila?: number;
+}): Promise<Resultado> {
+    const { brand, sku, anterior } = p;
+    const guarda = guardaDaEspera();
+    const corpo = buildCosmosResendBody(p.dados);
+    const id = anterior?.idSolicitacao ?? p.idSolicitacao;
+    const criadoEm = anterior?.criadoEm ?? p.agora;
+    const nota = notaDaEspera(sku);
+    if (!guarda || !corpo || !p.dados.cosmosId) return semRegistroPorFaltaDeSaldo(p.mensagemDoCosmos, p.idSolicitacao, anterior);
+    try {
+        await guarda.guardar(
+            { idSolicitacao: id, marca: brand, numeroPedido: p.dados.numeroPedido, cosmosId: p.dados.cosmosId, criadoEm, corpo, sku, nota },
+            p.agora.getTime(),
+        );
+    } catch (erro) {
+        console.error(`${LOG} ${id}: a espera de saldo não foi guardada — nada registrado:`, erro);
+        return semRegistroPorFaltaDeSaldo(p.mensagemDoCosmos, p.idSolicitacao, anterior);
+    }
+
+    const dados: ResendSubmissionData = {
+        ...stripAutomation(p.dados),
+        status: STATUS_ESPERANDO_SALDO,
+        comentarios: [p.dados.comentarios, nota].filter(Boolean).join(' | '),
+    };
+    const caso = casoDoReenvio({ brand, data: dados, automacao: false, idSolicitacao: id, criadoEm });
+    const fila = await entregarAFila(caso, execucaoDaEspera(sku), anterior, p.prazoFila ?? prazoDaFila());
+    if (fila.status === 'recusado') {
+        await guarda.desistir(id).catch((erro) => console.error(`${LOG} ${id}: a espera de saldo não foi desfeita:`, erro));
+        console.warn(`${LOG} ${id}: a fila recusou o caso da espera de saldo (${fila.motivo}) — nada registrado`);
+        return semRegistroPorFaltaDeSaldo(p.mensagemDoCosmos, p.idSolicitacao, anterior);
+    }
+    console.warn(`${LOG} ${id}: sem saldo (${sku}) — registrado esperando, fila ${fila.status}${anterior ? ', por cima da tentativa anterior' : ''}`);
+
+    if (planilhasLigadas() && temPlanilha(brand)) {
+        await gravarNasPlanilhas(
+            [{
+                fluxo: 'reenvio',
+                marca: brand,
+                linha: buildResendRow(brand, dados, formatarCarimboSP(criadoEm)),
+                idSolicitacao: id,
+                pedido: dados.numeroPedido,
+                criadoEm,
+                sobrescrever: anterior !== null,
+            }],
+            { numeroPedido: dados.numeroPedido, idAtendimento: dados.idAtendimento, statusDaFila: fila.status },
+        );
+    }
+
+    return {
+        body: { code: 'WAITING_STOCK', message: mensagemDaEspera(sku), sentToAPI: false, idSolicitacao: id, statusRegistrado: STATUS_ESPERANDO_SALDO },
+        status: 200,
+    };
+}
+
+function resumoDasTrocas(trocas: ReadonlyArray<TrocaDeSku>): string {
+    return trocas.map((t) => `${t.de} → ${t.para} (produto ${t.paraId})`).join(', ');
+}
+
+/**
  * O fim do registro sem planilha: o da Gobeaute (ADR-014) e, com as planilhas desligadas (2026-12-11), o de toda marca,
  * com o reenvio já feito ou não (no Cosmos, ou no Bling desde 2026-12-08). A fila aceitou ⇒ registrado; ficou incerta ⇒
  * `ROW_UNCERTAIN` com o `idSolicitacao`, que a Central trata como enviado (acompanha pela tag do Metabase), e o caso
@@ -745,6 +860,18 @@ async function executarNoCosmos(
         };
     }
 
+    // O telefone e o endereço que o ERP do Cosmos exige (2026-12-15): sem eles, o reenvio nasceria travado, sem NF.
+    const falta = dadoDeEntregaQueFalta(corpo);
+    if (falta) {
+        console.warn(`${LOG} ${idSolicitacao}: falta ${falta} — o reenvio não foi enviado ao Cosmos`);
+        const oQueFazer = `Falta ${falta}: o Cosmos criaria o reenvio, mas o ERP dele o recusaria sem isso (ficaria travado, sem NF). `
+            + 'Preencha e envie de novo.';
+        return {
+            resposta: { code: 'API_ERROR', message: `${oQueFazer} Nenhum reenvio foi criado.` },
+            sem: { desfecho: 'nao_realizado', status: `Reenvio não realizado (falta ${falta})`, proximoPasso: oQueFazer },
+        };
+    }
+
     const janela = prazo - Date.now();
     if (janela <= 0) {
         return {
@@ -753,7 +880,62 @@ async function executarNoCosmos(
         };
     }
 
-    const url = `${baseUrl}/organizations/${BRAND_TO_ORG_ID[brand]}/orders/${encodeURIComponent(data.cosmosId)}/resend`;
+    const envio = await enviarAoCosmos(brand, data.cosmosId, corpo, token, janela, idSolicitacao);
+    if (envio.tipo === 'criado') return null;
+    if (envio.tipo === 'recusado') {
+        // O código HTTP vai no status; o texto do Cosmos, nos comentários. O `OUT_OF_STOCK` nunca chega aqui como
+        // registro sem execução: ou espera o saldo, ou volta sem registro.
+        return {
+            resposta: envio.falha,
+            sem: {
+                desfecho: 'nao_realizado',
+                status: `Reenvio não realizado (Cosmos recusou: HTTP ${envio.httpStatus})`,
+                proximoPasso: `${envio.falha.message} Nenhum reenvio foi criado.`,
+            },
+        };
+    }
+    // Sem resposta: a requisição pode ter chegado. Não retenta (duplicaria a remessa): pergunta se o reenvio apareceu
+    // (2026-12-07: o Cosmos lento criava o reenvio depois, e a linha ficava "a conferir") e, sem ele, avisa no texto.
+    if (confirmacao) {
+        const visto = await reenvioNoCosmosDesde(brand, data.numeroPedido, token, confirmacao.desde, confirmacao.ate, {
+            intervaloMs: INTERVALO_DA_CONFIRMACAO_MS,
+        });
+        if (visto.tipo === 'existe') {
+            console.log(`${LOG} ${idSolicitacao}: o Cosmos criou o reenvio ${visto.externalId} depois do POST sem resposta`);
+            return null;
+        }
+        console.warn(`${LOG} ${idSolicitacao}: a confirmação não achou o reenvio (${visto.tipo === 'indefinido' ? visto.motivo : 'nenhum'})`);
+    }
+    return {
+        resposta: {
+            code: 'API_ERROR',
+            message: 'O Cosmos não respondeu — o reenvio PODE ter sido criado. Confira no Cosmos antes de repetir.',
+        },
+        sem: A_CONFERIR_NO_COSMOS,
+    };
+}
+
+export type EnvioAoCosmos =
+    | { tipo: 'criado' }
+    | { tipo: 'recusado'; httpStatus: number; falha: FalhaCosmos }
+    /** A requisição pode ter chegado: quem chama confere no Cosmos antes de repetir */
+    | { tipo: 'sem_resposta' };
+
+/**
+ * O `POST /resend`, uma vez só (nunca retentado: um timeout depois de o Cosmos criar o pedido virava um 2º reenvio). A
+ * tela, o bot e o cron da espera de saldo (`api/esperaDeSaldo.ts`) passam por aqui. Nunca lança.
+ */
+export async function enviarAoCosmos(
+    brand: SupportedBrand,
+    cosmosId: string,
+    corpo: CosmosResendBody,
+    token: string,
+    janelaMs: number,
+    idSolicitacao: string,
+): Promise<EnvioAoCosmos> {
+    const baseUrl = process.env.COSMOS_API_URL;
+    if (!baseUrl) return { tipo: 'recusado', httpStatus: 0, falha: { code: 'API_ERROR', message: 'Sem a COSMOS_API_URL: o reenvio não foi enviado ao Cosmos.' } };
+    const url = `${baseUrl}/organizations/${BRAND_TO_ORG_ID[brand]}/orders/${encodeURIComponent(cosmosId)}/resend`;
     if (cosmosSimulado()) {
         // Só o que confere a remessa (transportadora, itens, valores). Nome, telefone e endereço ficam fora do log.
         console.warn(`${LOG} ${idSolicitacao}: SIMULADO — POST ${url} NÃO enviado (tratado como aceito)`, {
@@ -763,11 +945,11 @@ async function executarNoCosmos(
             shipping_cost: corpo.order.shipping_cost,
             discount_amount: corpo.order.discount_amount,
         });
-        return null;
+        return { tipo: 'criado' };
     }
 
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), janela);
+    const timer = setTimeout(() => controller.abort(), janelaMs);
     try {
         const res = await fetch(url, {
             method: 'POST',
@@ -783,39 +965,16 @@ async function executarNoCosmos(
         if (res.ok) {
             // 2xx basta: o corpo não é usado, e lê-lo só abriria espaço para um timeout DEPOIS do sucesso.
             await res.body?.cancel().catch(() => { });
-            console.log(`${LOG} ${idSolicitacao}: reenvio criado no Cosmos (pedido ${data.cosmosId})`);
-            return null;
+            console.log(`${LOG} ${idSolicitacao}: reenvio criado no Cosmos (pedido ${cosmosId})`);
+            return { tipo: 'criado' };
         }
 
         const falha = interpretarErroCosmos(res.status, await res.json().catch(() => null));
         console.warn(`${LOG} ${idSolicitacao}: Cosmos recusou (HTTP ${res.status}) — ${falha.message}`);
-        // O código HTTP vai no status; o texto do Cosmos, nos comentários. O `OUT_OF_STOCK` nunca chega a ser registrado
-        // (`semRegistroPorFaltaDeSaldo`).
-        return {
-            resposta: falha,
-            sem: { desfecho: 'nao_realizado', status: `Reenvio não realizado (Cosmos recusou: HTTP ${res.status})`, proximoPasso: `${falha.message} Nenhum reenvio foi criado.` },
-        };
+        return { tipo: 'recusado', httpStatus: res.status, falha };
     } catch (erro) {
-        // Sem resposta: a requisição pode ter chegado. Não retenta (duplicaria a remessa): pergunta se o reenvio apareceu
-        // (2026-12-07: o Cosmos lento criava o reenvio depois, e a linha ficava "a conferir") e, sem ele, avisa no texto.
         console.error(`${LOG} ${idSolicitacao}: Cosmos sem resposta:`, erro);
-        if (confirmacao) {
-            const visto = await reenvioNoCosmosDesde(brand, data.numeroPedido, token, confirmacao.desde, confirmacao.ate, {
-                intervaloMs: INTERVALO_DA_CONFIRMACAO_MS,
-            });
-            if (visto.tipo === 'existe') {
-                console.log(`${LOG} ${idSolicitacao}: o Cosmos criou o reenvio ${visto.externalId} depois do POST sem resposta`);
-                return null;
-            }
-            console.warn(`${LOG} ${idSolicitacao}: a confirmação não achou o reenvio (${visto.tipo === 'indefinido' ? visto.motivo : 'nenhum'})`);
-        }
-        return {
-            resposta: {
-                code: 'API_ERROR',
-                message: 'O Cosmos não respondeu — o reenvio PODE ter sido criado. Confira no Cosmos antes de repetir.',
-            },
-            sem: A_CONFERIR_NO_COSMOS,
-        };
+        return { tipo: 'sem_resposta' };
     } finally {
         clearTimeout(timer);
     }

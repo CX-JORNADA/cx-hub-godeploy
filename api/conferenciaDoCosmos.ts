@@ -11,6 +11,8 @@
 // A planilha vai antes da fila: se ela falhar, o caso continua "a conferir" e a rodada seguinte refaz tudo (as duas
 // escritas são repetíveis). Só o que o CX Hub escreveu é trocado: a célula de status que ainda diz "a conferir" e a nota
 // [CXHub] nos comentários. A linha que a agente já mexeu fica como está, e só o caso muda.
+// O caso da espera de saldo (api/esperaDeSaldo.ts, 2026-12-15) também é Pendente com "CX Hub", e tem o cron dele: fica
+// de fora pelo motivo_atraso, que começa com "Esperando Cosmos liberar saldo" ou "Sem saldo no Cosmos".
 // Roda no waitUntil do cron do lote (worker.ts), depois da resposta: o cron não espera o Cosmos. Nunca lança.
 
 import { getCosmosServiceToken } from "../cxhub/shared/lib/cosmos/server";
@@ -22,6 +24,7 @@ import { abaA1, atualizarCelulas, lerAba } from "../cxhub/shared/lib/sheets/serv
 import { planilhasLigadas, resolverPlanilha } from "../cxhub/shared/lib/sheets/targets";
 import type { SheetCell } from "../cxhub/shared/lib/sheets/types";
 import { colunasDaAutomacao } from "../cxhub/modules/reenvios/actions/buildResendRow";
+import { MOTIVOS_DA_ESPERA } from "../cxhub/modules/reenvios/actions/esperaDeSaldo";
 import { A_CONFERIR_NO_COSMOS, ENVIE_DE_NOVO } from "../cxhub/modules/reenvios/actions/processResend";
 import { reenvioNoCosmosDesde } from "../cxhub/modules/reenvios/actions/reenvioRecenteNoCosmos";
 import { type Banco, garantirEsquema } from "../servidor/banco";
@@ -52,6 +55,28 @@ export interface CasoACConferir {
   marcadoEm: number;
   /** O `criado_em` do caso seguinte do mesmo pedido, se houver: o reenvio criado depois é dele. */
   proximoEm: number | null;
+}
+
+/** O que o CX Hub escreveu na linha e a reescrita troca: o texto da célula de status e a nota nos comentários. */
+export interface LinhaDeOrigem {
+  status: string;
+  nota: string;
+}
+
+const DO_A_CONFERIR: LinhaDeOrigem = { status: A_CONFERIR_NO_COSMOS.status, nota: notaDoSemExecucao(A_CONFERIR_NO_COSMOS) };
+
+/** A linha do caso na planilha: a marca, o pedido e o `criado_em` (o carimbo). */
+export interface CasoNaLinha {
+  marca: SupportedBrand;
+  numeroPedido: string;
+  criadoEm: number;
+}
+
+/** A atualização da fila que é da espera de saldo, pelo começo do motivo_atraso (os textos não têm aspas). */
+export function sqlForaDaEspera(campos: string): string {
+  return MOTIVOS_DA_ESPERA
+    .map(m => `coalesce(json_extract(${campos}, '$.motivo_atraso'), '') NOT LIKE '${m}%'`)
+    .join(" AND ");
 }
 
 /** O que a linha passa a dizer. */
@@ -99,6 +124,7 @@ export async function casosACConferir(db: Banco, agora: number): Promise<CasoACC
      WHERE c.tipo = 'REENVIO' AND c.situacao <> 'recusado' AND c.criado_em_utc >= ? AND a.situacao <> 'recusado'
        AND lower(trim(json_extract(a.campos, '$.status_execucao'))) = 'pendente'
        AND lower(trim(coalesce(json_extract(a.campos, '$.responsavel_execucao'), ''))) = 'cx hub'
+       AND ${sqlForaDaEspera("a.campos")}
        AND NOT EXISTS (
          SELECT 1 FROM atualizacoes b WHERE b.id_solicitacao = a.id_solicitacao AND b.situacao <> 'recusado'
            AND trim(coalesce(json_extract(b.campos, '$.status_execucao'), '')) <> ''
@@ -193,36 +219,45 @@ export async function rodadaDaConferenciaDoCosmos(d: DepsDaConferencia): Promise
   }
 }
 
-/** Reescreve na linha do caso só o que o CX Hub escreveu (ver o topo). */
-async function reescreverLinhaNaPlanilha(caso: CasoACConferir, linha: LinhaResolvida, prazo: number): Promise<"reescrita" | "sem_linha"> {
+/** Reescreve na linha do caso só o que o CX Hub escreveu (ver o topo). A espera de saldo a usa com a origem dela. */
+export async function reescreverLinhaNaPlanilha(
+  caso: CasoNaLinha,
+  linha: LinhaResolvida,
+  prazo: number,
+  de: LinhaDeOrigem = DO_A_CONFERIR,
+): Promise<"reescrita" | "sem_linha"> {
   // Planilhas desligadas (o padrão desde 2026-12-11): o desfecho vai só à fila.
   if (!planilhasLigadas() || !temPlanilha(caso.marca)) return "sem_linha";
   const destino = resolverPlanilha("reenvio", caso.marca);
   const numero = await acharLinhaDoCaso("reenvio", caso.marca, { pedido: caso.numeroPedido, criadoEm: new Date(caso.criadoEm) }, prazo);
   if (numero === null) return "sem_linha";
   const [valores = []] = await lerAba(destino.spreadsheetId, destino.aba, prazo, { intervalo: `${numero}:${numero}` });
-  const celulas = celulasResolvidas(colunasDaAutomacao(caso.marca), valores, linha)
+  const celulas = celulasResolvidas(colunasDaAutomacao(caso.marca), valores, linha, de)
     .map(({ coluna, valor }) => ({ intervalo: `${abaA1(destino.aba)}!${letraDaColuna(coluna)}${numero}`, valor }));
   if (celulas.length) await atualizarCelulas(destino.spreadsheetId, celulas, prazo);
   return "reescrita";
 }
 
-/** As células que mudam: o status que ainda diz "a conferir" (com a automação, se realizado) e a nota nos comentários. */
+/**
+ * As células que mudam: o status que ainda diz o da origem ("a conferir", ou o da espera de saldo), com a automação se
+ * realizado, e a nota da origem nos comentários.
+ */
 export function celulasResolvidas(
   colunas: ReturnType<typeof colunasDaAutomacao>,
   valores: SheetCell[],
   linha: LinhaResolvida,
+  de: LinhaDeOrigem = DO_A_CONFERIR,
 ): { coluna: number; valor: string }[] {
   const celulas: { coluna: number; valor: string }[] = [];
   const texto = (coluna: number) => String(valores[coluna] ?? "").trim();
-  if (colunas.status !== null && texto(colunas.status) === A_CONFERIR_NO_COSMOS.status) {
+  if (colunas.status !== null && texto(colunas.status) === de.status) {
     celulas.push({ coluna: colunas.status, valor: linha.status });
     if (linha.realizado) {
       if (colunas.automacao !== null) celulas.push({ coluna: colunas.automacao, valor: "Automação" });
       if (colunas.codNfd !== null) celulas.push({ coluna: colunas.codNfd, valor: "Pendente" });
     }
   }
-  const notaAntiga = notaDoSemExecucao(A_CONFERIR_NO_COSMOS);
+  const notaAntiga = de.nota;
   for (const coluna of colunas.comentarios) {
     const atual = String(valores[coluna] ?? "");
     if (atual.includes(notaAntiga)) celulas.push({ coluna, valor: atual.replace(notaAntiga, linha.nota) });

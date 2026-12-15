@@ -4,8 +4,9 @@
 //   - /api/backoffice/*: o backoffice de reenvio e reembolso (backoffice/, portado do app backoffice-hub): a lista da
 //     gold + raw (+ os casos ainda na fila) por cursor e as edições com as regras de lá. A edição é uma atualização da
 //     fila acima e sobe no lote dela; a rodada do cron da fila confere as edições gravadas (posRodada). Depois da
-//     resposta do cron, o "a conferir" dos reenvios da tela é resolvido no Cosmos (api/conferenciaDoCosmos.ts), e o
-//     reenvio da Denavita e da Gobeaute que ficou pendente no Bling é terminado (api/reenviosNoBling.ts).
+//     resposta do cron, o "a conferir" dos reenvios da tela é resolvido no Cosmos (api/conferenciaDoCosmos.ts), o
+//     reenvio da Denavita e da Gobeaute que ficou pendente no Bling é terminado (api/reenviosNoBling.ts), e o reenvio
+//     que esperava saldo no Cosmos é tentado de novo (api/esperaDeSaldo.ts).
 //   - /api/interno/rota-dados: a rodada do cron que renova a cache da rota dados no env.DB (api/cacheDaRotaDados.ts) e,
 //     em segundo plano, a cópia do catálogo das marcas sem Cosmos (api/cacheDoCatalogo.ts).
 //   - o resto: as 25 rotas do CX Hub (cxhub/; 24 portadas e a /api/reenvio/existente; api/ é a cola com o Worker). Elas entregam
@@ -22,6 +23,7 @@ import { CAMINHO_DA_CACHE, leitorComCache, rotaDaCacheDaRotaDados } from "./api/
 import { guardaNoBanco, rodadaDosCatalogos } from "./api/cacheDoCatalogo";
 import { dependenciasDaConferencia, rodadaDaConferenciaDoCosmos } from "./api/conferenciaDoCosmos";
 import { dependenciasDoErpDoCosmos, rodadaDoErpDoCosmos } from "./api/erpDoCosmos";
+import { dependenciasDaEspera, guardaDaEsperaNoBanco, rodadaDaEsperaDeSaldo } from "./api/esperaDeSaldo";
 import { ehCaminhoDosDocs, servirDocs } from "./api/docs";
 import { transporteDaFilaNoWorker } from "./api/filaNoWorker";
 import { dependenciasDaRodadaNoBling, guardaDoBlingNoBanco, rodadaDosReenviosNoBling } from "./api/reenviosNoBling";
@@ -37,6 +39,7 @@ import { rodadaDoBackoffice } from "./backoffice/servidor/conferencia";
 import { lerConfig as lerConfigDoBackoffice, type Segredos as SegredosDoBackoffice } from "./backoffice/servidor/config";
 import type { Dependencias as DependenciasDoBackoffice } from "./backoffice/servidor/contexto";
 import { usarFonteDaRotaDados } from "./backoffice/servidor/rotaDados";
+import { usarGuardaDaEspera } from "./cxhub/modules/reenvios/actions/esperaDeSaldo";
 import { usarGuardaDoBling } from "./cxhub/modules/reenvios/actions/reenvioNoBling";
 import { usarGuardaDoCatalogo } from "./cxhub/shared/lib/datamart/catalogoServer";
 import { usarTransporteDaFila } from "./cxhub/shared/lib/fila/client";
@@ -98,6 +101,8 @@ usarGuardaDoCatalogo(guardaNoBanco(() => depsDoIsolate().db));
 usarGuardaDaCotacao(guardaDaCotacaoNoBanco(() => depsDoIsolate().db, () => relogioDoSistema.agora()));
 // O reenvio no Bling da Denavita e da Gobeaute: a reserva de cada pedido e o que ficou pendente, no env.DB.
 usarGuardaDoBling(guardaDoBlingNoBanco(() => depsDoIsolate().db));
+// O reenvio sem saldo que espera (2026-12-15): o corpo do POST /resend no env.DB, para o cron do lote tentar de novo.
+usarGuardaDaEspera(guardaDaEsperaNoBanco(() => depsDoIsolate().db));
 
 const TEMPO_DA_ROTA_DADOS_NO_CRON_MS = 10_000;
 const CAMINHO_DA_RODADA = "/api/v1/interno/lote";
@@ -140,12 +145,13 @@ async function atender(request: Request, env: Env, deps: Dependencias, ctx: Cont
       // A rodada do lote pelo resumo dela: "OK", ou as etapas que falharam. A rodada que não rodou não conta.
       await anotarPelaResposta("fila_rodada", resposta, desfechoDaRodada);
       // A rodada rodou (200, ou 500 com uma etapa que falhou): o "a conferir" no Cosmos, o reenvio travado no ERP do
-      // Cosmos e os reenvios pendentes no Bling, juntos e depois da resposta, para o cron não esperar o Cosmos nem o
-      // Bling. O 401, o 429 e o 503 não fazem nada.
+      // Cosmos, os reenvios pendentes no Bling e a espera de saldo, juntos e depois da resposta, para o cron não esperar
+      // o Cosmos nem o Bling. O 401, o 429 e o 503 não fazem nada.
       if (resposta.status === 200 || resposta.status === 500) {
         ctx?.waitUntil(rodadaDaConferenciaDoCosmos(dependenciasDaConferencia(deps.db)));
         ctx?.waitUntil(rodadaDoErpDoCosmos(dependenciasDoErpDoCosmos(deps.db)));
         ctx?.waitUntil(rodadaDosReenviosNoBling(dependenciasDaRodadaNoBling(deps.db)));
+        ctx?.waitUntil(rodadaDaEsperaDeSaldo(dependenciasDaEspera(deps.db)));
       }
     }
     return resposta;

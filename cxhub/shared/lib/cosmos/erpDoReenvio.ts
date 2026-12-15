@@ -116,8 +116,18 @@ export function mensagemDoReenvioSemSaldo(externalId: string, motivo: MotivoDoEr
 
 const TETO_DO_MOTIVO_ATRASO = 300;
 
-/** O `motivo_atraso` do caso não realizado: a coluna de texto da gold que diz por que a execução não andou. */
+/**
+ * O `motivo_atraso` do caso não realizado: a coluna de texto da gold que diz por que a execução não andou. O sem saldo
+ * começa como o da espera de saldo (2026-12-15, `STATUS_ESPERANDO_SALDO` em `modules/reenvios/actions/esperaDeSaldo.ts`):
+ * o Cosmos tenta de novo a cada 3 h, e o Metabase mostra que o reenvio espera, mesmo com o caso Cancelado (só o Cancelado
+ * impede o dbt de mostrar Realizado).
+ */
 export function motivoAtrasoDoTravado(externalId: string, motivo: MotivoDoErp): string {
+    if (motivo.semSaldo) {
+        const texto = `Esperando Cosmos liberar saldo: o reenvio ${externalId} travou no ERP do Cosmos (${motivo.curto}), e o `
+            + 'Cosmos tenta de novo a cada 3 h';
+        return texto.slice(0, TETO_DO_MOTIVO_ATRASO);
+    }
     const texto = motivo.texto && motivo.texto !== motivo.curto ? `: ${motivo.texto}` : '';
     return `Reenvio ${externalId} travado no ERP do Cosmos (${motivo.curto})${texto}`.slice(0, TETO_DO_MOTIVO_ATRASO);
 }

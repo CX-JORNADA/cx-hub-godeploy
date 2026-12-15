@@ -20,7 +20,8 @@ export const VALID_RESEND_BRANDS: MarcaCxHub[] = [
  * Códigos de sucesso do fluxo de PRODUÇÃO. Lista positiva de propósito: em modo de teste o
  * único sucesso aceitável é SUCCESS_TEST_MODE, e os códigos de erro seguem passando.
  */
-const SUCESSOS_DE_PRODUCAO: WebhookResponseCode[] = ['SUCCESS', 'SUCCESS_SHEETS_ONLY'];
+// O `WAITING_STOCK` com caso também grava (a fila e o cron da espera de saldo): no ensaio, seria violação.
+const SUCESSOS_DE_PRODUCAO: WebhookResponseCode[] = ['SUCCESS', 'SUCCESS_SHEETS_ONLY', 'WAITING_STOCK'];
 
 /** Timeout padrão de 10s caso a env var TIMEOUT não esteja definida */
 const DEFAULT_TIMEOUT_MS = 10000;
@@ -58,6 +59,8 @@ export interface PostResendWebhookInput {
     tentativaAnterior?: string;
     /** A trava do chargeback (`ProcessResendInput`): o bot e a tela, quando o corpo pede. */
     travaChargeback?: boolean;
+    /** A espera de saldo (`ProcessResendInput`): o bot e a tela, quando o corpo pede. */
+    esperaDeSaldo?: boolean;
     /** Reenvio no Bling (Denavita e Gobeaute): ver `ProcessResendInput`. */
     emNomeDe?: string;
     shopifyOrderId?: string;
@@ -94,6 +97,7 @@ export async function postResendWebhook(
         registrarFalha: input.registrarFalha,
         tentativaAnterior: input.tentativaAnterior,
         travaChargeback: input.travaChargeback,
+        esperaDeSaldo: input.esperaDeSaldo,
         emNomeDe: input.emNomeDe,
         shopifyOrderId: input.shopifyOrderId,
         prazoDoBling: input.prazoDoBling,

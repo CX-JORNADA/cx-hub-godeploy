@@ -64,8 +64,8 @@ não é `gdk_`.
 | GET | `/api/datamart/products?brand=apice\|yenzah\|denavita` | O catálogo de produtos avulsos da marca no Data Mart, no formato dos produtos do Cosmos: o mimo e a troca do reenvio das marcas sem Cosmos. Na Ápice, só o SKU com prova de que existe no Tiny do varejo (ativo na cópia do cadastro ou vendido no varejo em 180 dias; desde 2026-11-30). Sai da cópia do `env.DB`, que o cron renova de hora em hora (ver "Cópia do catálogo") |
 | GET | `/api/datamart/order-context?brand=apice\|yenzah\|denavita&order=` | O que o servidor vai gravar para o pedido (ADR-018): `nf` e `nfStatus` (`achada`, com o `nfOrigem`: `datamart`, `shopify` ou `intelipost`; `ausente`; ou `desconhecida`, com o `nfMotivo`: `sem_resposta`, `nf_fora_do_data_mart` ou `pedido_cancelado_no_tiny`), `cd`, `statusSugerido`, `avisos`, a composição dos `kits` e o que ficou em `naoConferidos`. Data Mart fora dá 200 com `desconhecida`, não erro. Sem cache |
 | GET | `/api/resend/data?origin=reenvio\|reembolso\|logistica` | Os dropdowns do formulário (app `rota-dados-cxhub`) |
-| POST | `/api/sheets/append` | Registra um reenvio da tela: dedup de 24 h (com a conferência no Data Mart junto, nas três sem Cosmos com planilha), Cosmos (`POST /resend`) e fila (a planilha só com `PLANILHAS=on`; veja "Planilhas das marcas desligadas"). `testMode: true` não grava. O `data.fotoAvaria` (booleano, opcional) vai à fila como `foto_avaria`. `travaChargeback: true` barra o pedido com chargeback (`CHARGEBACK_EXISTS`, veja abaixo) |
-| POST | `/api/reenvio/bot` | O reenvio do Typebot: busca o pedido, aplica as guardas e registra; toda dúvida vira registro sem automação. `testMode: true` não grava. `crossDedup: true` barra o pedido com reembolso (`REFUND_EXISTS`, veja abaixo). `travaChargeback: true` barra o pedido com chargeback (`CHARGEBACK_EXISTS`). Com a cotação ligada, `retryNoCoverage: true` faz o "nenhuma transportadora atende" responder `CARRIER_NO_COVERAGE` sem gravar nada, e a decisão da cotação volta no `cotacao` (veja "A cotação do reenvio do bot") |
+| POST | `/api/sheets/append` | Registra um reenvio da tela: dedup de 24 h (com a conferência no Data Mart junto, nas três sem Cosmos com planilha), Cosmos (`POST /resend`) e fila (a planilha só com `PLANILHAS=on`; veja "Planilhas das marcas desligadas"). `testMode: true` não grava. O `data.fotoAvaria` (booleano, opcional) vai à fila como `foto_avaria`. `travaChargeback: true` barra o pedido com chargeback (`CHARGEBACK_EXISTS`, veja abaixo). `esperaDeSaldo: true` registra a falta de saldo em espera, com 3 novas tentativas pelo cron (`WAITING_STOCK`, veja "O reenvio que espera saldo") |
+| POST | `/api/reenvio/bot` | O reenvio do Typebot: busca o pedido, aplica as guardas e registra; toda dúvida vira registro sem automação. `testMode: true` não grava. `crossDedup: true` barra o pedido com reembolso (`REFUND_EXISTS`, veja abaixo). `travaChargeback: true` barra o pedido com chargeback (`CHARGEBACK_EXISTS`). Com a cotação ligada, `retryNoCoverage: true` faz o "nenhuma transportadora atende" responder `CARRIER_NO_COVERAGE` sem gravar nada, e a decisão da cotação volta no `cotacao` (veja "A cotação do reenvio do bot"). `esperaDeSaldo: true`, como no `/api/sheets/append` (`WAITING_STOCK`) |
 | POST | `/api/refund/submit` | Registra um reembolso: chave Pix como veio (cifrada na fila), dedup de 24 h com a conferência no Data Mart junto e fila (a planilha só com `PLANILHAS=on`). O `data.damagePhotoSent` (booleano, opcional) vai à fila como `foto_avaria`. `crossDedup: true` barra o pedido com reenvio (`RESEND_EXISTS`, veja abaixo). `travaChargeback: true` barra o pedido com chargeback (`CHARGEBACK_EXISTS`) |
 | POST | `/api/cancellation/submit` | Registra um cancelamento junto do reenvio ou do reembolso: fila (a planilha só com `PLANILHAS=on`) |
 | POST | `/api/refund/cancel` | Cancela o reembolso mais recente do pedido (fila; depois a planilha, só com `PLANILHAS=on`) |
@@ -293,7 +293,8 @@ quer dizer "registrado, não repita", e o chamador depende disso.
     ele, a trava vale igual, sem o motivo. Com `REGISTRAR_FALHA_DA_TELA=on`, a tela registra "Reenvio não realizado (o
     <SH…-R-n> está travado no Cosmos)". O travado vale mais que um reenvio recente que seguiu: os dois sairiam.
     **Travado sem saldo, nada é gravado** (decisão do usuário no mesmo dia: "no caso do sem saldo ele não deve nem ir para
-    a planilha e nem para o Metabase"): os dois respondem `OUT_OF_STOCK` ("… travado no ERP (sem saldo no CD: <SKU>).
+    a planilha e nem para o Metabase"): os dois respondem `OUT_OF_STOCK` (desde a v52, `WAITING_STOCK` com
+    `esperaDeSaldo`) ("… travado no ERP (sem saldo no CD: <SKU>).
     Nenhum outro foi criado e nada foi registrado: o Cosmos tenta de novo a cada 3 h …"), sem fila, sem planilha e sem o
     registro da falha da tela, e o bot não o regrava (ele só reposta o `API_ERROR`). O `no_balance` da listagem basta
     para saber que é falta de saldo quando o detalhe não responde;
@@ -317,6 +318,71 @@ quer dizer "registrado, não repita", e o chamador depende disso.
     ao Cosmos. A chave é lida a cada chamada. O Cancelado tira o caso dos indicadores e libera o dedup de 24 h: é a trava
     que impede o segundo reenvio. Código: `cxhub/shared/lib/cosmos/erpDoReenvio.ts`, `reenvioRecenteNoCosmos.ts`,
     `processResend.ts`, `cosmosResend.ts` e `api/erpDoCosmos.ts`.
+
+    Desde a v52, o `motivo_atraso` do travado sem saldo começa com "Esperando Cosmos liberar saldo: o reenvio <SH…-R-n>
+    travou no ERP do Cosmos (<motivo>), e o Cosmos tenta de novo a cada 3 h": o caso segue Cancelado (só ele impede o dbt
+    de mostrar Realizado), e o Metabase mostra que o reenvio espera.
+- **O que o ERP do Cosmos recusava, conferido antes do `POST /resend` (2026-12-15, v52, depois da conversa com o time
+  do Cosmos).** Dos motivos que travavam o reenvio no ERP, dois o CX Hub resolve antes de criar:
+  - **o SKU antigo trocado pelo atual** ("tem que usar o SKU atualizado"): a marca renomeia o SKU de uma variante da
+    Shopify (a do Chuva de Ozônio era KS03009 e virou KS03044 em 17/06/2026), o catálogo do Cosmos guarda os dois
+    produtos ativos, e o reenvio que copiava o item do pedido levava o `product_id` do antigo; a loja do CD não tem mais
+    variante com aquele SKU, e o `-R-n` travava. Nas 6 marcas do Cosmos, a rota procura no Data Mart
+    (`gold.shopify_order_items`, pelo `order_id` do pedido em `gold.fct_shopify_orders`) os itens cuja **variante**
+    vende hoje com outro SKU: vale o SKU da venda mais recente da mesma `variant_id`, quando ele tem pelo menos 2 vendas
+    nos últimos 120 dias (o KS03020 passou 2 dias na variante do sabonete e é outro produto). Nunca pelo texto do SKU.
+    O SKU atual precisa existir ativo no catálogo do Cosmos (`GET /organizations/{org}/products?sku=`, até 5 s); o
+    `product_id` da remessa é trocado, o `produtoReenviar` da linha também, e os comentários levam "[CXHub] SKU antigo
+    trocado pelo atual (a variante da Shopify mudou de SKU): <antigo> → <atual>". Roda junto da busca do chargeback,
+    dentro do prazo da conferência; sem resposta, o reenvio segue com os SKUs do pedido, com o motivo no log
+    (`[SKU atual]`). Fica de fora o que não tem variante própria no pedido: o componente de kit e o pedido GC.
+    Código: `cxhub/modules/reenvios/actions/skuAtual.ts`;
+  - **o nome, o telefone e o endereço de entrega:** sem o nome, o telefone com DDD (10 dígitos ou mais), a rua, a
+    cidade e a UF ou o CEP de 8 dígitos, o ERP recusa ("telefone em branco"). O `executarNoCosmos` confere o corpo antes
+    do `POST` (`dadoDeEntregaQueFalta`, em `cosmosResend.ts`) e, sem um deles, responde `API_ERROR` "Falta <dado>: o
+    Cosmos criaria o reenvio, mas o ERP dele o recusaria sem isso (ficaria travado, sem NF). Preencha e envie de novo.
+    Nenhum reenvio foi criado." O bot o registra sem automação com `ERP_REFUSED`, como toda recusa; com
+    `REGISTRAR_FALHA_DA_TELA=on`, a tela registra "Reenvio não realizado (falta <dado>)". O número e o bairro continuam
+    opcionais.
+
+  O desconto negativo já ia como `0.00` desde a v51.
+- **O reenvio que espera saldo (`esperaDeSaldo`, 2026-12-15, v52, decisão do usuário).** Estoque novo leva até 12 h
+  para chegar ao Cosmos (o que o time do Cosmos disse em 15/12), e o `OUT_OF_STOCK` sem registro da v51 deixava a
+  agente sem rastro e sem saber quando tentar de novo. Com `"esperaDeSaldo": true` no corpo do `/api/sheets/append` ou
+  do bot (só o booleano, como o `crossDedup`), nas 6 marcas do Cosmos, com automação:
+  - **o registro:** o `OUT_OF_STOCK` do Cosmos na hora vira o caso registrado sem automação, com `status_execucao`
+    Pendente, `responsavel_execucao` "CX Hub" e `motivo_atraso` "Esperando Cosmos liberar saldo: <SKU>" (`execucaoDaEspera`),
+    a linha (só com `PLANILHAS=on`) com o status "Esperando Cosmos liberar saldo" e a nota nos comentários, e o corpo do
+    `POST /resend` guardado na tabela `espera_de_saldo` do `env.DB`, antes da fila. A resposta é `200 WAITING_STOCK`, com
+    o `idSolicitacao` e o `statusRegistrado`, sem `reason` e sem aviso (o bot não o regrava: só reposta o `API_ERROR`). Com
+    `REGISTRAR_FALHA_DA_TELA=on`, a nova tentativa da tela reaproveita o caso da que falhou. O caso em espera conta no
+    dedup de 24 h: pedir de novo o mesmo pedido volta `DUPLICATE_RESEND`. A guarda que falha, ou a fila que recusa,
+    devolve o `OUT_OF_STOCK` de antes, sem registro;
+  - **o travado sem saldo** (com `ERP_DO_COSMOS=on`) responde `WAITING_STOCK` sem `idSolicitacao` e sem gravar nada: o
+    reenvio já existe, e o Cosmos tenta de novo a cada 3 h;
+  - **as tentativas:** depois de cada rodada do lote, em segundo plano (`ctx.waitUntil`, teto de 25 s, até 3 casos), os
+    que estão na vez, 6 h depois do registro ou da tentativa anterior. Antes de cada tentativa, o Cosmos é perguntado se
+    o pedido já tem um reenvio criado desde o caso (a agente pode tê-lo feito à mão): com ele, o caso vira Realizado com
+    o `-R-n` achado, e nenhum outro é criado. Sem ele, o `POST /resend` com o corpo guardado:
+    - aceito: Pendente com "Automação" e o `motivo_atraso` "Reenvio criado pelo CX Hub em <dd/mm/aaaa>, depois de esperar
+      saldo no Cosmos (<SKU>)"; o dbt casa o `-R-n` e mostra Realizado. O reenvio entra na conferência do ERP do Cosmos;
+    - sem saldo de novo: a próxima é 6 h depois; na 3ª, o caso fica Pendente com "CX Hub" e "Sem saldo no Cosmos depois
+      de 3 tentativas: …", e a linha diz para conferir o estoque e fazer o reenvio à mão ou cancelar o caso;
+    - outra recusa: não realizado (Cancelado com "CX Hub"), com o motivo e o HTTP;
+    - sem resposta: a requisição pode ter chegado, e a vez volta em 30 min, começando pela pergunta ao Cosmos.
+
+    Sem dar para perguntar ao Cosmos, fica para a próxima rodada, sem gastar tentativa; depois de 3 dias, o caso fica
+    Pendente com o motivo, para as agentes. O caso que mudou por fora (editado ou cancelado no backoffice, refeito pela
+    Central, recusado pela DAG) sai da espera sem ser tocado. Cada passo é gravado antes do seguinte
+    (`aplicar_realizado`, `aplicar_sem_saldo`, `aplicar_recusado`): a planilha que falha depois do `POST` aceito não leva
+    a outro `POST`. A conferência do "a conferir" (`api/conferenciaDoCosmos.ts`) ignora os casos em espera
+    (`sqlForaDaEspera`, pelo prefixo do `motivo_atraso`), porque também são Pendente com "CX Hub";
+  - **a chave:** `ESPERA_DE_SALDO=off` desliga sem deploy (volta o `OUT_OF_STOCK`, e a rodada não roda; os casos ficam
+    onde estão). Ligada por padrão, mas só vale para quem manda a flag: a Central, o Typebot e o extravios-gobeaute não
+    conhecem o `WAITING_STOCK`, e quem não manda segue com o `OUT_OF_STOCK` sem registro.
+
+  Código: `cxhub/modules/reenvios/actions/esperaDeSaldo.ts`, `processResend.ts` (`registrarEsperaDeSaldo` e
+  `enviarAoCosmos`) e `api/esperaDeSaldo.ts`.
 - **Pedidos da Gocreators (2026-11-27, decisão deste app).** Os pedidos da Gocreators estão na Shopify de cada marca
   com o nome `GC{n}{sigla}` (`GC104306BB`, `GC109828LC`), em Aua, Barbour's, Kokeshi, Lescent, Rituária e Yenzah, desde
   13/10/2026. Até a v24 o CX Hub reduzia o pedido aos dígitos em toda parte, e o GC achava o pedido errado: os dígitos
@@ -354,7 +420,7 @@ quer dizer "registrado, não repita", e o chamador depende disso.
     Cosmos sem resposta depois do `POST /resend` e o dedup fora do ar. A recusa por falta de saldo (`OUT_OF_STOCK`) fica
     de fora desde 2026-12-15, a pedido do usuário ("no caso do sem saldo ele não deve nem ir para a planilha e nem para o
     Metabase"): volta como sem a trava, sem fila nem planilha, e a tentativa anterior que a tela mandou fica como está
-    (`semRegistroPorFaltaDeSaldo`). O reenvio das marcas sem Cosmos (Ápice, Yenzah,
+    (`semRegistroPorFaltaDeSaldo`). Com `"esperaDeSaldo": true` (v52), vira a espera de saldo, acima. O reenvio das marcas sem Cosmos (Ápice, Yenzah,
     Denavita, Gobeaute) fica de fora (2026-12-07): quem o executa é a operação, e a linha "não realizado" com a nota
     "Envie de novo pela Central" o tirava do fluxo e fazia a agente mandar de novo (o SH1840791AP ficou com 3 linhas).
     Nelas, a falha volta como sem a trava, sem gravar nada. No reembolso, os 422 (sem NF, GC
@@ -901,7 +967,7 @@ Como cada desfecho é medido (código em `api/saude/`):
 
 - **Onde a função termina, nunca pelo HTTP da rota.** Os envios e o bot pelo `code` do corpo, com a mesma régua do
   `desfechoEnvioCxHub` da Central (`SHEET_WRITE_FAILED` é registro, porque a fila guardou). O que é dado de quem chama
-  (400, 409, 422, duplicado, estoque, os `*_EXISTS`, o `CHARGEBACK_EXISTS` e o `CARRIER_NO_COVERAGE` do bot) é neutro, e o ensaio (`testMode`) não conta. A busca pelo pedido achado. A rodada
+  (400, 409, 422, duplicado, estoque, os `*_EXISTS`, o `CHARGEBACK_EXISTS` e o `CARRIER_NO_COVERAGE` do bot) é neutro, e o ensaio (`testMode`) não conta. O `WAITING_STOCK` (v52) conta como registro quando traz o caso (`idSolicitacao`) e é neutro sem ele (o reenvio travado sem saldo, nada gravado). A busca pelo pedido achado. A rodada
   do lote e a da cache pelo resumo que devolvem. O backoffice pelo status (o 4xx é a regra de edição).
 - **A `fila_entrega` não grava nada:** é lida de `casos`, `atualizacoes`, `lotes` e `controle.ultima_rodada` a cada
   chamada. O item mais antigo esperando pega qualquer causa de fila parada, inclusive a rodada que "dá certo" sem

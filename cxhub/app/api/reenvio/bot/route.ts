@@ -1,5 +1,5 @@
 import { after, NextRequest, NextResponse } from '../../../../../api/next-server';
-import { checarOutroTipo, pedeChecagemCruzada, pedeRetentarSemCobertura, pedeTravaChargeback } from '../../../../../api/checagemCruzada';
+import { checarOutroTipo, pedeChecagemCruzada, pedeEsperaDeSaldo, pedeRetentarSemCobertura, pedeTravaChargeback } from '../../../../../api/checagemCruzada';
 import { emailDeQuemChama } from '../../../../../api/quemChama';
 import { anotarSaude } from '../../../../../api/saude/registro';
 import type { NormalizedOrder } from '../../../../shared/types/index';
@@ -965,6 +965,8 @@ export async function POST(request: NextRequest): Promise<NextResponse<SheetsApp
             token: serviceToken,
             testMode,
             travaChargeback,
+            // A espera de saldo (2026-12-15): só quem pede. O `WAITING_STOCK` não é `API_ERROR`, então não é repostado.
+            esperaDeSaldo: pedeEsperaDeSaldo(body),
             timeoutMs: tetoWebhookBot(),
             idSolicitacao: requestId,
             prazoFila: prazoDaFila(),
