@@ -810,6 +810,9 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
     não é `API_ERROR` e não é repostado.
   - **O que mudou em `shared/lib/cosmos/erpDoReenvio.ts`:** o `motivo_atraso` do travado sem saldo começa com
     "Esperando Cosmos liberar saldo", para o Metabase mostrar que o reenvio espera (o caso segue Cancelado).
+  - **O teto da troca do SKU (v53, no mesmo dia):** a troca inteira (o Data Mart e as leituras no Cosmos) ganhou teto
+    próprio de 4 s, contado do início (`TETO_DA_TROCA_DE_SKU_MS`, em `skuAtual.ts`), dentro do da conferência. Na v52,
+    um reenvio da Kokeshi esperou o Data Mart 12 s.
   - **Fora do `cxhub/`:** a guarda e a rodada do cron (`api/esperaDeSaldo.ts`, com a tabela `espera_de_saldo`, ligadas no
     `worker.ts`), o `acompanharNoErp` (`api/erpDoCosmos.ts`: o reenvio criado depois da espera entra na conferência do
     ERP), o `sqlForaDaEspera` e a reescrita da linha de outra origem (`api/conferenciaDoCosmos.ts`: o "a conferir" não
@@ -904,7 +907,8 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
   - `reenvios/cosmosResend.test.ts`, 7 casos: o −0,01 vira `0.00` com o aviso, e o resto passa como veio;
   - `integration/api-reenvio-bot-alertas.test.ts`, 1 caso: o `OUT_OF_STOCK` volta como veio, sem repostar nem avisar.
 - O SKU atual, a entrega completa e a espera de saldo (2026-12-15, v52):
-  - novo `reenvios/skuAtual.test.ts` (17 casos): o SQL pela variante, os pares do Data Mart sem repetir, a By Samia como
+  - novo `reenvios/skuAtual.test.ts` (17 casos na v52, mais 2 na v53: o teto de 4 s com um prazo maior, e o Data Mart
+    que gasta o teto sem perguntar ao Cosmos): o SQL pela variante, os pares do Data Mart sem repetir, a By Samia como
     `by_samia`, o GC sem consulta, o Data Mart fora e o prazo acabado (segue como veio), o SKU atual ativo no Cosmos (e
     o inativo, o de outro SKU, o Cosmos fora, sem token), a troca no corpo e no texto da linha (palavra inteira) e a
     `dadoDeEntregaQueFalta` (o número e o bairro opcionais, o telefone com +55);

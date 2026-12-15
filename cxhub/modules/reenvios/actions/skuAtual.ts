@@ -31,6 +31,13 @@ const LOG = '[SKU atual]';
 const JANELA_DAS_VENDAS_DIAS = 120;
 /** O mínimo de vendas com o SKU novo na variante, para um SKU de passagem (o KS03020) não valer como o atual. */
 const MINIMO_DE_VENDAS = 2;
+/**
+ * O teto da troca inteira (o Data Mart e as leituras no Cosmos), contado do início, que é junto do dedup (v53,
+ * 2026-12-15). Com o teto da conferência (12 s), um reenvio da Kokeshi esperou 12 s pelo Data Mart e levou 14 s: as
+ * variantes mais vendidas têm dezenas de milhares de linhas na janela, e o índice em `variant_id` não evita ler cada uma.
+ * Com o cache quente a consulta leva ~0,2 s; frio, passa do teto, e o reenvio segue como veio, como em toda falha.
+ */
+export const TETO_DA_TROCA_DE_SKU_MS = 4_000;
 /** Cada leitura de produto no Cosmos: a busca por SKU responde em menos de 1 s. */
 const TETO_DA_LEITURA_NO_COSMOS_MS = 5_000;
 /** O mínimo que precisa sobrar do prazo para começar uma leitura. */
@@ -165,13 +172,14 @@ export async function trocasDeSkuDoPedido(
     deps: DepsDoSkuAtual = {},
 ): Promise<TrocaDeSku[]> {
     if (!token || !numeroPedido) return [];
-    const renomeados = await skusRenomeadosDoPedido(brand, numeroPedido, prazo, deps);
+    const ate = Math.min(prazo, (deps.agora ?? Date.now)() + TETO_DA_TROCA_DE_SKU_MS);
+    const renomeados = await skusRenomeadosDoPedido(brand, numeroPedido, ate, deps);
     if (!renomeados?.length) return [];
     const trocas: TrocaDeSku[] = [];
     for (const par of renomeados) {
         const [antigos, atuais] = await Promise.all([
-            produtosDoSku(brand, par.de, token, prazo, deps),
-            produtosDoSku(brand, par.para, token, prazo, deps),
+            produtosDoSku(brand, par.de, token, ate, deps),
+            produtosDoSku(brand, par.para, token, ate, deps),
         ]);
         const deIds = (antigos ?? []).filter((p) => mesmoSku(p.sku, par.de)).map((p) => p.id);
         const atual = (atuais ?? []).find((p) => mesmoSku(p.sku, par.para) && p.active);

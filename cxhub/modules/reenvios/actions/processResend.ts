@@ -262,8 +262,8 @@ export async function processResend(input: ProcessResendInput): Promise<{ body: 
         : null;
     // A trava do chargeback (2026-12-04), só para quem pede: também junto do dedup (as duas só leem). Nunca lança.
     const chargeback = input.travaChargeback && data.numeroPedido ? travaDoChargeback(brand, data.numeroPedido.trim()) : null;
-    // O SKU renomeado na Shopify (2026-12-15, `skuAtual.ts`), também junto do dedup e no teto da conferência: só lê, e
-    // nunca lança. Sem conferir, o reenvio segue como veio.
+    // O SKU renomeado na Shopify (2026-12-15, `skuAtual.ts`), também junto do dedup, com teto próprio de 4 s contado
+    // daqui (v53), dentro do da conferência: só lê, e nunca lança. Sem conferir, o reenvio segue como veio.
     const trocasDeSku = executar && temOrganizacaoNoCosmos(brand)
         ? trocasDeSkuDoPedido(brand, data.numeroPedido, token, prazoDaConferencia(prazo))
         : null;

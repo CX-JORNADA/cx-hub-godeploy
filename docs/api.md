@@ -334,8 +334,10 @@ quer dizer "registrado, não repita", e o chamador depende disso.
     O SKU atual precisa existir ativo no catálogo do Cosmos (`GET /organizations/{org}/products?sku=`, até 5 s); o
     `product_id` da remessa é trocado, o `produtoReenviar` da linha também, e os comentários levam "[CXHub] SKU antigo
     trocado pelo atual (a variante da Shopify mudou de SKU): <antigo> → <atual>". Roda junto da busca do chargeback,
-    dentro do prazo da conferência; sem resposta, o reenvio segue com os SKUs do pedido, com o motivo no log
-    (`[SKU atual]`). Fica de fora o que não tem variante própria no pedido: o componente de kit e o pedido GC.
+    com teto de 4 s para a troca inteira (o Data Mart e o Cosmos), contado do início (v53: com o teto da conferência,
+    de 12 s, um reenvio da Kokeshi esperou o Data Mart 12 s em 15/12; as variantes mais vendidas têm dezenas de
+    milhares de linhas na janela, e a consulta vai de ~0,2 s com o cache quente a mais de 12 s com ele frio). Sem
+    resposta, o reenvio segue com os SKUs do pedido, com o motivo no log (`[SKU atual]`). Fica de fora o que não tem variante própria no pedido: o componente de kit e o pedido GC.
     Código: `cxhub/modules/reenvios/actions/skuAtual.ts`;
   - **o nome, o telefone e o endereço de entrega:** sem o nome, o telefone com DDD (10 dígitos ou mais), a rua, a
     cidade e a UF ou o CEP de 8 dígitos, o ERP recusa ("telefone em branco"). O `executarNoCosmos` confere o corpo antes

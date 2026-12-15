@@ -120,6 +120,42 @@ describe('o SKU atual (2026-12-15)', () => {
             expect(await trocasDeSkuDoPedido('kokeshi', 'SH1953171KS', 'token', PRAZO, { consultar, fetch: f, agora: () => AGORA })).toEqual([]);
         });
 
+        it('o teto da troca é 4 s desde o início, mesmo com prazo maior (v53): o Data Mart e o Cosmos recebem só o que sobra dele', async () => {
+            let agora = AGORA;
+            const consultar = vi.fn(async () => {
+                agora += 1_500; // o Data Mart levou 1,5 s
+                return [['KS03009', 'KS03044']];
+            });
+            const timeouts: number[] = [];
+            const original = globalThis.setTimeout;
+            vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: () => void, ms?: number) => {
+                timeouts.push(ms ?? 0);
+                return original(fn, ms);
+            }) as typeof setTimeout);
+            const f = cosmosComProdutos({
+                KS03009: [{ id: 11, sku: 'KS03009', active: true }],
+                KS03044: [{ id: 22, sku: 'KS03044', active: true }],
+            });
+
+            const trocas = await trocasDeSkuDoPedido('kokeshi', 'SH1953171KS', 'token', AGORA + 12_000, { consultar, fetch: f, agora: () => agora });
+
+            expect(trocas).toHaveLength(1);
+            expect(consultar).toHaveBeenCalledWith(expect.any(String), { timeoutMs: 4_000 });
+            expect(timeouts).toEqual([2_500, 2_500]);
+        });
+
+        it('o Data Mart que gasta os 4 s ⇒ nem pergunta ao Cosmos, e segue como veio', async () => {
+            let agora = AGORA;
+            const consultar = vi.fn(async () => {
+                agora += 4_000;
+                return [['KS03009', 'KS03044']];
+            });
+            const f = cosmosComProdutos({ KS03009: [{ id: 11, sku: 'KS03009', active: true }] });
+
+            expect(await trocasDeSkuDoPedido('kokeshi', 'SH1953171KS', 'token', AGORA + 12_000, { consultar, fetch: f, agora: () => agora })).toEqual([]);
+            expect(f).not.toHaveBeenCalled();
+        });
+
         it('o Cosmos fora ⇒ nenhuma troca', async () => {
             const consultar = vi.fn().mockResolvedValue([['KS03009', 'KS03044']]);
             const f = vi.fn().mockRejectedValue(new TypeError('fetch failed')) as unknown as typeof fetch;
