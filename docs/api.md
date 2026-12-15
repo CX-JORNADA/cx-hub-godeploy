@@ -329,15 +329,18 @@ quer dizer "registrado, não repita", e o chamador depende disso.
     produtos ativos, e o reenvio que copiava o item do pedido levava o `product_id` do antigo; a loja do CD não tem mais
     variante com aquele SKU, e o `-R-n` travava. Nas 6 marcas do Cosmos, a rota procura no Data Mart
     (`gold.shopify_order_items`, pelo `order_id` do pedido em `gold.fct_shopify_orders`) os itens cuja **variante**
-    vende hoje com outro SKU: vale o SKU da venda mais recente da mesma `variant_id`, quando ele tem pelo menos 2 vendas
-    nos últimos 120 dias (o KS03020 passou 2 dias na variante do sabonete e é outro produto). Nunca pelo texto do SKU.
+    tem hoje outro SKU no catálogo da Shopify (`raw.shopify_products`, uma linha por variante, a `variant_id` como chave
+    primária, extraído todo dia, com as 6 marcas). Nunca pelo texto do SKU. Até a v53, o SKU de hoje era deduzido das
+    vendas da variante (a venda mais recente, com pelo menos 2 vendas em 120 dias), e a consulta passava de 12 s com o
+    cache frio (as variantes mais vendidas têm dezenas de milhares de linhas na janela): os dois primeiros reenvios com
+    automação da v52 estouraram o teto. O catálogo responde em ~20 ms (v54). O SKU errado que a marca põe na variante
+    por uns dias (o KS03020, o Sérum Booster, passou 2 dias na do sabonete) vale enquanto estiver no catálogo.
     O SKU atual precisa existir ativo no catálogo do Cosmos (`GET /organizations/{org}/products?sku=`, até 5 s); o
     `product_id` da remessa é trocado, o `produtoReenviar` da linha também, e os comentários levam "[CXHub] SKU antigo
     trocado pelo atual (a variante da Shopify mudou de SKU): <antigo> → <atual>". Roda junto da busca do chargeback,
     com teto de 4 s para a troca inteira (o Data Mart e o Cosmos), contado do início (v53: com o teto da conferência,
-    de 12 s, um reenvio da Kokeshi esperou o Data Mart 12 s em 15/12; as variantes mais vendidas têm dezenas de
-    milhares de linhas na janela, e a consulta vai de ~0,2 s com o cache quente a mais de 12 s com ele frio). Sem
-    resposta, o reenvio segue com os SKUs do pedido, com o motivo no log (`[SKU atual]`). Fica de fora o que não tem variante própria no pedido: o componente de kit e o pedido GC.
+    de 12 s, um reenvio da Kokeshi esperou o Data Mart 12 s em 15/12). Sem resposta, o reenvio segue com os SKUs do
+    pedido, com o motivo no log (`[SKU atual]`). Fica de fora o que não tem variante própria no pedido: o componente de kit e o pedido GC.
     Código: `cxhub/modules/reenvios/actions/skuAtual.ts`;
   - **o nome, o telefone e o endereço de entrega:** sem o nome, o telefone com DDD (10 dígitos ou mais), a rua, a
     cidade e a UF ou o CEP de 8 dígitos, o ERP recusa ("telefone em branco"). O `executarNoCosmos` confere o corpo antes

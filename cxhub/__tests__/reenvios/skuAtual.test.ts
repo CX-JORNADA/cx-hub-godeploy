@@ -34,15 +34,16 @@ describe('o SKU atual (2026-12-15)', () => {
     });
 
     describe('sqlDosSkusRenomeados', () => {
-        it('acha o pedido pelo order_number, por índice, e compara o SKU do item com o da venda mais recente da variante', () => {
-            const sql = sqlDosSkusRenomeados('kokeshi', '1953171');
+        it('acha o pedido pelo order_number, por índice, e compara o SKU do item com o do catálogo atual, pela variante (v54)', () => {
+            const sql = sqlDosSkusRenomeados('kokeshi', '926558');
 
-            expect(sql).toContain("from gold.fct_shopify_orders where brand = 'kokeshi' and order_number = 1953171");
-            expect(sql).toContain('i.variant_id = d.variant_id');
-            expect(sql).toContain("interval '120 days'");
-            expect(sql).toContain('order by max(i.created_at) desc limit 1');
-            // O SKU de passagem (o KS03020 na variante do sabonete) não vale: pelo menos 2 vendas.
-            expect(sql).toContain('u.vendas >= 2');
+            expect(sql).toContain("from gold.fct_shopify_orders where brand = 'kokeshi' and order_number = 926558");
+            // A variante pela chave primária do catálogo, nunca pelo texto do SKU.
+            expect(sql).toContain("join raw.shopify_products p on p.variant_id = d.variant_id and p.brand = 'kokeshi'");
+            expect(sql).toContain('upper(trim(p.sku)) <> upper(trim(d.sku))');
+            // Nada da regra das vendas de 120 dias, que passava de 12 s com o cache frio.
+            expect(sql).not.toContain('interval');
+            expect(sql).not.toContain('lateral');
         });
     });
 

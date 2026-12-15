@@ -813,6 +813,9 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
   - **O teto da troca do SKU (v53, no mesmo dia):** a troca inteira (o Data Mart e as leituras no Cosmos) ganhou teto
     próprio de 4 s, contado do início (`TETO_DA_TROCA_DE_SKU_MS`, em `skuAtual.ts`), dentro do da conferência. Na v52,
     um reenvio da Kokeshi esperou o Data Mart 12 s.
+  - **O SKU atual pelo catálogo (v54, no mesmo dia):** o `sqlDosSkusRenomeados` lê o SKU de hoje da variante em
+    `raw.shopify_products` (a `variant_id` como chave primária, ~20 ms), no lugar da regra das vendas de 120 dias, que
+    passava de 12 s com o cache frio nos dois primeiros reenvios com automação da v52.
   - **Fora do `cxhub/`:** a guarda e a rodada do cron (`api/esperaDeSaldo.ts`, com a tabela `espera_de_saldo`, ligadas no
     `worker.ts`), o `acompanharNoErp` (`api/erpDoCosmos.ts`: o reenvio criado depois da espera entra na conferência do
     ERP), o `sqlForaDaEspera` e a reescrita da linha de outra origem (`api/conferenciaDoCosmos.ts`: o "a conferir" não
@@ -908,7 +911,7 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
   - `integration/api-reenvio-bot-alertas.test.ts`, 1 caso: o `OUT_OF_STOCK` volta como veio, sem repostar nem avisar.
 - O SKU atual, a entrega completa e a espera de saldo (2026-12-15, v52):
   - novo `reenvios/skuAtual.test.ts` (17 casos na v52, mais 2 na v53: o teto de 4 s com um prazo maior, e o Data Mart
-    que gasta o teto sem perguntar ao Cosmos): o SQL pela variante, os pares do Data Mart sem repetir, a By Samia como
+    que gasta o teto sem perguntar ao Cosmos; na v54, o caso do SQL passou a conferir o catálogo pela variante): o SQL pela variante, os pares do Data Mart sem repetir, a By Samia como
     `by_samia`, o GC sem consulta, o Data Mart fora e o prazo acabado (segue como veio), o SKU atual ativo no Cosmos (e
     o inativo, o de outro SKU, o Cosmos fora, sem token), a troca no corpo e no texto da linha (palavra inteira) e a
     `dadoDeEntregaQueFalta` (o número e o bairro opcionais, o telefone com +55);

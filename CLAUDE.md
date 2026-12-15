@@ -202,11 +202,11 @@ O contrato é o da Vercel: os mesmos caminhos, métodos, corpos e respostas de s
   - **o desconto negativo** vai ao Cosmos como `0.00`, sempre (`descontoDoReenvio`, em `cosmosResend.ts`).
 - **O que o ERP do Cosmos recusava, conferido antes do `POST /resend` (decisão de 2026-12-15, v52, sem chave):**
   - **o SKU atual:** a marca renomeia o SKU de uma variante da Shopify, o Cosmos guarda os dois produtos, e o reenvio
-    com o antigo travava. Nas 6 marcas do Cosmos, o SKU do item é trocado pelo da venda mais recente da **mesma
-    `variant_id`** no Data Mart (pelo menos 2 vendas em 120 dias), só se ele existe ativo no Cosmos, com a nota
-    `[CXHub] SKU antigo trocado pelo atual…` (`skuAtual.ts`). Nunca compare pelo texto do SKU (o KS03020 passou 2 dias
-    na variante do sabonete e é outro produto). Kit e GC ficam como vieram; sem resposta em 4 s (o teto da troca
-    inteira, v53), segue como veio;
+    com o antigo travava. Nas 6 marcas do Cosmos, o SKU do item é trocado pelo que a **mesma `variant_id`** tem hoje
+    no catálogo da Shopify (`raw.shopify_products` do Data Mart, pela chave primária, desde a v54), só se ele existe
+    ativo no Cosmos, com a nota `[CXHub] SKU antigo trocado pelo atual…` (`skuAtual.ts`). Nunca compare pelo texto do
+    SKU. Não volte a deduzir o SKU das vendas da variante: a consulta passava de 12 s com o cache frio. Kit e GC ficam
+    como vieram; sem resposta em 4 s (o teto da troca inteira, v53), segue como veio;
   - **a entrega completa:** sem o nome, o telefone com DDD, a rua, a cidade e a UF ou o CEP, o Cosmos não é chamado
     (`dadoDeEntregaQueFalta`): a tela recebe `API_ERROR` "Falta <dado>…", e o bot registra sem automação com
     `ERP_REFUSED`.

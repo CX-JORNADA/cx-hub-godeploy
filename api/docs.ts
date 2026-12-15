@@ -480,8 +480,8 @@ const GUIA_HTML = `
         segue com o <code>OUT_OF_STOCK</code>.</td></tr>
       <tr><td>SKU antigo trocado pelo atual (reenvio e bot, desde 15/12/2026)</td><td>Quando a marca renomeia o SKU de uma
         variante da Shopify, o Cosmos guarda os dois produtos, e o reenvio com o antigo travava no ERP dele. Antes do Cosmos,
-        o servidor procura no Data Mart os itens do pedido cuja <strong>variante</strong> vende hoje com outro SKU (nunca
-        pelo texto do SKU) e, se o atual existe ativo no Cosmos, manda o atual, com a troca anotada nos comentários. Kits e
+        o servidor procura no Data Mart os itens do pedido cuja <strong>variante</strong> tem hoje outro SKU no catálogo
+        da Shopify (nunca pelo texto do SKU) e, se o atual existe ativo no Cosmos, manda o atual, com a troca anotada nos comentários. Kits e
         pedidos GC seguem como vieram.</td></tr>
       <tr><td>Telefone e endereço de entrega (reenvio e bot, desde 15/12/2026)</td><td>O ERP do Cosmos recusa o reenvio sem
         o nome, o telefone com DDD, a rua, a cidade e a UF ou o CEP, e ele ficava travado, sem NF. Sem um deles, o servidor

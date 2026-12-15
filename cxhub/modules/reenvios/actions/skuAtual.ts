@@ -13,10 +13,14 @@ import type { ResendSubmissionData } from '../types/index';
  * `product_id` do antigo. O Cosmos cria o `-R-n`, e o ERP dele (a loja Shopify do CD) o recusa: não há mais variante com
  * aquele SKU. Desde 08/12, todo reenvio com SKU antigo travava assim, sem NF.
  *
- * Como saber que mudou: pela **variante** do item no pedido original, nunca pelo texto do SKU. A variante que hoje vende
- * com outro SKU foi renomeada. O KS03020 passou 2 dias na variante do sabonete e é outro produto de verdade (o Sérum
- * Booster): por isso vale o SKU da venda mais recente da variante, e só com pelo menos 2 vendas nos últimos 120 dias.
- * A fonte é a `gold.shopify_order_items` do Data Mart.
+ * Como saber que mudou: pela **variante** do item no pedido original, nunca pelo texto do SKU. A variante cujo SKU no
+ * catálogo da Shopify é outro foi renomeada. A fonte é o catálogo atual, `raw.shopify_products` do Data Mart (uma linha
+ * por variante, a `variant_id` como chave primária; a extração roda todo dia), desde a v54: até a v53, o SKU de hoje era
+ * deduzido das vendas da variante em 120 dias, e a consulta passava de 12 s com o cache frio (as variantes mais vendidas
+ * têm dezenas de milhares de linhas). O catálogo responde em ~20 ms. O SKU errado que a marca põe na variante por uns
+ * dias (o KS03020, que é o Sérum Booster, passou 2 dias na do sabonete) valeria enquanto estiver no catálogo, como valia
+ * na regra das vendas: é a própria Shopify da loja dizendo aquilo. A conferência no Cosmos só barra o SKU que não existe
+ * ativo lá.
  *
  * Fica de fora o que não tem variante no pedido: o componente de kit (o kit é uma variante só) e o pedido GC, que não
  * vem da Shopify da marca. Esses seguem como vieram.
@@ -27,15 +31,10 @@ import type { ResendSubmissionData } from '../types/index';
  */
 
 const LOG = '[SKU atual]';
-/** A janela das vendas que dizem qual é o SKU de hoje da variante. */
-const JANELA_DAS_VENDAS_DIAS = 120;
-/** O mínimo de vendas com o SKU novo na variante, para um SKU de passagem (o KS03020) não valer como o atual. */
-const MINIMO_DE_VENDAS = 2;
 /**
  * O teto da troca inteira (o Data Mart e as leituras no Cosmos), contado do início, que é junto do dedup (v53,
- * 2026-12-15). Com o teto da conferência (12 s), um reenvio da Kokeshi esperou 12 s pelo Data Mart e levou 14 s: as
- * variantes mais vendidas têm dezenas de milhares de linhas na janela, e o índice em `variant_id` não evita ler cada uma.
- * Com o cache quente a consulta leva ~0,2 s; frio, passa do teto, e o reenvio segue como veio, como em toda falha.
+ * 2026-12-15). Com o teto da conferência (12 s), um reenvio da Kokeshi esperou 12 s pelo Data Mart e levou 14 s. Sem
+ * resposta no teto, o reenvio segue como veio, como em toda falha.
  */
 export const TETO_DA_TROCA_DE_SKU_MS = 4_000;
 /** Cada leitura de produto no Cosmos: a busca por SKU responde em menos de 1 s. */
@@ -64,8 +63,8 @@ export interface DepsDoSkuAtual {
 }
 
 /**
- * Os itens do pedido original cuja variante vende hoje com outro SKU. O pedido é achado pelo `order_number`, por índice,
- * como em `sqlDoPedidoDaShopify`; o SKU de hoje é o da venda mais recente da variante na janela.
+ * Os itens do pedido original cuja variante tem hoje outro SKU no catálogo da Shopify. O pedido é achado pelo
+ * `order_number`, por índice, como em `sqlDoPedidoDaShopify`; a variante, pela chave primária do catálogo.
  */
 export function sqlDosSkusRenomeados(marcaNoDataMart: string, numero: string): string {
     const marca = literalSql(marcaNoDataMart);
@@ -74,15 +73,10 @@ export function sqlDosSkusRenomeados(marcaNoDataMart: string, numero: string): s
   where i.order_id = (select order_id from gold.fct_shopify_orders where brand = ${marca} and order_number = ${numero} order by order_id desc limit 1)
     and i.variant_id is not null and coalesce(trim(i.sku), '') <> ''
 )
-select d.sku as sku_do_pedido, u.sku as sku_atual
+select d.sku as sku_do_pedido, p.sku as sku_atual
 from do_pedido d
-join lateral (
-  select i.sku, max(i.created_at) as ultima, count(*) as vendas from gold.shopify_order_items i
-  where i.variant_id = d.variant_id and i.brand = ${marca} and coalesce(trim(i.sku), '') <> ''
-    and i.created_at >= now() - interval '${JANELA_DAS_VENDAS_DIAS} days'
-  group by i.sku order by max(i.created_at) desc limit 1
-) u on true
-where upper(trim(u.sku)) <> upper(trim(d.sku)) and u.vendas >= ${MINIMO_DE_VENDAS}`;
+join raw.shopify_products p on p.variant_id = d.variant_id and p.brand = ${marca}
+where coalesce(trim(p.sku), '') <> '' and upper(trim(p.sku)) <> upper(trim(d.sku))`;
 }
 
 const mesmoSku = (a: string, b: string) => a.trim().toUpperCase() === b.trim().toUpperCase();
