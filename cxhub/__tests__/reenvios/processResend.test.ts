@@ -252,6 +252,29 @@ describe('processResend (registro na fila do Metabase e na planilha)', () => {
             expect(planilhas).not.toHaveBeenCalled();
         });
 
+        it('travado no ERP (2026-12-15) ⇒ API_ERROR com o reenvio e o motivo, sem POST e sem registro', async () => {
+            recente.mockResolvedValue({
+                tipo: 'travado',
+                externalId: 'SH220183KS-R-1',
+                criadoEm: '2026-10-20T10:00:00-03:00',
+                motivo: { curto: 'desconto negativo', texto: 'Order creation failed: Discount code Percentage must be greater than or equal to 0', semSaldo: false },
+            });
+
+            const { body, status } = await processResend(base);
+
+            expect(status).toBe(200);
+            expect(body).toEqual({
+                code: 'API_ERROR',
+                message: 'O pedido já tem o reenvio SH220183KS-R-1, criado no Cosmos e travado no ERP (desconto negativo). '
+                    + 'Nenhum outro foi criado: um segundo sairia junto quando o primeiro fosse destravado. Peça ao Cosmos '
+                    + 'para destravar o SH220183KS-R-1 ou cancelá-lo; cancelado, peça de novo.',
+                sentToAPI: false,
+            });
+            expect(cosmos).not.toHaveBeenCalled();
+            expect(enfileirar).not.toHaveBeenCalled();
+            expect(planilhas).not.toHaveBeenCalled();
+        });
+
         it.each([
             ['sem automação', { data: SEM_AUTOMACAO }],
             ['no modo de teste', { testMode: true }],
@@ -955,17 +978,90 @@ describe('processResend (registro na fila do Metabase e na planilha)', () => {
             ));
         });
 
-        it('Cosmos recusou ⇒ "não realizado (Cosmos recusou: …)", com o texto do Cosmos nos comentários', async () => {
-            cosmosResponde(422, { error: 'SKU sem saldo: KIT-01' });
+        it('Cosmos recusou ⇒ "não realizado (Cosmos recusou: HTTP …)", com o texto do Cosmos nos comentários', async () => {
+            cosmosResponde(422, { error: 'Transportadora inválida' });
 
             const { body } = await processResend(TELA);
 
-            expect(body).toMatchObject({ code: 'OUT_OF_STOCK', reason: 'REGISTRADO_SEM_EXECUCAO', statusRegistrado: 'Reenvio não realizado (Cosmos recusou: sem saldo)' });
+            expect(body).toMatchObject({ code: 'API_ERROR', reason: 'REGISTRADO_SEM_EXECUCAO', statusRegistrado: 'Reenvio não realizado (Cosmos recusou: HTTP 422)' });
             expect(atualizar).toHaveBeenCalledWith('req-1', NAO_REALIZADO, PRAZO_PADRAO);
             expect(planilhas.mock.calls[0][0][0].linha).toEqual(linhaSemExecucao(
-                'Reenvio não realizado (Cosmos recusou: sem saldo)',
-                'Não foi possível reenviar: o SKU KIT-01 está sem saldo no Cosmos. Verifique o estoque ou solicite reenvio manual. Nenhum reenvio foi criado.',
+                'Reenvio não realizado (Cosmos recusou: HTTP 422)',
+                'O Cosmos recusou o reenvio: Transportadora inválida Nenhum reenvio foi criado.',
             ));
+        });
+
+        it('sem saldo na hora (2026-12-15) ⇒ OUT_OF_STOCK sem registro: nem fila nem planilha, mesmo com a falha registrada', async () => {
+            cosmosResponde(422, { error: 'SKU sem saldo: KIT-01' });
+
+            const { body, status } = await processResend(TELA);
+
+            expect(status).toBe(200);
+            expect(body).toEqual({
+                code: 'OUT_OF_STOCK',
+                message: 'Não foi possível reenviar: o SKU KIT-01 está sem saldo no Cosmos. Verifique o estoque ou solicite reenvio manual.',
+                sentToAPI: false,
+            });
+            expect(cosmos).toHaveBeenCalledTimes(1);
+            expect(enfileirar).not.toHaveBeenCalled();
+            expect(atualizar).not.toHaveBeenCalled();
+            expect(planilhas).not.toHaveBeenCalled();
+        });
+
+        it('nova tentativa sem saldo ⇒ a tentativa anterior fica como está (nada regravado)', async () => {
+            tentativa.mockResolvedValue(ANTERIOR);
+            cosmosResponde(422, { error: 'SKU sem saldo: KIT-01' });
+
+            const { body } = await processResend({ ...TELA, tentativaAnterior: 'caso-1' });
+
+            expect(body).toMatchObject({ code: 'OUT_OF_STOCK', sentToAPI: false });
+            expect(body).not.toHaveProperty('idSolicitacao');
+            expect(enfileirar).not.toHaveBeenCalled();
+            expect(atualizar).not.toHaveBeenCalled();
+            expect(planilhas).not.toHaveBeenCalled();
+        });
+
+        it('travado sem saldo (2026-12-15) ⇒ OUT_OF_STOCK sem POST e sem registro, mesmo com a falha registrada', async () => {
+            recente.mockResolvedValue({
+                tipo: 'travado',
+                externalId: 'SH220183KS-R-1',
+                criadoEm: '2026-12-11T19:10:00-03:00',
+                motivo: { curto: 'sem saldo no CD: KS03020 (CD-ES)', texto: 'SKU sem saldo: KS03020 (CD-ES)', semSaldo: true },
+            });
+
+            const { body, status } = await processResend(TELA);
+
+            expect(status).toBe(200);
+            expect(body).toEqual({
+                code: 'OUT_OF_STOCK',
+                message: 'O pedido já tem o reenvio SH220183KS-R-1, criado no Cosmos e travado no ERP (sem saldo no CD: KS03020 '
+                    + '(CD-ES)). Nenhum outro foi criado e nada foi registrado: o Cosmos tenta de novo a cada 3 h e o envia quando '
+                    + 'o saldo voltar. Se não der para esperar, peça ao Cosmos para cancelar o SH220183KS-R-1 e, cancelado, peça '
+                    + 'de novo com outro item.',
+                sentToAPI: false,
+            });
+            expect(cosmos).not.toHaveBeenCalled();
+            expect(enfileirar).not.toHaveBeenCalled();
+            expect(atualizar).not.toHaveBeenCalled();
+            expect(planilhas).not.toHaveBeenCalled();
+        });
+
+        it('reenvio travado no ERP ⇒ "não realizado (o … está travado no Cosmos)", sem POST, com a mensagem nos comentários', async () => {
+            recente.mockResolvedValue({ tipo: 'travado', externalId: 'SH220183KS-R-1', criadoEm: '2026-10-20T10:00:00-03:00', motivo: null });
+            const status = 'Reenvio não realizado (o SH220183KS-R-1 está travado no Cosmos)';
+            const mensagem = 'O pedido já tem o reenvio SH220183KS-R-1, criado no Cosmos e travado no ERP. Nenhum outro foi '
+                + 'criado: um segundo sairia junto quando o primeiro fosse destravado. Peça ao Cosmos para destravar o '
+                + 'SH220183KS-R-1 ou cancelá-lo; cancelado, peça de novo.';
+
+            const { body } = await processResend(TELA);
+
+            expect(body).toEqual({
+                code: 'API_ERROR', message: mensagem, sentToAPI: false, idSolicitacao: 'req-1', reason: 'REGISTRADO_SEM_EXECUCAO', statusRegistrado: status,
+            });
+            expect(cosmos).not.toHaveBeenCalled();
+            expect(casoEnfileirado().automacao).toBe(false);
+            expect(atualizar).toHaveBeenCalledWith('req-1', NAO_REALIZADO, PRAZO_PADRAO);
+            expect(planilhas.mock.calls[0][0][0].linha).toEqual(linhaSemExecucao(status, mensagem));
         });
 
         it('fila recusou ⇒ a linha vai assim mesmo (é o único registro), e a resposta diz para NÃO repetir', async () => {

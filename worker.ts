@@ -21,6 +21,7 @@ import { guardaDaCotacaoNoBanco } from "./api/cacheDaCotacao";
 import { CAMINHO_DA_CACHE, leitorComCache, rotaDaCacheDaRotaDados } from "./api/cacheDaRotaDados";
 import { guardaNoBanco, rodadaDosCatalogos } from "./api/cacheDoCatalogo";
 import { dependenciasDaConferencia, rodadaDaConferenciaDoCosmos } from "./api/conferenciaDoCosmos";
+import { dependenciasDoErpDoCosmos, rodadaDoErpDoCosmos } from "./api/erpDoCosmos";
 import { ehCaminhoDosDocs, servirDocs } from "./api/docs";
 import { transporteDaFilaNoWorker } from "./api/filaNoWorker";
 import { dependenciasDaRodadaNoBling, guardaDoBlingNoBanco, rodadaDosReenviosNoBling } from "./api/reenviosNoBling";
@@ -138,10 +139,12 @@ async function atender(request: Request, env: Env, deps: Dependencias, ctx: Cont
     if (caminho === CAMINHO_DA_RODADA && request.method === "POST") {
       // A rodada do lote pelo resumo dela: "OK", ou as etapas que falharam. A rodada que não rodou não conta.
       await anotarPelaResposta("fila_rodada", resposta, desfechoDaRodada);
-      // A rodada rodou (200, ou 500 com uma etapa que falhou): o "a conferir" no Cosmos e os reenvios pendentes no Bling,
-      // juntos e depois da resposta, para o cron não esperar o Cosmos nem o Bling. O 401, o 429 e o 503 não fazem nada.
+      // A rodada rodou (200, ou 500 com uma etapa que falhou): o "a conferir" no Cosmos, o reenvio travado no ERP do
+      // Cosmos e os reenvios pendentes no Bling, juntos e depois da resposta, para o cron não esperar o Cosmos nem o
+      // Bling. O 401, o 429 e o 503 não fazem nada.
       if (resposta.status === 200 || resposta.status === 500) {
         ctx?.waitUntil(rodadaDaConferenciaDoCosmos(dependenciasDaConferencia(deps.db)));
+        ctx?.waitUntil(rodadaDoErpDoCosmos(dependenciasDoErpDoCosmos(deps.db)));
         ctx?.waitUntil(rodadaDosReenviosNoBling(dependenciasDaRodadaNoBling(deps.db)));
       }
     }

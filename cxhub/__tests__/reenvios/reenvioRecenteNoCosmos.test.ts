@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
     reenvioNoCosmosDesde,
     reenvioRecenteNoCosmos,
+    reenviosDoPedidoNoCosmos,
     sqlDoReenvioNaIntelipost,
     notaDoReenvioExistente,
     TETO_DA_CONSULTA_AO_COSMOS_MS,
@@ -315,5 +316,140 @@ describe('reenvioNoCosmosDesde (só o Cosmos: a confirmação depois do POST sem
 
         expect(await reenvioNoCosmosDesde('kokeshi', numero, token, DESDE, PRAZO, { deps: d })).toMatchObject({ tipo: 'indefinido' });
         expect(f).not.toHaveBeenCalled();
+    });
+});
+
+// O reenvio travado no ERP barra um novo (decisão deste app em 2026-12-15): o SH1909662KS ficou com o R-1 e o R-2.
+describe('reenvioRecenteNoCosmos com o reenvio travado no ERP (ERP_DO_COSMOS)', () => {
+    /** O R-1 de um mês antes (fora das 24 h), travado no ERP, com o id para o detalhe. */
+    const TRAVADO = pedido('SH1909662KS-R-1', '2026-10-19T19:10:00-03:00', { id: 77, erp_status: 'integration_error' });
+    const DETALHE = { id: 77, erp_status: 'integration_error', invoice_error: 'SKU sem saldo: KS03020 (CD-ES)' };
+
+    /** A listagem e o detalhe do Cosmos, cada um pelo caminho dele. */
+    function cosmos(listagem: unknown[], detalhe: unknown = DETALHE, statusDoDetalhe = 200) {
+        return deps(async (url) => (String(url).includes('/orders?')
+            ? respostaJson(listagem)
+            : respostaJson(detalhe, statusDoDetalhe)));
+    }
+
+    beforeEach(() => {
+        vi.stubEnv('COSMOS_API_URL', COSMOS_URL);
+        vi.spyOn(console, 'log').mockImplementation(() => {});
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+        vi.unstubAllEnvs();
+    });
+
+    it('on: o travado de qualquer idade ⇒ travado, com o motivo lido no detalhe do pedido', async () => {
+        vi.stubEnv('ERP_DO_COSMOS', 'on');
+        const { d, f } = cosmos([TRAVADO]);
+
+        const r = await reenvioRecenteNoCosmos('kokeshi', '1909662', 'tok', PRAZO, AGORA, d);
+
+        expect(r).toEqual({
+            tipo: 'travado',
+            externalId: 'SH1909662KS-R-1',
+            criadoEm: '2026-10-19T19:10:00-03:00',
+            motivo: { curto: 'sem saldo no CD: KS03020 (CD-ES)', texto: 'SKU sem saldo: KS03020 (CD-ES)', semSaldo: true },
+        });
+        expect(f).toHaveBeenCalledTimes(2);
+        expect(String(f.mock.calls[1][0])).toBe(`${COSMOS_URL}/organizations/4/orders/77`);
+        expect(f.mock.calls[1][1]?.headers).toMatchObject({ Authorization: 'Bearer tok' });
+    });
+
+    it('on: o travado vale mais que um reenvio recente que seguiu (os dois sairiam)', async () => {
+        vi.stubEnv('ERP_DO_COSMOS', 'on');
+        const { d } = cosmos([TRAVADO, pedido('SH1909662KS-R-2', '2026-11-19T10:53:00-03:00', { id: 78, erp_status: 'waiting' })]);
+
+        const r = await reenvioRecenteNoCosmos('kokeshi', '1909662', 'tok', PRAZO, AGORA, d);
+
+        expect(r).toMatchObject({ tipo: 'travado', externalId: 'SH1909662KS-R-1' });
+    });
+
+    it('on: o detalhe que não responde não solta a trava, só tira o motivo', async () => {
+        vi.stubEnv('ERP_DO_COSMOS', 'on');
+        const { d } = cosmos([TRAVADO], { error: 'boom' }, 500);
+
+        const r = await reenvioRecenteNoCosmos('kokeshi', '1909662', 'tok', PRAZO, AGORA, d);
+
+        expect(r).toMatchObject({ tipo: 'travado', externalId: 'SH1909662KS-R-1', motivo: null });
+    });
+
+    it('on: sem o detalhe, o no_balance da listagem já diz que faltou saldo (o que decide não registrar)', async () => {
+        vi.stubEnv('ERP_DO_COSMOS', 'on');
+        const { d } = cosmos([{ ...TRAVADO, erp_status: 'no_balance' }], { error: 'boom' }, 500);
+
+        const r = await reenvioRecenteNoCosmos('kokeshi', '1909662', 'tok', PRAZO, AGORA, d);
+
+        expect(r).toMatchObject({ tipo: 'travado', motivo: { curto: 'sem saldo no CD', texto: '', semSaldo: true } });
+    });
+
+    it.each([
+        ['cancelado', { status: 'cancelled' }],
+        ['com canceled_at', { canceled_at: '2026-11-01T10:00:00-03:00' }],
+    ])('on: o travado %s não conta (fica como antes: nenhum, porque é de mais de 24 h)', async (_nome, extra) => {
+        vi.stubEnv('ERP_DO_COSMOS', 'on');
+        const { d, f } = cosmos([{ ...TRAVADO, ...extra }]);
+
+        expect(await reenvioRecenteNoCosmos('kokeshi', '1909662', 'tok', PRAZO, AGORA, d)).toEqual({ tipo: 'nenhum' });
+        expect(f).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['integrated', 'invoiced', 'waiting', undefined])('on: o reenvio com o erp_status %s não é travado', async (erpStatus) => {
+        vi.stubEnv('ERP_DO_COSMOS', 'on');
+        const { d } = cosmos([{ ...TRAVADO, erp_status: erpStatus }]);
+
+        expect(await reenvioRecenteNoCosmos('kokeshi', '1909662', 'tok', PRAZO, AGORA, d)).toEqual({ tipo: 'nenhum' });
+    });
+
+    it('simular (o padrão): fica tudo como antes, e o log diz o que barraria', async () => {
+        const { d, f } = cosmos([TRAVADO]);
+
+        const r = await reenvioRecenteNoCosmos('kokeshi', '1909662', 'tok', PRAZO, AGORA, d);
+
+        expect(r).toEqual({ tipo: 'nenhum' });
+        expect(f).toHaveBeenCalledTimes(1);
+        expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('simular — barraria o novo reenvio, porque o SH1909662KS-R-1'));
+    });
+
+    it('off: nem olha o ERP', async () => {
+        vi.stubEnv('ERP_DO_COSMOS', 'off');
+        const { d } = cosmos([TRAVADO]);
+
+        expect(await reenvioRecenteNoCosmos('kokeshi', '1909662', 'tok', PRAZO, AGORA, d)).toEqual({ tipo: 'nenhum' });
+        expect(console.warn).not.toHaveBeenCalled();
+    });
+});
+
+describe('reenviosDoPedidoNoCosmos (a listagem para a conferência do ERP no cron)', () => {
+    beforeEach(() => vi.stubEnv('COSMOS_API_URL', COSMOS_URL));
+    afterEach(() => vi.unstubAllEnvs());
+
+    it('os reenvios do pedido, cancelados inclusive, com o id e o erp_status', async () => {
+        const { d } = deps(async () => respostaJson([
+            pedido('SH1909662KS-R-1', '2026-12-11T19:10:00-03:00', { id: 77, erp_status: 'integration_error' }),
+            pedido('SH1909662KS-R-2', '2026-12-15T10:53:00-03:00', { id: 78, status: 'cancelled', erp_status: null }),
+            pedido('SH1909662KS', '2026-11-01T10:00:00-03:00', { origin: 'shopify' }),
+        ]));
+
+        const r = await reenviosDoPedidoNoCosmos('kokeshi', 'SH1909662KS', 'tok', 8_000, d.fetch);
+
+        expect(r).toEqual({
+            ok: true,
+            reenvios: [
+                { id: 77, externalId: 'SH1909662KS-R-1', criadoEm: '2026-12-11T19:10:00-03:00', cancelado: false, erpStatus: 'integration_error' },
+                { id: 78, externalId: 'SH1909662KS-R-2', criadoEm: '2026-12-15T10:53:00-03:00', cancelado: true, erpStatus: null },
+            ],
+        });
+    });
+
+    it('o Cosmos que não responde ⇒ ok: false com o motivo', async () => {
+        const { d } = deps(async () => respostaJson({ error: 'x' }, 503));
+
+        expect(await reenviosDoPedidoNoCosmos('kokeshi', 'SH1909662KS', 'tok', 8_000, d.fetch))
+            .toEqual({ ok: false, motivo: 'o Cosmos respondeu HTTP 503' });
     });
 });

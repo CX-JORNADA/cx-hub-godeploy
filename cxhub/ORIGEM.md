@@ -749,6 +749,43 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
     nos casos que não falam dela), `reenvios/processResend` (a porta), `reenvios/buildBotResendData` (os nomes e o
     pedido da Logan), `integration/api-reenvio-bot-cotacao` (a troca) e, fora do `cxhub/`, `testes/cacheDaCotacao` (a
     Logan guardada na memória).
+- **O reenvio travado no ERP do Cosmos (2026-12-15, pedido do usuário: "fazer o bloqueio … quando o cosmos retorna sem
+  saldo, mostra que não foi realizado com o motivo do problema, ao invés de retornar 'Realizado' pelo cxhub"):** o
+  SH1909662KS aparecia "Realizado (automação)" sem NF, romaneio nem rastreio. O Cosmos cria o `-R-n` no `POST /resend`
+  e só o leva ao ERP no job de 10 em 10 min, onde ele travou (o R-1 no desconto de −0,01; o R-2, pedido 4 dias depois,
+  no sem saldo). Em 15/12 eram 58 reenvios travados, 12 do CX Hub. O CX Hub não sabe do ERP na resposta, então a trava
+  vai antes do `POST` e a correção do status vai ao cron. Atrás da chave `ERP_DO_COSMOS` (`simular` por padrão). As
+  regras, os números e o porquê estão em `docs/api.md`.
+  - **Arquivo novo:** `shared/lib/cosmos/erpDoReenvio.ts`: a chave (`modoDoErpDoCosmos`), os `erp_status` travados e
+    aceitos, o motivo curto do `invoice_error` (`motivoDoErp`, com os erros vistos em 15/12), o texto sem dado de
+    cliente (`semDadoPessoal`), a mensagem da trava, o `motivo_atraso` e a leitura do detalhe do pedido
+    (`lerErroDoReenvio`, `GET /orders/{id}`). Server-only, fora do barrel.
+  - **O que mudou em `modules/reenvios/actions/reenvioRecenteNoCosmos.ts`:** a listagem lê o `id` e o `erp_status`, e a
+    consulta antes do `POST` devolve `travado` (o tipo `ReenvioAntesDoPost`) quando o pedido tem um reenvio travado e não
+    cancelado, de qualquer idade, com o motivo lido em até 3 s. O travado vale mais que o `existe`. Em `simular`, só o
+    log; em `off`, nada. Também a `reenviosDoPedidoNoCosmos`, a listagem para o cron. O `reenvioNoCosmosDesde` não mudou.
+  - **O que mudou em `modules/reenvios/actions/processResend.ts`:** o `travado` não chega ao `POST`: `API_ERROR` sem
+    envio, com a mensagem da trava, pelo `semExecucao` (com `REGISTRAR_FALHA_DA_TELA=on`, "Reenvio não realizado (o
+    <SH…-R-n> está travado no Cosmos)"). No bot, o `API_ERROR` sem envio já vira o registro sem automação com
+    `ERP_REFUSED`: nenhum `reason` novo para o Typebot.
+  - **A falta de saldo sem registro (no mesmo dia, pedido do usuário: "no caso do sem saldo ele não deve nem ir para a
+    planilha e nem para o Metabase também"):** o `MotivoDoErp` ganhou o `semSaldo` (o `no_balance` da listagem basta
+    quando o detalhe não responde), e o `erpDoReenvio.ts`, a `mensagemDoReenvioSemSaldo`. No `processResend.ts`, o
+    travado sem saldo e o `OUT_OF_STOCK` do Cosmos na hora voltam pela `semRegistroPorFaltaDeSaldo`: o `OUT_OF_STOCK` sem
+    `reason`, sem fila nem planilha, também com `REGISTRAR_FALHA_DA_TELA=on` (antes, a tela registrava "Reenvio não
+    realizado (Cosmos recusou: sem saldo)"; o status da recusa agora diz só o HTTP). No bot, o `OUT_OF_STOCK` já voltava
+    sem regravar, e o travado sem saldo passa a voltar assim também. A conferência do cron não muda: o caso que o Cosmos
+    criou já está na fila desde a criação, e o travado sem saldo vira Cancelado como os outros.
+  - **O que mudou em `modules/reenvios/actions/cosmosResend.ts`:** o `discount_amount` negativo vai `0.00`
+    (`descontoDoReenvio`, com aviso no log). Vale sempre, sem a chave.
+  - **Fora do `cxhub/`:** a conferência no cron do lote (`api/erpDoCosmos.ts`, ligada no `worker.ts`), com a tabela
+    `erp_dos_reenvios` no `env.DB`: o caso travado vira Cancelado com "CX Hub" e o motivo no `motivo_atraso`, e o
+    destravado volta a Pendente com "Automação".
+  - **Testes:** `reenvios/reenvioRecenteNoCosmos` (a trava nos três modos, o cancelado, os `erp_status` que não travam, o
+    detalhe sem resposta, o `no_balance` sem detalhe e a listagem para o cron), `reenvios/processResend` (o `API_ERROR`
+    sem `POST`, o registro sem execução e a falta de saldo sem registro), `reenvios/cosmosResend` (o desconto),
+    `integration/api-reenvio-bot-alertas` (o `OUT_OF_STOCK` sem repostar) e, fora do `cxhub/`, `testes/erpDoCosmos` (a
+    rodada do cron e as regras puras).
 
 ## Testes
 
@@ -826,6 +863,18 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
   - novo `integration/api-reenvio-existente.test.ts` (7 casos): a rota com a fila e o Metabase falsos, a marca sem
     Cosmos com o bloqueio, o histórico da Kokeshi, o caso ainda na fila, a gold fora, os 400, o 503 sem o Metabase, o
     504 da raw e o 502 da fila.
+- O reenvio travado no ERP do Cosmos (2026-12-15):
+  - `reenvios/reenvioRecenteNoCosmos.test.ts`, 14 casos novos: o travado de qualquer idade com o motivo do detalhe (a
+    URL e o token), o travado acima de um recente que seguiu, o detalhe sem resposta (travado sem motivo, e o
+    `no_balance` sem detalhe, que já é sem saldo), o cancelado e o `canceled_at` fora, os `erp_status` que não travam, o
+    `simular` (como antes, com o log) e o `off`; e a `reenviosDoPedidoNoCosmos` (o cancelado inclusive, o original fora,
+    o 503);
+  - `reenvios/processResend.test.ts`, 5 casos novos: o `API_ERROR` com o motivo, sem `POST` e sem registro, o registro
+    sem execução com o status do travado, e a falta de saldo sem registro mesmo com a trava (o `OUT_OF_STOCK` na hora, a
+    nova tentativa sem saldo e o travado sem saldo). O caso da recusa do Cosmos registrada passou a usar uma recusa que
+    não é de saldo;
+  - `reenvios/cosmosResend.test.ts`, 7 casos: o −0,01 vira `0.00` com o aviso, e o resto passa como veio;
+  - `integration/api-reenvio-bot-alertas.test.ts`, 1 caso: o `OUT_OF_STOCK` volta como veio, sem repostar nem avisar.
 
 ## Atualizar para um commit novo do CX Hub
 

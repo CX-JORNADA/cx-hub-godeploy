@@ -273,6 +273,50 @@ quer dizer "registrado, não repita", e o chamador depende disso.
   - o pior caso da rota: 40 + 20 + 16 da fila + 25 da planilha = 101 s, abaixo dos 120 s e dos 125 s da Central.
 
   Código: `cxhub/app/api/sheets/append/route.ts` e `executarNoCosmos` em `processResend.ts`.
+- **O reenvio travado no ERP do Cosmos (2026-12-15, decisão deste app, atrás da chave `ERP_DO_COSMOS`, em `simular` por
+  padrão).** O `POST /resend` só cria o `-R-n`, com `erp_status = waiting`. O Cosmos o leva ao ERP depois, no job
+  `invoice_paid_orders`, de 10 em 10 min: a loja Shopify que é o ERP do CD-ES (ou o Protheus). É lá que o reenvio trava,
+  com `erp_status = integration_error` e o texto no `invoice_error`: o "SKU sem saldo" (a criação confere o saldo no CD do
+  pedido original, antes das regras de roteamento; o job confere no CD roteado), o produto sem variante na Shopify, o
+  desconto negativo, o telefone em branco e a Shopify sem resposta. O reenvio travado não tem NF, romaneio nem rastreio,
+  e a gold o mostrava "Realizado (automação)": o dbt casa o `-R-n` sem olhar o ERP. Em 15/12/2026 eram 58 reenvios
+  travados, 12 deles criados pelo CX Hub (o mais velho com 33 dias), e o SH1909662KS tinha o R-1 e o R-2 travados, que
+  sairiam juntos se destravados. O retry de 3 em 3 h do Cosmos só pega o sem saldo e o sem variante. Três mudanças:
+  - **o desconto nunca vai negativo:** o `buildCosmosResendBody` manda `0.00` no lugar do `discount_amount` < 0
+    (`descontoDoReenvio`, com aviso no log). O −0,01 do rateio dos preços travou 4 reenvios do CX Hub. Vale sempre, sem a
+    chave;
+  - **a trava antes do `POST`:** a consulta do reenvio que o pedido já tem (`reenvioRecenteNoCosmos`) olha também o
+    `erp_status` da listagem. Com um reenvio do pedido travado e não cancelado, **de qualquer idade**, nenhum outro é
+    criado: o `/api/sheets/append` responde `API_ERROR` "O pedido já tem o reenvio <SH…-R-n>, criado no Cosmos e travado no
+    ERP (<motivo>). Nenhum outro foi criado: …", e o bot registra sem automação com `ERP_REFUSED` (o caminho de sempre do
+    `API_ERROR`, sem `reason` novo para o Typebot). O motivo sai do `invoice_error`, num `GET /orders/{id}` de até 3 s; sem
+    ele, a trava vale igual, sem o motivo. Com `REGISTRAR_FALHA_DA_TELA=on`, a tela registra "Reenvio não realizado (o
+    <SH…-R-n> está travado no Cosmos)". O travado vale mais que um reenvio recente que seguiu: os dois sairiam.
+    **Travado sem saldo, nada é gravado** (decisão do usuário no mesmo dia: "no caso do sem saldo ele não deve nem ir para
+    a planilha e nem para o Metabase"): os dois respondem `OUT_OF_STOCK` ("… travado no ERP (sem saldo no CD: <SKU>).
+    Nenhum outro foi criado e nada foi registrado: o Cosmos tenta de novo a cada 3 h …"), sem fila, sem planilha e sem o
+    registro da falha da tela, e o bot não o regrava (ele só reposta o `API_ERROR`). O `no_balance` da listagem basta
+    para saber que é falta de saldo quando o detalhe não responde;
+  - **a conferência no cron do lote:** depois de cada rodada (200 ou 500), em segundo plano (`ctx.waitUntil`, teto de
+    25 s, junto do "a conferir"), o cron confere no Cosmos os casos de reenvio do CX Hub que o Cosmos criou (com a
+    automação, ou o "a conferir" achado), das 6 marcas, a partir de 5 min depois de criados. Até 15 por rodada, os de
+    conferência mais antiga primeiro, cada um no máximo a cada 9 min, por até 30 dias. A tabela `erp_dos_reenvios`, no
+    `env.DB`, guarda o que o Cosmos mostrou e o que o caso já diz, e segue depois que a fila apaga o caso (7 dias):
+    - **travado:** o caso vira não realizado, com `status_execucao` Cancelado e `responsavel_execucao` "CX Hub" (a marca do
+      "não realizado" da tela: só o Cancelado impede o dbt de casar o `-R-n` e mostrar Realizado). O motivo vai ao
+      `motivo_atraso` ("Reenvio <SH…-R-n> travado no ERP do Cosmos (<motivo>): <texto do Cosmos>", até 300 caracteres,
+      sem e-mail nem sequência de 8 dígitos ou mais), numa atualização à parte: se ela falhar, o status já está certo, e a
+      rodada seguinte a refaz. O motivo que muda (o sem saldo virou sem variante) é escrito de novo;
+    - **destravado** (o ERP aceitou depois): o caso volta a Pendente com "Automação", como o "a conferir" resolvido, e o
+      dbt o mostra Realizado. O `motivo_atraso` diz "… ficou travado no ERP do Cosmos até <dd/mm/aaaa>";
+    - **o ERP aceitou sem travar, o reenvio cancelado no Cosmos, ou nenhum reenvio 1 h depois do caso:** a conferência
+      termina sem escrever nada. Ainda esperando o ERP, ou o Cosmos sem resposta: a próxima rodada confere de novo.
+
+    O resultado vai ao log (`[ERP do Cosmos] {...}`), uma linha por caso que muda. Com `simular`, a trava e a conferência
+    só escrevem no log o que fariam ("simular — barraria…", "simular — viraria não realizado…"); com `off`, nem perguntam
+    ao Cosmos. A chave é lida a cada chamada. O Cancelado tira o caso dos indicadores e libera o dedup de 24 h: é a trava
+    que impede o segundo reenvio. Código: `cxhub/shared/lib/cosmos/erpDoReenvio.ts`, `reenvioRecenteNoCosmos.ts`,
+    `processResend.ts`, `cosmosResend.ts` e `api/erpDoCosmos.ts`.
 - **Pedidos da Gocreators (2026-11-27, decisão deste app).** Os pedidos da Gocreators estão na Shopify de cada marca
   com o nome `GC{n}{sigla}` (`GC104306BB`, `GC109828LC`), em Aua, Barbour's, Kokeshi, Lescent, Rituária e Yenzah, desde
   13/10/2026. Até a v24 o CX Hub reduzia o pedido aos dígitos em toda parte, e o GC achava o pedido errado: os dígitos
@@ -307,7 +351,10 @@ quer dizer "registrado, não repita", e o chamador depende disso.
   `REGISTRAR_FALHA_DA_TELA=on`, desligada por padrão).** Na Black, o Cosmos lento fez o `/api/sheets/append` barrar
   reenvios sem gravar nada. Com a trava:
   - **o que é registrado:** no reenvio das 6 marcas do Cosmos, o dedup do Cosmos sem resposta, a recusa do Cosmos, o
-    Cosmos sem resposta depois do `POST /resend` e o dedup fora do ar. O reenvio das marcas sem Cosmos (Ápice, Yenzah,
+    Cosmos sem resposta depois do `POST /resend` e o dedup fora do ar. A recusa por falta de saldo (`OUT_OF_STOCK`) fica
+    de fora desde 2026-12-15, a pedido do usuário ("no caso do sem saldo ele não deve nem ir para a planilha e nem para o
+    Metabase"): volta como sem a trava, sem fila nem planilha, e a tentativa anterior que a tela mandou fica como está
+    (`semRegistroPorFaltaDeSaldo`). O reenvio das marcas sem Cosmos (Ápice, Yenzah,
     Denavita, Gobeaute) fica de fora (2026-12-07): quem o executa é a operação, e a linha "não realizado" com a nota
     "Envie de novo pela Central" o tirava do fluxo e fazia a agente mandar de novo (o SH1840791AP ficou com 3 linhas).
     Nelas, a falha volta como sem a trava, sem gravar nada. No reembolso, os 422 (sem NF, GC
@@ -882,7 +929,7 @@ Como cada desfecho é medido (código em `api/saude/`):
 
 | Rota | Agenda | Situação |
 |---|---|---|
-| `POST /api/v1/interno/lote` (a fila e as edições do backoffice e, em segundo plano, o "a conferir" no Cosmos e os reenvios pendentes no Bling) | `*/10 * * * *` | Existe em `*/20`; passa a `*/10` com a versão da fila única |
+| `POST /api/v1/interno/lote` (a fila e as edições do backoffice e, em segundo plano, o "a conferir" no Cosmos, o reenvio travado no ERP do Cosmos e os reenvios pendentes no Bling) | `*/10 * * * *` | Existe em `*/20`; passa a `*/10` com a versão da fila única |
 | `POST /api/interno/rota-dados` (a cache da rota dados e, em segundo plano, a cópia do catálogo) | `*/5 * * * *` | Existe (v9) |
 
 Sem assinatura conferida, cada rota aceita no máximo uma chamada a cada 30 s. A trava é uma por rota, então os crons

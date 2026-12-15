@@ -1,4 +1,5 @@
 import { BRAND_TO_ORG_ID, type SupportedBrand } from '../../../shared/lib/constants';
+import { erpTravado, lerErroDoReenvio, modoDoErpDoCosmos, motivoDoErp, type MotivoDoErp } from '../../../shared/lib/cosmos/erpDoReenvio';
 import { BRAND_CODE_NA_INTELIPOST } from '../../../shared/lib/datamart/nfDaIntelipostServer';
 import { pedidoNaIntelipost } from '../../../shared/lib/intelipost/gateway';
 import { consultarDataMart, literalSql, METABASE_TIMEOUT_MS } from '../../../shared/lib/metabase/index';
@@ -22,6 +23,9 @@ import { matchResendsOfOrder } from './resendManagement';
  *   Intelipost recebe a remessa (15 min depois da criação, no SH1585904KS-R-1) e o Data Mart a copia (cerca de 1 h): acha
  *   o reenvio antigo, mas não o de minutos atrás, que é justamente o da repetição. Por isso, sem o reenvio no Data Mart,
  *   a resposta é `indefinido`, nunca `nenhum`: quem chama não cria nada, e repetir é seguro.
+ * - **reenvio do pedido travado no ERP e não cancelado, de qualquer idade** ⇒ `travado` (decisão deste app em
+ *   2026-12-15, com `ERP_DO_COSMOS=on`; em `simular` só vai ao log). Quem chama não cria outro: destravar o primeiro
+ *   mandaria duas caixas. Ver `shared/lib/cosmos/erpDoReenvio.ts`.
  *
  * **Nunca lança.** ⚠️ Server-only (usa o token do Cosmos e a chave do Metabase): fora do barrel.
  */
@@ -38,6 +42,17 @@ export type ReenvioRecente =
     | { tipo: 'nenhum' }
     | ({ tipo: 'existe' } & ReenvioNoCosmos)
     | { tipo: 'indefinido'; motivo: string };
+
+/** O reenvio vivo do pedido que o ERP recusou. `motivo` é `null` quando a leitura do `invoice_error` não respondeu. */
+export interface ReenvioTravado {
+    tipo: 'travado';
+    externalId: string;
+    criadoEm: string;
+    motivo: MotivoDoErp | null;
+}
+
+/** O que a consulta antes do `POST /resend` responde: as três de antes ou o reenvio travado. */
+export type ReenvioAntesDoPost = ReenvioRecente | ReenvioTravado;
 
 export interface DepsDoReenvioRecente {
     fetch?: typeof fetch;
@@ -56,6 +71,8 @@ export const TETO_DA_CONSULTA_AO_COSMOS_MS = 8_000;
 const TENTATIVAS_NO_COSMOS = 2;
 /** Abaixo disto a consulta nem sai, como na conferência (`pedidoServer.ts`). */
 const MIN_PRAZO_MS = 500;
+/** O teto da leitura do motivo do reenvio travado: sem ela a trava vale igual, só sem o motivo na mensagem. */
+const TETO_DO_MOTIVO_MS = 3_000;
 const LOG = '[Reenvio no Cosmos]';
 
 /** A nota que vai na frente das observações da linha quando o reenvio já existia, como as notas da conferência. */
@@ -93,7 +110,7 @@ export async function reenvioRecenteNoCosmos(
     prazo: number,
     agora: Date,
     deps: DepsDoReenvioRecente = {},
-): Promise<ReenvioRecente> {
+): Promise<ReenvioAntesDoPost> {
     try {
         return await procurar(brand, numeroPedido, token, prazo, agora, deps);
     } catch (erro) {
@@ -109,7 +126,7 @@ async function procurar(
     prazo: number,
     agora: Date,
     deps: DepsDoReenvioRecente,
-): Promise<ReenvioRecente> {
+): Promise<ReenvioAntesDoPost> {
     const busca = buscaDoPedido(brand, numeroPedido, token);
     // Sem pedido não há o que procurar, e sem token ou URL o `executarNoCosmos` recusa sozinho ("dados incompletos"),
     // sem chamar o Cosmos: nos dois casos, fica tudo como antes desta consulta.
@@ -125,7 +142,10 @@ async function procurar(
         if (restante < MIN_PRAZO_MS) break;
         const resposta = await consultarCosmos(url, token, Math.min(TETO_DA_CONSULTA_AO_COSMOS_MS, restante), deps.fetch ?? fetch);
         if (resposta.ok) {
-            const achado = maisRecente(matchResendsOfOrder(resposta.pedidos, id, brand), desde);
+            const doPedido = matchResendsOfOrder(resposta.pedidos, id, brand);
+            const travado = await reenvioTravado(brand, id, doPedido, token, prazo - relogio(), deps.fetch ?? fetch);
+            if (travado) return travado;
+            const achado = maisRecente(doPedido, desde);
             return achado ? { tipo: 'existe', externalId: achado.external_id, criadoEm: achado.created_at, fonte: 'cosmos' } : { tipo: 'nenhum' };
         }
         motivo = resposta.motivo;
@@ -207,6 +227,95 @@ interface PedidoListado {
     status?: unknown;
     canceled_at?: unknown;
     created_at: string;
+    /** O id interno, para o `GET /orders/{id}` (o detalhe traz o `invoice_error`) */
+    id?: unknown;
+    /** `waiting` ao nascer; `integration_error` quando o ERP recusou (ver `erpDoReenvio.ts`) */
+    erp_status?: unknown;
+}
+
+function cancelado(o: PedidoListado): boolean {
+    return o.status === 'cancelled' || Boolean(o.canceled_at);
+}
+
+/**
+ * O reenvio vivo do pedido que o ERP recusou (o mais recente, de qualquer idade), com o motivo, ou `null`. Só barra com
+ * `ERP_DO_COSMOS=on`; em `simular`, escreve no log o que barraria e devolve `null` (fica tudo como antes).
+ */
+async function reenvioTravado(
+    brand: SupportedBrand,
+    pedido: string,
+    reenvios: PedidoListado[],
+    token: string,
+    restante: number,
+    f: typeof fetch,
+): Promise<ReenvioTravado | null> {
+    const modo = modoDoErpDoCosmos();
+    if (modo === 'off') return null;
+    const travado = reenvios
+        .filter((o) => !cancelado(o) && erpTravado(o.erp_status))
+        .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
+    if (!travado) return null;
+    if (modo === 'simular') {
+        console.warn(`${LOG} pedido ${pedido} (${brand}): simular — barraria o novo reenvio, porque o ${travado.external_id} está `
+            + `travado no ERP (${String(travado.erp_status)})`);
+        return null;
+    }
+    const id = Number(travado.id);
+    const lido = Number.isInteger(id) && id > 0
+        ? await lerErroDoReenvio(brand, id, token, Math.min(TETO_DO_MOTIVO_MS, restante - MIN_PRAZO_MS), f)
+        : ({ ok: false, motivo: 'sem o id do reenvio' } as const);
+    // Sem o detalhe, o `no_balance` da listagem já basta para saber que faltou saldo (e decidir que nada é registrado).
+    const motivo = lido.ok
+        ? motivoDoErp(lido.invoiceError, lido.erpStatus ?? travado.erp_status)
+        : travado.erp_status === 'no_balance' ? motivoDoErp(null, travado.erp_status) : null;
+    console.warn(`${LOG} pedido ${pedido} (${brand}): o ${travado.external_id} está travado no ERP `
+        + `(${motivo ? motivo.curto : `sem o motivo: ${lido.ok ? '' : lido.motivo}`}) — nenhum outro reenvio será criado`);
+    return { tipo: 'travado', externalId: travado.external_id, criadoEm: travado.created_at, motivo };
+}
+
+/** Um reenvio do pedido como o Cosmos o lista, para a conferência do ERP no cron (`api/erpDoCosmos.ts`). */
+export interface ReenvioListado {
+    /** O id interno (`null` se a listagem não o trouxe) */
+    id: number | null;
+    externalId: string;
+    criadoEm: string;
+    cancelado: boolean;
+    erpStatus: string | null;
+}
+
+/**
+ * Todos os reenvios do pedido no Cosmos, cancelados inclusive, numa pergunta só. Para o cron que confere o ERP: lá o
+ * reenvio procurado já existe, e o Data Mart não sabe do ERP. **Nunca lança.**
+ */
+export async function reenviosDoPedidoNoCosmos(
+    brand: SupportedBrand,
+    numeroPedido: string | null | undefined,
+    token: string,
+    tetoMs: number,
+    f: typeof fetch = fetch,
+): Promise<{ ok: true; reenvios: ReenvioListado[] } | { ok: false; motivo: string }> {
+    const busca = buscaDoPedido(brand, numeroPedido, token);
+    if (!busca) return { ok: false, motivo: 'sem o pedido ou a URL do Cosmos' };
+    if (tetoMs < MIN_PRAZO_MS) return { ok: false, motivo: 'sem prazo para a consulta' };
+    try {
+        const resposta = await consultarCosmos(busca.url, token, tetoMs, f);
+        if (!resposta.ok) return { ok: false, motivo: resposta.motivo };
+        return {
+            ok: true,
+            reenvios: matchResendsOfOrder(resposta.pedidos, busca.id, brand).map((o) => {
+                const id = Number(o.id);
+                return {
+                    id: Number.isInteger(id) && id > 0 ? id : null,
+                    externalId: o.external_id,
+                    criadoEm: o.created_at,
+                    cancelado: cancelado(o),
+                    erpStatus: typeof o.erp_status === 'string' ? o.erp_status : null,
+                };
+            }),
+        };
+    } catch (erro) {
+        return { ok: false, motivo: `falha inesperada (${erro instanceof Error ? erro.message : String(erro)})`.slice(0, 200) };
+    }
 }
 
 type RespostaDoCosmos =
@@ -248,7 +357,7 @@ function ehPedidoListado(valor: unknown): valor is PedidoListado {
 /** O reenvio não cancelado mais recente criado desde `desde` e antes de `ate`, ou `null`. */
 function maisRecente(reenvios: PedidoListado[], desde: number, ate = Infinity): PedidoListado | null {
     const vivos = reenvios
-        .filter((o) => o.status !== 'cancelled' && !o.canceled_at)
+        .filter((o) => !cancelado(o))
         .map((o) => ({ o, criado: Date.parse(o.created_at) }))
         .filter(({ criado }) => Number.isFinite(criado) && criado >= desde && criado < ate)
         .sort((a, b) => b.criado - a.criado);

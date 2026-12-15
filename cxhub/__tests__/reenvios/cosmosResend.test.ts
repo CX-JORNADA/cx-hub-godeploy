@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { buildCosmosResendBody, interpretarErroCosmos } from '@modules/reenvios/actions/cosmosResend';
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import { buildCosmosResendBody, descontoDoReenvio, interpretarErroCosmos } from '@modules/reenvios/actions/cosmosResend';
 import { RESEND_DATA } from '../helpers/resend-fixtures';
 
 describe('buildCosmosResendBody', () => {
@@ -70,5 +70,25 @@ describe('interpretarErroCosmos', () => {
             code: 'API_ERROR',
             message: 'Ocorreu um erro ao se conectar ao servidor do Cosmos.',
         });
+    });
+});
+
+// O desconto negativo travava o reenvio no ERP do Cosmos (a Shopify do CD recusa), decisão deste app em 2026-12-15.
+describe('descontoDoReenvio (o desconto nunca vai negativo)', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it('o −0,01 do rateio vai como 0.00, e o aviso vai ao log', () => {
+        const aviso = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const dados = { ...RESEND_DATA, apiData: { ...RESEND_DATA.apiData!, discountAmount: '-0.01' } };
+
+        expect(buildCosmosResendBody(dados)?.order.discount_amount).toBe('0.00');
+        expect(aviso).toHaveBeenCalledWith(expect.stringContaining('desconto negativo (-0.01) trocado por 0.00'));
+    });
+
+    it.each(['0', '0.00', '5.00', '-0.00', 'abc', ''])('%j passa como veio', (valor) => {
+        const aviso = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+        expect(descontoDoReenvio(valor)).toBe(valor);
+        expect(aviso).not.toHaveBeenCalled();
     });
 });

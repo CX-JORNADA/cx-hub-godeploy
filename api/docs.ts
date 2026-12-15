@@ -454,6 +454,21 @@ const GUIA_HTML = `
         resposta do Cosmos em duas tentativas, vale a Intelipost do Data Mart, que só recebe o reenvio cerca de 1 h depois;
         sem ele lá, nada é criado nem registrado (<code>API_ERROR</code>), e repetir é seguro. Assim, repetir depois de
         "o reenvio PODE ter sido criado" não cria uma segunda caixa. Na Vercel, a repetição criava outro reenvio.</td></tr>
+      <tr><td>Reenvio travado no ERP do Cosmos (<code>ERP_DO_COSMOS</code>, desde 15/12/2026)</td><td>O Cosmos cria o
+        reenvio na hora, mas só o leva ao ERP depois, de 10 em 10 min, e é lá que ele pode travar (sem saldo no CD, produto
+        sem cadastro na Shopify do Cosmos, telefone em branco), sem NF nem rastreio. Com a chave em <code>on</code>: o pedido
+        que tem um reenvio travado e não cancelado, <strong>de qualquer idade</strong>, não ganha outro (o
+        <code>/api/sheets/append</code> responde <code>API_ERROR</code> com o reenvio e o motivo, e o bot registra sem
+        automação com <code>ERP_REFUSED</code>; travado sem saldo, os dois respondem <code>OUT_OF_STOCK</code>, sem nada
+        gravado), e o cron do lote marca o caso do CX Hub cujo reenvio travou como não realizado
+        (<code>status_execucao</code> Cancelado, com o motivo no <code>motivo_atraso</code>), e de volta a Realizado se o
+        Cosmos o destravar. Em <code>simular</code>, o padrão, os dois só vão ao log. O desconto negativo vai ao Cosmos como
+        <code>0.00</code> sempre (a Shopify do Cosmos recusava o pedido). Na Vercel, o caso ficava "Realizado".</td></tr>
+      <tr><td>Reenvio sem saldo (desde 15/12/2026)</td><td>A falta de saldo <strong>não vai à planilha nem ao
+        Metabase</strong>: o <code>OUT_OF_STOCK</code>, do Cosmos na hora ou do reenvio travado sem saldo no ERP, volta sem
+        nada gravado, também com a falha da tela registrada (<code>REGISTRAR_FALHA_DA_TELA</code>), e o bot não o regrava
+        como <code>ERP_REFUSED</code>. Quem pediu tenta de novo quando o saldo voltar (o dedup não acha nada). Até 15/12, a
+        tela com a trava registrava o "não realizado (Cosmos recusou: sem saldo)".</td></tr>
       <tr><td>Transportadora do reenvio do bot (<code>COTACAO_NO_BOT</code>, desde 08/12/2026)</td><td>Antes do Cosmos, o
         servidor cota o frete para o CEP de entrega na <strong>API de cotação do site da Gobeaute</strong>, a mesma do
         checkout (desde 10/12/2026; antes, a Intelipost). O site devolve o que o checkout venderia para o CEP: a melhor
@@ -616,9 +631,10 @@ const GUIA_HTML = `
     <tbody>
       <tr><td><code>POST /api/v1/interno/lote</code></td><td>A cada 10 min</td><td>Manda à DAG os casos e as atualizações da
         fila (as do CX Hub e as edições do backoffice), confere na raw as edições gravadas e, em segundo plano, pergunta ao
-        Cosmos pelos reenvios da tela que ficaram "a conferir" e termina no Bling os reenvios da Denavita e da Gobeaute que
-        ficaram pendentes (a NFD de devolução ainda sem autorização, ou o bling-resender sem resposta), por até 24 h, sem
-        pedir outra NFD</td></tr>
+        Cosmos pelos reenvios da tela que ficaram "a conferir", confere no Cosmos se o ERP aceitou os reenvios que o CX Hub
+        criou (com <code>ERP_DO_COSMOS=on</code>, o travado vira não realizado, com o motivo, por até 30 dias) e termina no
+        Bling os reenvios da Denavita e da Gobeaute que ficaram pendentes (a NFD de devolução ainda sem autorização, ou o
+        bling-resender sem resposta), por até 24 h, sem pedir outra NFD</td></tr>
       <tr><td><code>POST /api/interno/rota-dados</code></td><td>A cada 5 min</td><td>Renova a cache das listas da rota dados
         e, em segundo plano, a cópia do catálogo das marcas sem Cosmos que tenha mais de 1 h</td></tr>
     </tbody>

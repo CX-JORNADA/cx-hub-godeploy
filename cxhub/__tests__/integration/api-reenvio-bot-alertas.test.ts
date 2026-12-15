@@ -218,6 +218,27 @@ describe('POST /api/reenvio/bot — aviso acionável', () => {
         expect(ctx.detalhe, 'o erro do ERP é o que torna o card acionável').toContain('sem saldo');
     });
 
+    it('A4b. sem saldo (OUT_OF_STOCK, na hora ou o reenvio travado sem saldo): volta como veio, sem repostar nem avisar (2026-12-15)', async () => {
+        mBuild.mockReturnValue(buildOk() as ReturnType<typeof buildBotResendData>);
+        const semSaldo = {
+            code: 'OUT_OF_STOCK' as const,
+            message: 'O pedido já tem o reenvio SH1-R-1, criado no Cosmos e travado no ERP (sem saldo no CD: KS03020 (CD-ES)). '
+                + 'Nenhum outro foi criado e nada foi registrado.',
+            sentToAPI: false,
+        };
+        mPost.mockResolvedValueOnce({ body: semSaldo, status: 200 });
+
+        const res = await post(REAL_BODY);
+        const body = await res.json();
+
+        // Sem saldo não vai à planilha nem ao Metabase: nada de "garantir a linha" como no ERP_REFUSED.
+        expect(mPost).toHaveBeenCalledTimes(1);
+        expect(res.status).toBe(200);
+        expect(body).toMatchObject(semSaldo);
+        expect(body).not.toHaveProperty('reason');
+        expect(mAlert, 'sem saldo é estoque, não sistema quebrado').not.toHaveBeenCalled();
+    });
+
     it('A5. porta fechada (sem segredo no ambiente) avisa — é 503 para todo mundo', async () => {
         vi.stubEnv('BOT_RESEND_SECRET', '');
 

@@ -36,6 +36,8 @@ publicado no GoDeploy.
 - `api/cacheDaCotacao.ts`: a memória da cotação do bot no `env.DB` (a resposta do site da Gobeaute por marca e CEP,
   3 dias), a guarda que o `cotacaoServer` usa.
 - `api/conferenciaDoCosmos.ts`: o "a conferir" dos reenvios da tela resolvido no Cosmos, no `waitUntil` do cron do lote.
+- `api/erpDoCosmos.ts`: o reenvio que o Cosmos criou e o ERP recusou, conferido no Cosmos no `waitUntil` do cron do
+  lote (`ERP_DO_COSMOS`; as regras em `cxhub/shared/lib/cosmos/erpDoReenvio.ts`).
 - `api/saude/`: a `/api/saude`. `regras.ts` (puro: o catálogo, os desfechos e os níveis), `registro.ts` (anotar e
   gravar), `medidor.ts` (o envoltório do `fetch`), `pontos.ts` (os pontos de registro das rotas) e `rota.ts`.
 - `api/`: a cola com o Worker. `roteador.ts` (as 23 rotas), `next-server.ts` (o pouco do Next que as rotas usam),
@@ -168,13 +170,33 @@ O contrato é o da Vercel: os mesmos caminhos, métodos, corpos e respostas de s
   - a resposta guardada da cotação (3 dias) também perde o serviço desativado ao ser relida, porque a
     `leituraDaCotacao` só filtra a resposta nova.
 - **A falha da tela registrada (`REGISTRAR_FALHA_DA_TELA=on`, decisões de 2026-11-27 e 2026-12-07):**
-  - só nas 6 marcas do Cosmos no reenvio, e fora da Ápice no reembolso: nas outras, a falha volta sem registro;
+  - só nas 6 marcas do Cosmos no reenvio, e fora da Ápice no reembolso: nas outras, a falha volta sem registro. A falta
+    de saldo (`OUT_OF_STOCK`) também volta sem registro (decisão de 2026-12-15);
   - a nova tentativa reaproveita o caso e a linha da que falhou, pelo `idSolicitacao` ou, sem ele, pelo pedido (o caso
     sem execução mais recente dele nas últimas 24 h, `tentativaSemExecucao`). Sem isso, cada formulário novo deixava
     uma linha morta na planilha;
   - a tela espera o Cosmos 40 s e, depois do `POST /resend` sem resposta, pergunta mais 20 s se o reenvio apareceu;
   - o "a conferir" (Pendente com "CX Hub") o cron do lote resolve no Cosmos: achou o reenvio, Realizado; sem ele 1 h
     depois, não realizado (`api/conferenciaDoCosmos.ts`).
+- **O reenvio travado no ERP do Cosmos (`ERP_DO_COSMOS`, decisão de 2026-12-15, `simular` por padrão):**
+  - o `POST /resend` só cria o `-R-n`; o Cosmos o leva ao ERP no job de 10 em 10 min, e é lá que ele trava
+    (`erp_status = integration_error`, o texto no `invoice_error`): sem saldo no CD roteado, produto sem variante na
+    Shopify do Cosmos, desconto negativo, telefone em branco. Sem NF nem rastreio, a gold o mostrava "Realizado
+    (automação)", porque o dbt casa o `-R-n` sem olhar o ERP. Em 15/12 eram 58 travados, 12 do CX Hub;
+  - **a trava (com `on`):** o pedido com um reenvio travado e não cancelado, de qualquer idade, não ganha outro
+    (`reenvioRecenteNoCosmos` devolve `travado`): a tela recebe `API_ERROR` com o reenvio e o motivo, e o bot registra
+    sem automação com `ERP_REFUSED`. Nenhum `reason` novo para o Typebot;
+  - **sem saldo não vai à planilha nem ao Metabase (decisão do usuário, 2026-12-15):** o travado sem saldo e o
+    `OUT_OF_STOCK` do Cosmos na hora respondem `OUT_OF_STOCK`, sem `reason`, sem fila e sem planilha, também com
+    `REGISTRAR_FALHA_DA_TELA=on` (`semRegistroPorFaltaDeSaldo`); o bot não o regrava (só reposta o `API_ERROR`). Quem
+    pediu tenta de novo quando o saldo voltar. O caso que o Cosmos criou e o ERP travou por saldo já está na fila: esse
+    a conferência faz Cancelado, como os outros;
+  - **a conferência (com `on`, no cron do lote, `api/erpDoCosmos.ts`):** o caso do CX Hub cujo reenvio travou vira
+    Cancelado com "CX Hub" (só o Cancelado impede o dbt de mostrar Realizado) e o motivo no `motivo_atraso`, numa
+    atualização à parte; destravado no Cosmos, volta a Pendente com "Automação". Por até 30 dias, na tabela
+    `erp_dos_reenvios`;
+  - o Cancelado libera o dedup de 24 h: é a trava que impede o segundo reenvio. Não ligue a conferência sem a trava;
+  - **o desconto negativo** vai ao Cosmos como `0.00`, sempre (`descontoDoReenvio`, em `cosmosResend.ts`).
 - **Reenvio × reembolso do mesmo pedido (`crossDedup`, decisão de 2026-11-30):**
   - com `"crossDedup": true` no corpo, o bot barra o pedido que tem reembolso (`REFUND_EXISTS`) e o `/api/refund/submit`
     barra o que tem reenvio (`RESEND_EXISTS`), pela regra do dedup de 24 h e sem gravar nada (`api/checagemCruzada.ts`);
@@ -325,7 +347,7 @@ rota responde 503 só com um crítico em `erro`. O leitor de fora chama com a `g
 
 | Rota | Agenda |
 |---|---|
-| `POST /api/v1/interno/lote` (a fila, as edições do backoffice e, em segundo plano, o "a conferir" no Cosmos) | `*/10 * * * *` |
+| `POST /api/v1/interno/lote` (a fila, as edições do backoffice e, em segundo plano, o "a conferir" e o reenvio travado no ERP do Cosmos) | `*/10 * * * *` |
 | `POST /api/interno/rota-dados` (a cache e, em segundo plano, a cópia do catálogo) | `*/5 * * * *` |
 
 O backoffice daqui não tem cron próprio (fila única); o do app `backoffice-hub` continua lá (veja "A tela do

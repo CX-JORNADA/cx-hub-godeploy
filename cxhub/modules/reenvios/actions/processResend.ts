@@ -28,6 +28,7 @@ import { linhaDoServicoDesativado, servicoDesativado, type ServicoDesativado } f
 import { planilhaQueFalta, planilhasLigadas } from '../../../shared/lib/sheets/index';
 import { colunaDoCabecalho } from '../../../shared/lib/sheets/cabecalhos';
 import { gravarNasPlanilhas } from '../../../shared/lib/sheets/gravarLinha';
+import { mensagemDoReenvioSemSaldo, mensagemDoReenvioTravado } from '../../../shared/lib/cosmos/erpDoReenvio';
 import type { AtualizacaoCxhub, CasoCxhub } from '../../../shared/lib/airflow/types';
 import type { ResendSubmissionData, SheetsAppendResponse } from '../types/index';
 import { stripAutomation } from './buildBotResendData';
@@ -83,7 +84,8 @@ export interface ProcessResendInput {
     /**
      * Só a tela, com `REGISTRAR_FALHA_DA_TELA=on` (2026-11-27), e só nas marcas com Cosmos (2026-12-07): a solicitação
      * que não deu certo também é registrada, sem execução, com o status na linha (`registrarSemExecucao`), e a fila que
-     * recusa não tira a linha da planilha. O bot não manda: ele já reposta sem automação.
+     * recusa não tira a linha da planilha. O bot não manda: ele já reposta sem automação. A falta de saldo nunca é
+     * registrada (2026-12-15, `semRegistroPorFaltaDeSaldo`).
      */
     registrarFalha?: boolean;
     /** O `idSolicitacao` da tentativa sem execução que esta refaz: o mesmo caso e a mesma linha. Só com `registrarFalha`. */
@@ -154,7 +156,8 @@ export const A_CONFERIR_NO_COSMOS: SemExecucao = {
  * `postResendWebhook`, que continua aplicando a guarda do INV-02 por cima. Como no n8n, a recusa do ERP volta
  * sem registro (OQ-08): quem garante o registro nesse caso é a rota do bot, repostando sem automação. Na tela, com
  * `registrarFalha` (`REGISTRAR_FALHA_DA_TELA`, 2026-11-27), toda saída sem sucesso depois da configuração é registrada
- * sem execução (`registrarSemExecucao`), e a fila que recusa não tira a linha da planilha.
+ * sem execução (`registrarSemExecucao`), e a fila que recusa não tira a linha da planilha. A exceção é a falta de saldo
+ * (2026-12-15): o `OUT_OF_STOCK` volta sem nada gravado (`semRegistroPorFaltaDeSaldo`).
  *
  * O `POST /resend` **não é retentado** (o node tinha `retryOnFail`: uma 1ª tentativa que estourou depois de o
  * Cosmos criar o pedido virava um 2º reenvio).
@@ -336,6 +339,26 @@ export async function processResend(input: ProcessResendInput): Promise<{ body: 
                 proximoPasso: `não deu para conferir no Cosmos se o pedido já tinha reenvio (${noCosmosAntes.motivo}), e ${ENVIE_DE_NOVO}`,
             }, dados);
         }
+        // O reenvio do pedido que o ERP recusou e segue vivo (2026-12-15, `ERP_DO_COSMOS=on`): um 2º sairia junto quando o
+        // 1º fosse destravado. O `API_ERROR` sem envio é o que a tela e o bot já tratam (no bot, `ERP_REFUSED`).
+        if (noCosmosAntes.tipo === 'travado') {
+            // Travado sem saldo (2026-12-15, pedido do usuário): nem planilha nem fila, também com a falha da tela
+            // registrada. O `OUT_OF_STOCK` é o que a tela e o bot já recebem quando o Cosmos recusa por saldo na hora; no
+            // bot, ele não é repostado como `ERP_REFUSED`. O retry de 3 h do Cosmos leva o reenvio quando o saldo volta.
+            if (noCosmosAntes.motivo?.semSaldo) {
+                console.warn(`${LOG} ${idSolicitacao}: o pedido ${data.numeroPedido} tem o reenvio ${noCosmosAntes.externalId} travado `
+                    + `sem saldo — nada criado nem registrado`);
+                return semRegistroPorFaltaDeSaldo(
+                    mensagemDoReenvioSemSaldo(noCosmosAntes.externalId, noCosmosAntes.motivo), idSolicitacao, anterior);
+            }
+            const mensagem = mensagemDoReenvioTravado(noCosmosAntes.externalId, noCosmosAntes.motivo);
+            console.warn(`${LOG} ${idSolicitacao}: o pedido ${data.numeroPedido} tem o reenvio ${noCosmosAntes.externalId} travado no ERP — nada criado`);
+            return semExecucao({ body: { code: 'API_ERROR', message: mensagem, sentToAPI: false }, status: 200 }, {
+                desfecho: 'nao_realizado',
+                status: `Reenvio não realizado (o ${noCosmosAntes.externalId} está travado no Cosmos)`,
+                proximoPasso: mensagem,
+            }, dados);
+        }
         if (noCosmosAntes.tipo === 'existe') {
             const reenvio: ReenvioNoCosmos = { externalId: noCosmosAntes.externalId, criadoEm: noCosmosAntes.criadoEm, fonte: noCosmosAntes.fonte };
             jaNoCosmos = reenvio;
@@ -349,6 +372,8 @@ export async function processResend(input: ProcessResendInput): Promise<{ body: 
                 ? { ate: prazo + input.confirmarNoCosmosMs, desde: agora.getTime() - JANELA_DO_REENVIO_RECENTE_MS }
                 : null;
             const falha = await executarNoCosmos(brand, dados, token, prazo, idSolicitacao, confirmacao);
+            // O Cosmos recusou por saldo (2026-12-15): como o travado sem saldo, nada vai à planilha nem à fila.
+            if (falha?.resposta.code === 'OUT_OF_STOCK') return semRegistroPorFaltaDeSaldo(falha.resposta.message, idSolicitacao, anterior);
             if (falha) return semExecucao({ body: { ...falha.resposta, sentToAPI: false }, status: 200 }, falha.sem, dados);
         }
     }
@@ -613,6 +638,20 @@ async function registrarSemExecucao(p: {
 }
 
 /**
+ * O reenvio que esbarrou na falta de saldo (2026-12-15, pedido do usuário: "no caso do sem saldo ele não deve nem ir para
+ * a planilha e nem para o Metabase"): o Cosmos recusou por saldo na hora, ou o pedido já tem um reenvio travado sem saldo
+ * no ERP. Nada é gravado, nem com `REGISTRAR_FALHA_DA_TELA`: a resposta é o `OUT_OF_STOCK` sem `reason`, e a agente
+ * pede de novo quando houver saldo (o dedup não acha nada, porque nada foi registrado). A tentativa anterior que a tela
+ * mandou fica como está: a do "a conferir" a conferência no Cosmos resolve.
+ */
+function semRegistroPorFaltaDeSaldo(mensagem: string, idSolicitacao: string, anterior: TentativaAnterior | null): Resultado {
+    if (anterior) {
+        console.warn(`${LOG} ${idSolicitacao}: sem saldo, a tentativa anterior ${anterior.idSolicitacao} fica como está (nada regravado)`);
+    }
+    return { body: { code: 'OUT_OF_STOCK', message: mensagem, sentToAPI: false }, status: 200 };
+}
+
+/**
  * O fim do registro sem planilha: o da Gobeaute (ADR-014) e, com as planilhas desligadas (2026-12-11), o de toda marca,
  * com o reenvio já feito ou não (no Cosmos, ou no Bling desde 2026-12-08). A fila aceitou ⇒ registrado; ficou incerta ⇒
  * `ROW_UNCERTAIN` com o `idSolicitacao`, que a Central trata como enviado (acompanha pela tag do Metabase), e o caso
@@ -750,11 +789,11 @@ async function executarNoCosmos(
 
         const falha = interpretarErroCosmos(res.status, await res.json().catch(() => null));
         console.warn(`${LOG} ${idSolicitacao}: Cosmos recusou (HTTP ${res.status}) — ${falha.message}`);
-        // O motivo curto vai no status; o texto do Cosmos, nos comentários.
-        const motivo = falha.code === 'OUT_OF_STOCK' ? 'sem saldo' : `HTTP ${res.status}`;
+        // O código HTTP vai no status; o texto do Cosmos, nos comentários. O `OUT_OF_STOCK` nunca chega a ser registrado
+        // (`semRegistroPorFaltaDeSaldo`).
         return {
             resposta: falha,
-            sem: { desfecho: 'nao_realizado', status: `Reenvio não realizado (Cosmos recusou: ${motivo})`, proximoPasso: `${falha.message} Nenhum reenvio foi criado.` },
+            sem: { desfecho: 'nao_realizado', status: `Reenvio não realizado (Cosmos recusou: HTTP ${res.status})`, proximoPasso: `${falha.message} Nenhum reenvio foi criado.` },
         };
     } catch (erro) {
         // Sem resposta: a requisição pode ter chegado. Não retenta (duplicaria a remessa): pergunta se o reenvio apareceu

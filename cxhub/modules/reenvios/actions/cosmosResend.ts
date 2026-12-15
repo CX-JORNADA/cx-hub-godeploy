@@ -54,9 +54,22 @@ export function buildCosmosResendBody(data: ResendSubmissionData): CosmosResendB
                 service_name: api.carrierServiceName,
             },
             shipping_cost: api.shippingCost,
-            discount_amount: api.discountAmount,
+            discount_amount: descontoDoReenvio(api.discountAmount),
         },
     };
+}
+
+/**
+ * O desconto nunca vai negativo (decisão deste app em 2026-12-15). O Cosmos aceita o `discount_amount` < 0 na criação,
+ * mas a loja Shopify que é o ERP do CD recusa o pedido ("Discount code Percentage must be greater than or equal to 0"),
+ * e o reenvio fica travado sem NF. Em 15/12 eram 4 reenvios do CX Hub com −0,01, o arredondamento do rateio dos preços.
+ * Zerar muda o total em centavos; o resto passa como veio.
+ */
+export function descontoDoReenvio(valor: string): string {
+    const numero = Number(valor);
+    if (!Number.isFinite(numero) || numero >= 0) return valor;
+    console.warn(`[Reenvio Cosmos] desconto negativo (${valor}) trocado por 0.00: o ERP do Cosmos recusaria o pedido`);
+    return '0.00';
 }
 
 export interface FalhaCosmos {
