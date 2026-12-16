@@ -5,11 +5,12 @@
 //     gold + raw (+ os casos ainda na fila) por cursor e as edições com as regras de lá. A edição é uma atualização da
 //     fila acima e sobe no lote dela; a rodada do cron da fila confere as edições gravadas (posRodada). Depois da
 //     resposta do cron, o "a conferir" dos reenvios da tela é resolvido no Cosmos (api/conferenciaDoCosmos.ts), o
-//     reenvio da Denavita e da Gobeaute que ficou pendente no Bling é terminado (api/reenviosNoBling.ts), e o reenvio
-//     que esperava saldo no Cosmos é tentado de novo (api/esperaDeSaldo.ts).
+//     reenvio da Denavita e da Gobeaute que ficou pendente no Bling é terminado (api/reenviosNoBling.ts), o reenvio
+//     que esperava saldo no Cosmos é tentado de novo (api/esperaDeSaldo.ts), e a linha da planilha que não entrou na
+//     hora é gravada de novo (api/linhasPendentes.ts).
 //   - /api/interno/rota-dados: a rodada do cron que renova a cache da rota dados no env.DB (api/cacheDaRotaDados.ts) e,
 //     em segundo plano, a cópia do catálogo das marcas sem Cosmos (api/cacheDoCatalogo.ts).
-//   - o resto: as 25 rotas do CX Hub (cxhub/; 24 portadas e a /api/reenvio/existente; api/ é a cola com o Worker). Elas entregam
+//   - o resto: as 26 rotas do CX Hub (cxhub/; 24 portadas, a /api/reenvio/existente e a /api/planilha/linha; api/ é a cola com o Worker). Elas entregam
 //     casos e atualizações à fila sem rede (api/filaNoWorker.ts) e leem a rota dados pela cache.
 // E /docs, a página do que muda para quem chamava a Vercel (api/docs.ts), que não depende de segredo nenhum.
 // E /api/saude, a saúde de cada função para o Monitor da Black (api/saude/): o desfecho de cada uma é anotado onde
@@ -26,6 +27,7 @@ import { dependenciasDoErpDoCosmos, rodadaDoErpDoCosmos } from "./api/erpDoCosmo
 import { dependenciasDaEspera, guardaDaEsperaNoBanco, rodadaDaEsperaDeSaldo } from "./api/esperaDeSaldo";
 import { ehCaminhoDosDocs, servirDocs } from "./api/docs";
 import { transporteDaFilaNoWorker } from "./api/filaNoWorker";
+import { dependenciasDasLinhas, guardaDasLinhasNoBanco, rodadaDasLinhasPendentes } from "./api/linhasPendentes";
 import { dependenciasDaRodadaNoBling, guardaDoBlingNoBanco, rodadaDosReenviosNoBling } from "./api/reenviosNoBling";
 import { type ContextoDoWorker, tratarNaApi } from "./api/roteador";
 import { fetchSemMedidor, instalarMedidorDoFetch } from "./api/saude/medidor";
@@ -45,6 +47,7 @@ import { usarGuardaDoCatalogo } from "./cxhub/shared/lib/datamart/catalogoServer
 import { usarTransporteDaFila } from "./cxhub/shared/lib/fila/client";
 import { buscarDadosDoFormulario, buscarDadosDoFormularioAoVivo, usarLeitorDaRotaDados } from "./cxhub/shared/lib/formDataApi";
 import { usarGuardaDaCotacao } from "./cxhub/shared/lib/cotacao/cotacaoServer";
+import { usarGuardaDasLinhas } from "./cxhub/shared/lib/sheets/linhaPendente";
 import { tratar } from "./servidor/app";
 import { type Banco, banco, type BancoBruto } from "./servidor/banco";
 import { lerConfig, type Segredos } from "./servidor/config";
@@ -103,6 +106,8 @@ usarGuardaDaCotacao(guardaDaCotacaoNoBanco(() => depsDoIsolate().db, () => relog
 usarGuardaDoBling(guardaDoBlingNoBanco(() => depsDoIsolate().db));
 // O reenvio sem saldo que espera (2026-12-15): o corpo do POST /resend no env.DB, para o cron do lote tentar de novo.
 usarGuardaDaEspera(guardaDaEsperaNoBanco(() => depsDoIsolate().db));
+// A linha da planilha que não entrou na hora (2026-12-16): cifrada no env.DB, para o cron do lote gravar de novo.
+usarGuardaDasLinhas(guardaDasLinhasNoBanco(() => depsDoIsolate().db));
 
 const TEMPO_DA_ROTA_DADOS_NO_CRON_MS = 10_000;
 const CAMINHO_DA_RODADA = "/api/v1/interno/lote";
@@ -145,13 +150,14 @@ async function atender(request: Request, env: Env, deps: Dependencias, ctx: Cont
       // A rodada do lote pelo resumo dela: "OK", ou as etapas que falharam. A rodada que não rodou não conta.
       await anotarPelaResposta("fila_rodada", resposta, desfechoDaRodada);
       // A rodada rodou (200, ou 500 com uma etapa que falhou): o "a conferir" no Cosmos, o reenvio travado no ERP do
-      // Cosmos, os reenvios pendentes no Bling e a espera de saldo, juntos e depois da resposta, para o cron não esperar
-      // o Cosmos nem o Bling. O 401, o 429 e o 503 não fazem nada.
+      // Cosmos, os reenvios pendentes no Bling, a espera de saldo e as linhas pendentes da planilha, juntos e depois da
+      // resposta, para o cron não esperar o Cosmos, o Bling nem o Google. O 401, o 429 e o 503 não fazem nada.
       if (resposta.status === 200 || resposta.status === 500) {
         ctx?.waitUntil(rodadaDaConferenciaDoCosmos(dependenciasDaConferencia(deps.db)));
         ctx?.waitUntil(rodadaDoErpDoCosmos(dependenciasDoErpDoCosmos(deps.db)));
         ctx?.waitUntil(rodadaDosReenviosNoBling(dependenciasDaRodadaNoBling(deps.db)));
         ctx?.waitUntil(rodadaDaEsperaDeSaldo(dependenciasDaEspera(deps.db)));
+        ctx?.waitUntil(rodadaDasLinhasPendentes(dependenciasDasLinhas(deps.db)));
       }
     }
     return resposta;

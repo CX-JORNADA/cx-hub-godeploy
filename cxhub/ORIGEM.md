@@ -839,6 +839,29 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
   - **Testes:** `reembolsos/refundGold` (a edição do finalizado e o status; as travas que eram do cancelar e da edição
     ficaram só no cancelar), `reembolsos/refundManagement` (o `status` no corpo) e `integration/api-refund-management` (o
     status até o `refundGold`).
+- **A linha da planilha que falhou é gravada de novo pelo cron (2026-12-16, v56, decisão do usuário: "faz a v56"):**
+  desde 11/12, a conferência que o `gravarLinhaNaPlanilha` faz antes de anexar esbarra no `429` da cota de leitura do
+  Google (por minuto), e a linha se perdia: o caso ia à fila, a planilha não, e alguém a repunha à mão a partir do log
+  (só em 16/12, mais de dez). Agora a linha que falhou fica guardada, cifrada, no `env.DB`, e a rodada do
+  cron do lote a grava de novo com o mesmo `gravarLinhaNaPlanilha`, que confere antes de anexar (repetir não duplica).
+  A resposta segue `SHEETS_ERROR` com `SHEET_WRITE_FAILED` (contrato); só o texto muda. As regras e os prazos estão em
+  `docs/api.md` ("A linha da planilha que falhou").
+  - **Arquivos novos:** `shared/lib/sheets/linhaPendente.ts` (os tipos, a guarda trocável `usarGuardaDasLinhas`, a
+    chave `LINHAS_PENDENTES` e o `TEXTO_DA_LINHA_PENDENTE`) e `app/api/planilha/linha/route.ts` (a
+    `GET /api/planilha/linha`, que lê a guarda; só deste app).
+  - **O que mudou em `shared/lib/sheets/gravarLinha.ts`:** o `gravarNasPlanilhas` entrega à guarda as linhas que não
+    entraram (as sem fórmulas, não: essas estão na planilha), menos com a fila que recusou o caso (a resposta manda
+    repetir, e a linha guardada ficaria sem caso). Guardadas, o log leva o motivo sem a linha, o aviso fica para a rodada
+    que desistir, e o resultado ganha `linhasPendentes: true`. Sem guarda, desligada ou com ela falhando, vale o de antes.
+    O `gravarLinhaNaPlanilha` ganhou o 9º parâmetro opcional `aoAchar` (o número da linha, para a rota), e o
+    `linhaParaOLog` e o aviso (`avisarAsFalhas`) foram exportados para a rodada.
+  - **O que mudou em `modules/reenvios/actions/processResend.ts`, `modules/reembolsos/actions/processRefund.ts` e
+    `shared/lib/cancellation/processCancellation.ts`:** com `linhasPendentes`, a mensagem diz "a linha da planilha ficou
+    para daqui a pouco…" no lugar de "a planilha não foi atualizada". O código e o `reason` não mudam.
+  - **Fora do `cxhub/`:** a guarda no `env.DB` e a rodada (`api/linhasPendentes.ts`, tabela `linhas_pendentes`, ligadas
+    no `worker.ts`) e a rota em `api/roteador.ts`.
+  - **Testes:** `shared/linhaPendente` (o lado do `gravarNasPlanilhas`), um caso em `reenvios/processResend` (o texto) e,
+    fora do `cxhub/`, `testes/linhasPendentes` (a guarda, a rodada e a rota).
 
 ## Testes
 

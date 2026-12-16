@@ -37,6 +37,7 @@ import {
 import { stripAutomation } from '@modules/reenvios/actions/buildBotResendData';
 import { MetabaseError } from '@shared/lib/metabase';
 import { gravarNasPlanilhas } from '@shared/lib/sheets/gravarLinha';
+import { TEXTO_DA_LINHA_PENDENTE } from '@shared/lib/sheets/linhaPendente';
 import { processResend, type ProcessResendInput } from '@modules/reenvios/actions/processResend';
 import { buildCosmosResendBody } from '@modules/reenvios/actions/cosmosResend';
 import { buildResendRow } from '@modules/reenvios/actions/buildResendRow';
@@ -828,6 +829,21 @@ describe('processResend (registro na fila do Metabase e na planilha)', () => {
                 sentToAPI: false,
                 reason: 'SHEET_WRITE_FAILED',
                 idSolicitacao: 'req-p',
+            });
+        });
+
+        it('a linha que falhou ficou guardada para o cron (deste app, v56) ⇒ o MESMO SHEETS_ERROR, e o texto diz que ela vai sozinha', async () => {
+            planilhas.mockResolvedValue({ ok: false, motivo: 'HTTP 429 cota de leitura', linhasPendentes: true });
+
+            const { body, status } = await processResend({ ...base, data: SEM_AUTOMACAO, idSolicitacao: 'req-pend' });
+
+            expect(status).toBe(200);
+            expect(body).toEqual({
+                code: 'SHEETS_ERROR',
+                message: `A solicitação entrou na fila do Metabase, mas ${TEXTO_DA_LINHA_PENDENTE}. NÃO repita a solicitação.`,
+                sentToAPI: false,
+                reason: 'SHEET_WRITE_FAILED',
+                idSolicitacao: 'req-pend',
             });
         });
 

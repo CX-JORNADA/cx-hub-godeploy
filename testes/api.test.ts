@@ -42,7 +42,7 @@ function redeFalsa(rawTem: string[] = []): Chamada[] {
 }
 
 describe("roteador das rotas do CX Hub", () => {
-  it("atende as 23 rotas da Vercel, o order-context da ADR-018 e o reenvio existente, nos caminhos e métodos do CX Hub", () => {
+  it("atende as 23 rotas da Vercel, o order-context da ADR-018, o reenvio existente e a linha da planilha, nos caminhos e métodos do CX Hub", () => {
     expect(ROTAS_DA_API).toEqual([
       { caminho: "/api/auth/login", metodos: ["POST"] },
       { caminho: "/api/cancellation/submit", metodos: ["POST"] },
@@ -57,6 +57,7 @@ describe("roteador das rotas do CX Hub", () => {
       { caminho: "/api/datamart/order-context", metodos: ["GET"] },
       { caminho: "/api/datamart/products", metodos: ["GET"] },
       { caminho: "/api/logistica/submit", metodos: ["POST"] },
+      { caminho: "/api/planilha/linha", metodos: ["GET"] },
       { caminho: "/api/reenvio/bot", metodos: ["POST"] },
       { caminho: "/api/reenvio/existente", metodos: ["GET"] },
       { caminho: "/api/refund/cancel", metodos: ["POST"] },

@@ -6,7 +6,8 @@
 // GET /api/reenvio/existente, só deste app) e em 2026-11-27 (a solicitação da tela sem execução, atrás da trava
 // REGISTRAR_FALHA_DA_TELA) e em 2026-12-01 (o dedup decide só pela fila com o Data Mart fora) e em 2026-12-03 (o
 // backoffice com as regras da v11 do backoffice-hub, o admin pela tela de lá e a importação dos clientes) e em 2026-12-15
-// (o reenvio travado no ERP do Cosmos, e a falta de saldo sem registro); "sources" diz
+// (o reenvio travado no ERP do Cosmos, e a falta de saldo sem registro) e em 2026-12-16 (a linha da planilha que falhou,
+// gravada de novo pelo cron do lote, e a rota nova GET /api/planilha/linha); "sources" diz
 // de onde veio cada uma, para conferir quando a rota mudar.
 // Os exemplos são fictícios: nenhum dado de cliente, token ou segredo. O testes/docs.test.ts cobra que toda rota do
 // roteador e da fila esteja aqui, e que nada aqui seja rota que não existe.
@@ -3383,7 +3384,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 200,
-        "description": "Só com PLANILHAS=on (desde 2026-12-11 as planilhas estão desligadas, e esta resposta não acontece). SHEETS_ERROR com reason SHEET_WRITE_FAILED: o caso entrou (ou pode ter entrado) na fila do Metabase, mas a linha não chegou à planilha ou entrou sem as fórmulas; o suporte é avisado; não repita.",
+        "description": "Só com PLANILHAS=on (desde 2026-12-11 as planilhas estão desligadas, e esta resposta não acontece). SHEETS_ERROR com reason SHEET_WRITE_FAILED: o caso entrou (ou pode ter entrado) na fila do Metabase, mas a linha não chegou à planilha ou entrou sem as fórmulas; o suporte é avisado; não repita. Desde a v56, a linha que não chegou fica guardada e o cron do lote a grava sozinho (por até 3 dias): a mensagem diz \"a linha da planilha ficou para daqui a pouco\", o GET /api/planilha/linha com o idSolicitacao diz quando ela entrou, e o suporte só é avisado se o CX Hub desistir. A fila incerta guarda a linha; a recusada, não.",
         "fields": [
           {
             "name": "code",
@@ -4646,7 +4647,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 200,
-        "description": "Só com PLANILHAS=on (desde 2026-12-11 as planilhas estão desligadas, e esta resposta não acontece). SHEETS_ERROR com reason SHEET_WRITE_FAILED: a solicitação entrou (ou pode ter entrado) na fila do Metabase, mas a linha não chegou à planilha ou entrou sem as fórmulas; o suporte já foi avisado; não repita.",
+        "description": "Só com PLANILHAS=on (desde 2026-12-11 as planilhas estão desligadas, e esta resposta não acontece). SHEETS_ERROR com reason SHEET_WRITE_FAILED: a solicitação entrou (ou pode ter entrado) na fila do Metabase, mas a linha não chegou à planilha ou entrou sem as fórmulas; o suporte já foi avisado; não repita. Desde a v56, a linha que não chegou fica guardada e o cron do lote a grava sozinho (por até 3 dias): a mensagem diz \"a linha da planilha ficou para daqui a pouco\", o GET /api/planilha/linha com o idSolicitacao diz quando ela entrou, e o suporte só é avisado se o CX Hub desistir.",
         "fields": [
           {
             "name": "code",
@@ -5611,7 +5612,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 200,
-        "description": "Só com PLANILHAS=on (desde 2026-12-11 as planilhas estão desligadas, e esta resposta não acontece). SHEETS_ERROR com reason SHEET_WRITE_FAILED: o caso entrou (ou pode ter entrado) na fila, mas a planilha falhou ou ficou sem as fórmulas de prazo e SLA; a solicitação ESTÁ registrada, NÃO repita (o suporte é avisado).",
+        "description": "Só com PLANILHAS=on (desde 2026-12-11 as planilhas estão desligadas, e esta resposta não acontece). SHEETS_ERROR com reason SHEET_WRITE_FAILED: o caso entrou (ou pode ter entrado) na fila, mas a planilha falhou ou ficou sem as fórmulas de prazo e SLA; a solicitação ESTÁ registrada, NÃO repita (o suporte é avisado). Desde a v56, a linha que não entrou fica guardada e o cron do lote a grava sozinho (por até 3 dias), com a chave Pix: a mensagem diz \"a linha da planilha ficou para daqui a pouco\", o GET /api/planilha/linha com o idSolicitacao diz quando ela entrou, e o suporte só é avisado se o CX Hub desistir.",
         "fields": [
           {
             "name": "code",
@@ -7934,7 +7935,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 200,
-        "description": "Só com PLANILHAS=on (desde 2026-12-11 as planilhas estão desligadas, e esta resposta não acontece). UNKNOWN_ERROR com reason SHEET_WRITE_FAILED: o caso entrou (ou pode ter entrado) na fila, mas a planilha falhou; o cancelamento ESTÁ registrado, NÃO repita (o suporte é avisado).",
+        "description": "Só com PLANILHAS=on (desde 2026-12-11 as planilhas estão desligadas, e esta resposta não acontece). UNKNOWN_ERROR com reason SHEET_WRITE_FAILED: o caso entrou (ou pode ter entrado) na fila, mas a planilha falhou; o cancelamento ESTÁ registrado, NÃO repita (o suporte é avisado). Desde a v56, a linha que não entrou fica guardada e o cron do lote a grava sozinho (por até 3 dias): a mensagem diz \"a linha da planilha ficou para daqui a pouco\", o GET /api/planilha/linha com o idSolicitacao diz quando ela entrou, e o suporte só é avisado se o CX Hub desistir.",
         "fields": [
           {
             "name": "code",
@@ -9395,6 +9396,225 @@ export const ENDPOINTS: Endpoint[] = [
       "api/roteador.ts",
       "cxhub/__tests__/reenvios/reenviosDoPedido.test.ts",
       "cxhub/__tests__/integration/api-reenvio-existente.test.ts",
+      "testes/api.test.ts"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/api/planilha/linha",
+    "tag": "Consultas",
+    "summary": "Diz se a linha da planilha de uma solicitação, que falhou na hora, já entrou.",
+    "description": "Desde a v56 (16/12/2026), quando a linha de um reenvio, reembolso ou cancelamento não entra na planilha da marca na hora (quase sempre o limite de leitura do Google), o CX Hub a guarda e o cron do lote a grava de novo: a primeira tentativa 1 min depois, as seguintes em 10, 20, 40, 80 min e, daí em diante, de 2 em 2 h, por até 3 dias. A resposta do envio continua `SHEETS_ERROR` (ou `UNKNOWN_ERROR` no cancelamento) com `reason: SHEET_WRITE_FAILED` e o `idSolicitacao`, e o texto diz que a linha vai sozinha. Esta rota responde, por esse `idSolicitacao`, se a linha já entrou, e em que linha da aba. Lê o registro das tentativas no app, nunca a planilha. Rota nova, só no GoDeploy. Só leitura: não grava nada.",
+    "routeHeader": null,
+    "params": [
+      {
+        "name": "idSolicitacao",
+        "in": "query",
+        "type": "string",
+        "required": true,
+        "description": "O idSolicitacao que a resposta do envio devolveu: letras, dígitos e -, até 64. No reembolso do bot que leva também o cancelamento, o mesmo id responde pelas duas linhas."
+      }
+    ],
+    "requestBody": null,
+    "responses": [
+      {
+        "status": 200,
+        "description": "Consulta feita. Sem nenhuma linha pendente do id nos últimos 30 dias, vem com estado sem_registro e linhas vazio: a linha entrou na hora (ou a solicitação é mais velha que o registro).",
+        "fields": [
+          {
+            "name": "code",
+            "type": "string",
+            "required": true,
+            "description": "Sempre SUCCESS.",
+            "enum": [
+              "SUCCESS"
+            ]
+          },
+          {
+            "name": "message",
+            "type": "string",
+            "required": true,
+            "description": "O estado em uma frase, com a hora de São Paulo e o número da linha quando ela entrou."
+          },
+          {
+            "name": "idSolicitacao",
+            "type": "string",
+            "required": true,
+            "description": "O id consultado."
+          },
+          {
+            "name": "estado",
+            "type": "string",
+            "required": true,
+            "description": "gravada: a linha está na planilha (o CX Hub a gravou na nova tentativa, ou a achou lá); pendente: ainda não entrou, e o CX Hub tenta de novo; desistiu: 3 dias sem entrar, a linha está no log do app para repor à mão; fora: o caso foi cancelado depois da falha, e a linha não foi gravada; sem_registro: nenhuma linha do id ficou pendente. Com mais de uma linha, vale a primeira destas que aparecer: pendente, desistiu, fora, gravada.",
+            "enum": [
+              "gravada",
+              "pendente",
+              "desistiu",
+              "fora",
+              "sem_registro"
+            ]
+          },
+          {
+            "name": "linhas",
+            "type": "array",
+            "required": true,
+            "description": "Cada linha que ficou pendente: a do id e a que foi junto na mesma resposta (o cancelamento do reembolso do bot). Nada da cliente."
+          },
+          {
+            "name": "linhas[].idSolicitacao",
+            "type": "string",
+            "required": true,
+            "description": "O id do caso da linha."
+          },
+          {
+            "name": "linhas[].fluxo",
+            "type": "string",
+            "required": true,
+            "description": "A planilha da linha.",
+            "enum": [
+              "reenvio",
+              "reembolso",
+              "cancelamento"
+            ]
+          },
+          {
+            "name": "linhas[].marca",
+            "type": "string",
+            "required": true,
+            "description": "A marca, em minúsculas."
+          },
+          {
+            "name": "linhas[].numeroPedido",
+            "type": "string",
+            "required": true,
+            "description": "O número do pedido, como foi registrado."
+          },
+          {
+            "name": "linhas[].estado",
+            "type": "string",
+            "required": true,
+            "description": "O estado desta linha (os mesmos de estado, sem o sem_registro).",
+            "enum": [
+              "gravada",
+              "pendente",
+              "desistiu",
+              "fora"
+            ]
+          },
+          {
+            "name": "linhas[].tentativas",
+            "type": "number",
+            "required": true,
+            "description": "As tentativas do cron (a da hora não conta)."
+          },
+          {
+            "name": "linhas[].guardadaEm",
+            "type": "string",
+            "required": true,
+            "description": "ISO 8601 em UTC: quando a gravação da hora falhou."
+          },
+          {
+            "name": "linhas[].proximaTentativaEm",
+            "type": "string | null",
+            "required": true,
+            "description": "ISO 8601 em UTC, só na pendente: a partir de quando o cron tenta de novo (ele roda a cada 10 min)."
+          },
+          {
+            "name": "linhas[].gravadaEm",
+            "type": "string | null",
+            "required": true,
+            "description": "ISO 8601 em UTC, só na gravada: quando o cron a gravou (ou a achou na planilha)."
+          },
+          {
+            "name": "linhas[].numeroDaLinha",
+            "type": "number | null",
+            "required": true,
+            "description": "O número da linha na aba da marca, quando a gravação o soube."
+          },
+          {
+            "name": "linhas[].motivo",
+            "type": "string | null",
+            "required": true,
+            "description": "A última falha (pendente e desistiu), o porquê da fora, ou, na gravada, as fórmulas da operação que faltaram. Sem dado da cliente."
+          },
+          {
+            "name": "linhas[].fila",
+            "type": "string",
+            "required": true,
+            "description": "O que a fila do Metabase respondeu na hora da falha: enfileirado (o caso entrou) ou incerto (não deu para confirmar). A linha gravada com a fila incerta não completa o registro sozinha: confira o caso antes de dá-lo por resolvido.",
+            "enum": [
+              "enfileirado",
+              "incerto"
+            ]
+          }
+        ],
+        "example": {
+          "code": "SUCCESS",
+          "message": "A linha entrou na planilha em 16/12/2026 15:20, na nova tentativa do CX Hub (reenvio, linha 34858).",
+          "idSolicitacao": "8c81b5b3-1a2b-4c3d-9e8f-0a1b2c3d4e5f",
+          "estado": "gravada",
+          "linhas": [
+            {
+              "idSolicitacao": "8c81b5b3-1a2b-4c3d-9e8f-0a1b2c3d4e5f",
+              "fluxo": "reenvio",
+              "marca": "apice",
+              "numeroPedido": "SH1000001AP",
+              "estado": "gravada",
+              "tentativas": 1,
+              "guardadaEm": "2026-12-16T18:10:40.000Z",
+              "proximaTentativaEm": null,
+              "gravadaEm": "2026-12-16T18:20:05.000Z",
+              "numeroDaLinha": 34858,
+              "motivo": null,
+              "fila": "enfileirado"
+            }
+          ]
+        }
+      },
+      {
+        "status": 400,
+        "description": "idSolicitacao ausente ou fora do formato.",
+        "example": {
+          "code": "INVALID_REQUEST",
+          "message": "Informe o idSolicitacao que a resposta do envio devolveu (letras, dígitos e -, até 64)."
+        }
+      },
+      {
+        "status": 502,
+        "description": "O registro das tentativas (o env.DB do app) não respondeu.",
+        "example": {
+          "code": "UNKNOWN_ERROR",
+          "message": "Não foi possível ler a guarda das linhas pendentes."
+        }
+      },
+      {
+        "status": 503,
+        "description": "O app está sem o registro das tentativas (fora do GoDeploy).",
+        "example": {
+          "code": "UNAVAILABLE",
+          "message": "A guarda das linhas pendentes não existe neste ambiente."
+        }
+      }
+    ],
+    "notes": [
+      "Sem header da rota: basta a gdk_ do app cx-hub no Authorization (ou a sessão do navegador). Não pede o token do Cosmos.",
+      "Só vale para o idSolicitacao de uma resposta SHEET_WRITE_FAILED. A linha que entrou na hora não passa por aqui (sem_registro).",
+      "A linha não é guardada quando a fila do Metabase recusou o caso: a resposta manda repetir, e não há o que gravar depois.",
+      "A nova tentativa confere a planilha antes de anexar, pelo pedido e pelo carimbo: a linha que alguém repôs à mão sai como gravada, sem duplicar.",
+      "LINHAS_PENDENTES=off desliga a guarda e as novas tentativas sem deploy (volta a linha inteira no log do app e o aviso na hora). As planilhas desligadas (sem PLANILHAS=on) também param as tentativas.",
+      "O extravios-gobeaute pergunta aqui pelos pedidos que ficaram em conferência por SHEET_WRITE_FAILED e avisa \"Resolvido\" no Slack quando todas as linhas entram com a fila enfileirado.",
+      "Outro método no mesmo caminho: 405 {code: \"METHOD_NOT_ALLOWED\", message: \"Use GET nesta rota.\"} com o header Allow.",
+      "Resposta com content-type application/json."
+    ],
+    "sources": [
+      "cxhub/app/api/planilha/linha/route.ts",
+      "cxhub/shared/lib/sheets/linhaPendente.ts",
+      "cxhub/shared/lib/sheets/gravarLinha.ts",
+      "api/linhasPendentes.ts",
+      "worker.ts",
+      "api/roteador.ts",
+      "testes/linhasPendentes.test.ts",
       "testes/api.test.ts"
     ]
   },

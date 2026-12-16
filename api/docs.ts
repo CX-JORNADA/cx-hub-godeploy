@@ -303,6 +303,8 @@ const GUIA_HTML = `
         <td>Nenhum header da rota. Basta a <code>gdk_</code> do app <code>cx-hub</code>.</td></tr>
       <tr><td><code>/api/reenvio/existente</code> (o pedido já tem reenvio?)</td><td>Não existia</td>
         <td>Nenhum header da rota. Basta a <code>gdk_</code> do app <code>cx-hub</code>: não pede o token do Cosmos.</td></tr>
+      <tr><td><code>/api/planilha/linha</code> (a linha que falhou já entrou?)</td><td>Não existia</td>
+        <td>Nenhum header da rota. Basta a <code>gdk_</code> do app <code>cx-hub</code>: não pede o token do Cosmos.</td></tr>
     </tbody>
   </table></div>
   <p class="aviso">O token do Cosmos é o <code>credentials.token</code> que o <code>POST /api/auth/login</code> devolve. O app o
@@ -487,6 +489,14 @@ const GUIA_HTML = `
         o nome, o telefone com DDD, a rua, a cidade e a UF ou o CEP, e ele ficava travado, sem NF. Sem um deles, o servidor
         não chama o Cosmos: o <code>/api/sheets/append</code> responde <code>API_ERROR</code> dizendo o que falta, e o bot
         registra sem automação com <code>ERP_REFUSED</code>.</td></tr>
+      <tr><td>Linha da planilha que falhou (reenvio, bot, reembolso e cancelamento, desde 16/12/2026)</td><td>Com
+        <code>PLANILHAS=on</code>, quando a linha não entra na planilha da marca na hora (quase sempre o limite de leitura do
+        Google), o CX Hub a guarda e o <strong>cron do lote a grava sozinho</strong>: 1 min depois, depois em 10, 20, 40,
+        80 min e de 2 em 2 h, por até 3 dias, sempre conferindo antes se ela já está lá. A resposta continua a de antes
+        (<code>SHEET_WRITE_FAILED</code>, não repita), e a mensagem diz que a linha vai sozinha. O
+        <code>GET /api/planilha/linha?idSolicitacao=</code> diz quando ela entrou, e em que linha. O suporte só é avisado
+        se o CX Hub desistir; aí a linha vai inteira ao log, como antes. <code>LINHAS_PENDENTES=off</code> desliga sem
+        deploy. Na Vercel, a linha ficava só no log, para repor à mão.</td></tr>
       <tr><td>Editar reembolso (<code>/api/refund/update</code>, desde 15/12/2026)</td><td>O reembolso
         <strong>Realizado ou Cancelado também se edita</strong>: a rota não responde mais <code>422 ALREADY_EXECUTED</code>,
         nem pelo Realizado da planilha, com <code>PLANILHAS=on</code>. O <code>changes.status</code> (Realizado, Cancelado
@@ -661,7 +671,8 @@ const GUIA_HTML = `
         criou (com <code>ERP_DO_COSMOS=on</code>, o travado vira não realizado, com o motivo, por até 30 dias) e termina no
         Bling os reenvios da Denavita e da Gobeaute que ficaram pendentes (a NFD de devolução ainda sem autorização, ou o
         bling-resender sem resposta), por até 24 h, sem pedir outra NFD. Também tenta de novo no Cosmos os reenvios que
-        esperam saldo (<code>esperaDeSaldo</code>): até 3 vezes, de 6 em 6 h, conferindo antes se o reenvio já existe</td></tr>
+        esperam saldo (<code>esperaDeSaldo</code>): até 3 vezes, de 6 em 6 h, conferindo antes se o reenvio já existe. E grava
+        na planilha a linha que não entrou na hora (até 6 por rodada, por até 3 dias, conferindo antes se ela já está lá)</td></tr>
       <tr><td><code>POST /api/interno/rota-dados</code></td><td>A cada 5 min</td><td>Renova a cache das listas da rota dados
         e, em segundo plano, a cópia do catálogo das marcas sem Cosmos que tenha mais de 1 h</td></tr>
     </tbody>

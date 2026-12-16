@@ -40,6 +40,9 @@ publicado no GoDeploy.
   lote (`ERP_DO_COSMOS`; as regras em `cxhub/shared/lib/cosmos/erpDoReenvio.ts`).
 - `api/esperaDeSaldo.ts`: o reenvio que espera saldo no Cosmos (`esperaDeSaldo`), guardado no `env.DB` e tentado de
   novo no `waitUntil` do cron do lote (as regras e os textos em `cxhub/modules/reenvios/actions/esperaDeSaldo.ts`).
+- `api/linhasPendentes.ts`: a linha da planilha que falhou na hora, guardada cifrada no `env.DB` e gravada de novo no
+  `waitUntil` do cron do lote (`LINHAS_PENDENTES`; as regras em `cxhub/shared/lib/sheets/linhaPendente.ts`), e a guarda
+  que a `GET /api/planilha/linha` lê.
 - `api/saude/`: a `/api/saude`. `regras.ts` (puro: o catálogo, os desfechos e os níveis), `registro.ts` (anotar e
   gravar), `medidor.ts` (o envoltório do `fetch`), `pontos.ts` (os pontos de registro das rotas) e `rota.ts`.
 - `api/`: a cola com o Worker. `roteador.ts` (as 23 rotas), `next-server.ts` (o pouco do Next que as rotas usam),
@@ -121,6 +124,19 @@ O contrato é o da Vercel: os mesmos caminhos, métodos, corpos e respostas de s
   antes (ADR-010: a linha na planilha da marca junto com a fila) sem deploy, e o código fica dormente até sair numa
   versão própria. Cada ponto que mexe em planilha pergunta `planilhasLigadas() && temPlanilha(marca)`. Os códigos
   `SHEETS_ERROR` e `SUCCESS_SHEETS_ONLY` ficam: são contrato com a Central e o Typebot.
+- **A linha da planilha que falhou é gravada de novo (`LINHAS_PENDENTES`, decisão do usuário de 2026-12-16, v56):**
+  - com `PLANILHAS=on`, a linha que não entrou na hora (quase sempre o 429 da cota de leitura do Google, que é por
+    minuto) vai inteira, cifrada com a `CIFRA_CASO_KEY`, à tabela `linhas_pendentes`, e o cron do lote a grava de novo
+    com o mesmo `gravarLinhaNaPlanilha`, que confere antes de anexar (repetir nunca duplica): 1 min depois, e então
+    10, 20, 40, 80 min e de 2 em 2 h, por 3 dias. Depois disso, a linha vai inteira ao log e o aviso sai, como antes;
+  - a resposta segue `SHEETS_ERROR` + `SHEET_WRITE_FAILED` (contrato); só o texto diz que a linha vai sozinha. O aviso
+    no Slack só sai quando a rodada desiste;
+  - não guarda a linha sem as fórmulas (ela está na planilha), a da fila que recusou o caso (a resposta manda repetir),
+    nem nada sem a chave: aí vale o de antes. O caso que recebe um Cancelado depois da falha não ganha a linha (`fora`);
+  - `GET /api/planilha/linha?idSolicitacao=` (só a `gdk_`) lê a tabela, nunca a planilha: `pendente`, `gravada` (com a
+    hora e o número da linha), `desistiu`, `fora` ou `sem_registro`. É por ela que o extravios-gobeaute avisa
+    "Resolvido" no alerta "precisa de conferência";
+  - `LINHAS_PENDENTES=off` volta ao de antes sem deploy.
 - **A "Data de Execução" do reenvio que entra Realizado (decisão de 2026-12-14):** com as planilhas ligadas, nas 6
   marcas do Cosmos, a linha que entra Realizado leva o dia do reenvio na coluna (`buildResendRow`, só pelo sucesso do
   `processResend`). As outras linhas deixam a célula para a operação. Até 08/12, quem a preenchia era um Apps Script da
@@ -385,7 +401,7 @@ rota responde 503 só com um crítico em `erro`. O leitor de fora chama com a `g
 
 | Rota | Agenda |
 |---|---|
-| `POST /api/v1/interno/lote` (a fila, as edições do backoffice e, em segundo plano, o "a conferir", o reenvio travado no ERP do Cosmos e o que espera saldo) | `*/10 * * * *` |
+| `POST /api/v1/interno/lote` (a fila, as edições do backoffice e, em segundo plano, o "a conferir", o reenvio travado no ERP do Cosmos, o que espera saldo e a linha da planilha que falhou) | `*/10 * * * *` |
 | `POST /api/interno/rota-dados` (a cache e, em segundo plano, a cópia do catálogo) | `*/5 * * * *` |
 
 O backoffice daqui não tem cron próprio (fila única); o do app `backoffice-hub` continua lá (veja "A tela do
@@ -409,6 +425,7 @@ Como o `Authorization` passou a ser do gateway, a credencial de cada rota foi pa
 | Fila | `x-cxhub-fila-token` |
 | Saúde | nenhum: basta a `gdk_` |
 | `/api/reenvio/existente` | nenhum: basta a `gdk_` (só lê, e não devolve dado de cliente) |
+| `/api/planilha/linha` | nenhum: basta a `gdk_` (só lê a guarda das linhas pendentes, sem dado de cliente) |
 | `/api/backoffice/*` | `x-usuario-email`; da tela do `backoffice-hub`, também o `x-backoffice-hub-token` (só com ele vale o admin) |
 | `/api/backoffice/interno/clientes` | `x-backoffice-hub-token` (o cron do `backoffice-hub`) |
 

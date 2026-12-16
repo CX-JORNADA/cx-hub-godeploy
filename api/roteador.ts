@@ -1,5 +1,5 @@
-// As 24 rotas que o CX Hub tem na Vercel, nos mesmos caminhos e métodos, com o código portado em cxhub/app/api, e a
-// /api/reenvio/existente, que só este app tem (2026-11-24).
+// As 24 rotas que o CX Hub tem na Vercel, nos mesmos caminhos e métodos, com o código portado em cxhub/app/api, e as
+// duas que só este app tem: a /api/reenvio/existente (2026-11-24) e a /api/planilha/linha (2026-12-16).
 // Cada rota recebe o que recebia do Next: a requisição com nextUrl e { params } (os [id] do caminho, já decodificados).
 //
 // Autenticação: o app é "authenticated" no GoDeploy, e o Authorization pertence ao gateway (a chave gdk_ de quem chama
@@ -23,6 +23,7 @@ import * as cosmosResends from "../cxhub/app/api/cosmos/resends/route";
 import * as datamartOrderContext from "../cxhub/app/api/datamart/order-context/route";
 import * as datamartProducts from "../cxhub/app/api/datamart/products/route";
 import * as logisticaSubmit from "../cxhub/app/api/logistica/submit/route";
+import * as planilhaLinha from "../cxhub/app/api/planilha/linha/route";
 import * as reenvioBot from "../cxhub/app/api/reenvio/bot/route";
 import * as reenvioExistente from "../cxhub/app/api/reenvio/existente/route";
 import * as refundCancel from "../cxhub/app/api/refund/cancel/route";
@@ -58,6 +59,7 @@ const ROTAS: ReadonlyArray<readonly [string, Record<string, unknown>]> = [
   ["/api/datamart/order-context", datamartOrderContext],
   ["/api/datamart/products", datamartProducts],
   ["/api/logistica/submit", logisticaSubmit],
+  ["/api/planilha/linha", planilhaLinha],
   ["/api/reenvio/bot", reenvioBot],
   ["/api/reenvio/existente", reenvioExistente],
   ["/api/refund/cancel", refundCancel],

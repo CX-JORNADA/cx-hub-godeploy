@@ -171,6 +171,12 @@ async function rodada(dataDeCompatibilidade) {
     conferir("x-cosmos-token vai ao Cosmos como Authorization; a gdk_ não", saidas.some(s => s.url.startsWith(COSMOS) && s.authorization === "Bearer jwt-do-login") && !saidas.some(s => s.authorization?.includes("gdk_")));
     conferir("nada da fila saiu do Worker pela rede", saidas.every(s => s.url.startsWith(COSMOS) || s.url.startsWith(METABASE)), JSON.stringify(saidas.map(s => s.url)));
 
+    // A guarda das linhas pendentes (v56) cria a tabela e lê no D1 do workerd; sem linha guardada, sem_registro.
+    saidas = [];
+    r = await pedir(`/api/planilha/linha?idSolicitacao=${id}`, { headers: { authorization: "Bearer gdk_chave" } });
+    const linhaDaPlanilha = r.status === 200 ? await r.json() : { status: r.status, corpo: await r.text() };
+    conferir("a linha da planilha (/api/planilha/linha) lê a guarda no env.DB: sem_registro", linhaDaPlanilha.estado === "sem_registro" && saidas.length === 0, JSON.stringify(linhaDaPlanilha));
+
     // ADR-018: o Metabase falso não tem linha nenhuma, então a Intelipost respondeu sem remessa; sem a NF no Data Mart, a
     // Intelipost ao vivo é lida pelo gateway (2026-11-19) e também não acha o envio: o pedido "não tem NF".
     saidas = [];

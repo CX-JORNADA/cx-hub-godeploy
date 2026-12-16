@@ -3,6 +3,7 @@ import { sendAlert, type AlertContext } from '../alerts/index';
 import { LayoutDaPlanilhaError, acharLinhaDoCaso, type CasoNaPlanilha } from './casoNaPlanilha';
 import { FORMULAS_DA_LINHA, formulasDaLinha } from './formulas';
 import { letraDaColuna } from './a1';
+import { guardaDasLinhas, linhasPendentesLigadas } from './linhaPendente';
 import { abaA1, anexarLinha, atualizarCelulas, esperaAntesDeRepetir, lerAba, SheetsError } from './server';
 import { resolverPlanilha } from './targets';
 import type { FluxoPlanilha, PlanilhaDestino, SheetCell } from './types';
@@ -121,6 +122,9 @@ async function avisar(ctx: AlertContext): Promise<void> {
  * ou achada pela conferência — as fórmulas da operação e os `valoresDaOperacao` são escritos nela (`escreverNaOperacao`).
  *
  * **Nunca lança**: qualquer erro vira `falhou` com o `motivo`.
+ *
+ * `aoAchar` (deste app, 2026-12-16): recebe o número da linha do caso quando a gravação o soube (o append o devolveu,
+ * ou a conferência a achou). É o que a rodada das linhas pendentes mostra; fora do resultado para não mudar o formato dele.
  */
 export async function gravarLinhaNaPlanilha(
     fluxo: FluxoPlanilha,
@@ -131,11 +135,13 @@ export async function gravarLinhaNaPlanilha(
     deps: GravarDeps = PADRAO,
     valoresDaOperacao: Readonly<Record<string, SheetCell>> = {},
     opcoes: Pick<LinhaDaSolicitacao, 'sobrescrever' | 'valoresPorCabecalho'> = {},
+    aoAchar?: (numeroDaLinha: number | null) => void,
 ): Promise<ResultadoDaPlanilha> {
     try {
         const destino = resolverPlanilha(fluxo, marca);
         const gravacao = await garantirLinha(fluxo, marca, destino, linha, caso, prazo, deps, opcoes.sobrescrever === true);
         if (gravacao.status === 'falhou') return { status: 'falhou', motivo: gravacao.motivo };
+        aoAchar?.(gravacao.numeroDaLinha);
         return await escreverNaOperacao(
             fluxo, marca, destino, caso, gravacao.numeroDaLinha, prazo, valoresDaOperacao, opcoes.valoresPorCabecalho ?? {},
         ) ?? { status: gravacao.status };
@@ -307,8 +313,8 @@ export interface LinhaDaSolicitacao extends CasoDaLinha {
 const normalizarCabecalho = (celula: SheetCell | undefined): string =>
     (celula === null || celula === undefined ? '' : String(celula)).replace(/\s+/g, ' ').trim().toLowerCase();
 
-/** A linha para o log: as colunas sensíveis viram `[omitido]`. */
-function linhaParaOLog(item: LinhaDaSolicitacao): SheetCell[] {
+/** A linha para o log: as colunas sensíveis viram `[omitido]`. Exportada para a rodada das linhas pendentes (deste app). */
+export function linhaParaOLog(item: LinhaDaSolicitacao): SheetCell[] {
     const sensiveis = new Set(item.colunasSensiveis ?? []);
     return item.linha.map((celula, i) => (sensiveis.has(i) && celula !== null && celula !== '' ? '[omitido]' : celula));
 }
@@ -329,7 +335,18 @@ export interface ContextoDoRegistro {
  * `linhasGravadas` — todas as falhas foram `sem_formulas`: as linhas **estão** na planilha, só sem as fórmulas da
  * operação. Quem responde à tela diz isso, em vez de "a planilha não foi atualizada". Ausente vale `false`.
  */
-export type ResultadoDasPlanilhas = { ok: true } | { ok: false; motivo: string; linhasGravadas?: boolean };
+export type ResultadoDasPlanilhas =
+    | { ok: true }
+    | {
+        ok: false;
+        motivo: string;
+        linhasGravadas?: boolean;
+        /**
+         * (deste app, 2026-12-16) Toda linha que não entrou ficou guardada para o cron do lote gravar de novo
+         * (`linhaPendente.ts`): quem responde diz que a linha vai sozinha, e não que a planilha não foi atualizada.
+         */
+        linhasPendentes?: boolean;
+    };
 
 /**
  * O que os `process*` chamam depois da fila do Metabase: grava cada linha (em paralelo, no mesmo prazo) e, se alguma
@@ -340,6 +357,10 @@ export type ResultadoDasPlanilhas = { ok: true } | { ok: false; motivo: string; 
  *
  * ⚠️ A linha tem dado pessoal (nome, telefone, endereço): vai ao log da Vercel, como o caso vai quando a fila não o
  * guarda, mas **nunca** ao aviso do Chat.
+ *
+ * (deste app, 2026-12-16) As linhas que não entraram vão antes à guarda das linhas pendentes (`linhaPendente.ts`), e o
+ * cron do lote as grava de novo. Guardadas, o log leva só o motivo, sem a linha, e o aviso fica para quando a rodada
+ * desistir. Sem a guarda, ou se ela falhar, vale o de antes: a linha inteira no log e o aviso na hora.
  */
 export async function gravarNasPlanilhas(
     linhas: LinhaDaSolicitacao[],
@@ -362,14 +383,55 @@ export async function gravarNasPlanilhas(
         .filter((falha): falha is { item: LinhaDaSolicitacao; semFormulas: boolean; motivo: string } => falha.motivo !== null);
     if (falhas.length === 0) return { ok: true };
 
+    const naoGravadas = falhas.filter(({ semFormulas }) => !semFormulas);
+    const pendentes = naoGravadas.length > 0 && (await guardarParaDepois(naoGravadas, linhas[0].idSolicitacao, contexto));
+
     for (const { item, semFormulas, motivo } of falhas) {
         // A linha que entrou sem as fórmulas está na planilha: o log leva só o motivo (com o número dela), sem o dado pessoal.
+        // A guardada também: quem a tem é o env.DB, cifrada.
         console.error(semFormulas
             ? `${LOG} linha sem as fórmulas da operação (${item.fluxo}/${item.marca}, id ${item.idSolicitacao}): ${motivo}`
-            : `${LOG} linha não gravada (${item.fluxo}/${item.marca}, id ${item.idSolicitacao}): ${motivo} | linha ${JSON.stringify(linhaParaOLog(item))}`
+            : pendentes
+                ? `${LOG} linha pendente (${item.fluxo}/${item.marca}, id ${item.idSolicitacao}): ${motivo} | guardada para o cron do lote gravar de novo`
+                : `${LOG} linha não gravada (${item.fluxo}/${item.marca}, id ${item.idSolicitacao}): ${motivo} | linha ${JSON.stringify(linhaParaOLog(item))}`
         );
     }
 
+    // A linha guardada só é avisada se a rodada desistir dela (`api/linhasPendentes.ts`).
+    const avisaveis = pendentes ? falhas.filter(({ semFormulas }) => semFormulas) : falhas;
+    if (avisaveis.length > 0) await avisarAsFalhas(avisaveis, contexto);
+
+    const linhasGravadas = falhas.every(({ semFormulas }) => semFormulas);
+    const motivo = falhas.map((falha) => falha.motivo).join('; ');
+    if (linhasGravadas) return { ok: false, motivo, linhasGravadas };
+    return pendentes ? { ok: false, motivo, linhasPendentes: true } : { ok: false, motivo };
+}
+
+/** Entrega à guarda do env.DB as linhas que não entraram. `false` sem guarda, desligada, ou se ela falhar. Nunca lança. */
+async function guardarParaDepois(
+    falhas: ReadonlyArray<{ item: LinhaDaSolicitacao; motivo: string }>,
+    grupo: string,
+    contexto: ContextoDoRegistro,
+): Promise<boolean> {
+    // A fila que recusou o caso: a resposta manda repetir (nada foi gravado), e a linha guardada viraria uma linha sem caso
+    // ao lado da linha da nova tentativa.
+    if (contexto.statusDaFila === 'recusado') return false;
+    const guarda = linhasPendentesLigadas() ? guardaDasLinhas() : null;
+    if (!guarda) return false;
+    try {
+        await guarda.guardar(falhas.map(({ item, motivo }) => ({ item, grupo, contexto, motivo })), Date.now());
+        return true;
+    } catch (erro) {
+        console.error(`${LOG} as linhas que falharam não foram guardadas para nova tentativa (vão inteiras ao log): ${descrever(erro)}`);
+        return false;
+    }
+}
+
+/** Um aviso por chamada, com todos os pares (fluxo, id) que falharam. Também o da rodada que desistiu. */
+export async function avisarAsFalhas(
+    falhas: ReadonlyArray<{ item: LinhaDaSolicitacao; semFormulas: boolean; motivo: string }>,
+    contexto: ContextoDoRegistro,
+): Promise<void> {
     const linhasGravadas = falhas.every(({ semFormulas }) => semFormulas);
     const pares = falhas.map(({ item }) => `${item.fluxo} (${item.idSolicitacao})`).join(', ');
     const quais = linhasGravadas
@@ -388,7 +450,4 @@ export async function gravarNasPlanilhas(
         idAtendimento: contexto.idAtendimento,
         detalhe: falhas.map(({ item, motivo }) => `${item.fluxo}: ${motivo}`).join('; '),
     });
-
-    const motivo = falhas.map((falha) => falha.motivo).join('; ');
-    return linhasGravadas ? { ok: false, motivo, linhasGravadas } : { ok: false, motivo };
 }

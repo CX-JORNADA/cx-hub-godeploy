@@ -28,6 +28,7 @@ import { linhaDoServicoDesativado, servicoDesativado, type ServicoDesativado } f
 import { planilhaQueFalta, planilhasLigadas } from '../../../shared/lib/sheets/index';
 import { colunaDoCabecalho } from '../../../shared/lib/sheets/cabecalhos';
 import { gravarNasPlanilhas } from '../../../shared/lib/sheets/gravarLinha';
+import { TEXTO_DA_LINHA_PENDENTE } from '../../../shared/lib/sheets/linhaPendente';
 import { mensagemDoReenvioSemSaldo, mensagemDoReenvioTravado } from '../../../shared/lib/cosmos/erpDoReenvio';
 import type { AtualizacaoCxhub, CasoCxhub } from '../../../shared/lib/airflow/types';
 import type { ResendSubmissionData, SheetsAppendResponse } from '../types/index';
@@ -534,9 +535,10 @@ export async function processResend(input: ProcessResendInput): Promise<{ body: 
                 ? `não entrou na fila do Metabase (${fila.motivo})`
                 : `pode ter entrado na fila do Metabase (${fila.motivo})`;
         // A linha entrou e só as fórmulas da operação faltaram (ADR-013): o suporte completa, e repetir duplicaria a linha.
+        // A linha guardada para o cron do lote (deste app, 2026-12-16): ela vai sozinha, e a resposta diz isso.
         const naPlanilha = planilha.linhasGravadas
             ? 'a linha entrou na planilha sem as fórmulas de prazo e SLA (o suporte foi avisado para completar)'
-            : 'a planilha não foi atualizada';
+            : planilha.linhasPendentes ? TEXTO_DA_LINHA_PENDENTE : 'a planilha não foi atualizada';
         return {
             body: {
                 code: 'SHEETS_ERROR',

@@ -42,6 +42,7 @@ Como o `Authorization` é do gateway, o que cada rota confere vai em outro heade
 | `/api/auth/login`, `/api/cancellation/submit`, `/api/refund/submit`, `/api/sheets/append`, `/api/logistica/submit`, `/api/resend/data`, `/api/shopify/orders` | nenhum, como na Vercel. Aqui ficam atrás do gateway, e na Vercel estavam abertas. |
 | `/api/saude` | nenhum: basta a `gdk_` (é como o Monitor da Black lê) |
 | `/api/reenvio/existente` | nenhum: basta a `gdk_`. Só lê, e não devolve dado de cliente (decisão de 2026-11-24) |
+| `/api/planilha/linha` | nenhum: basta a `gdk_`. Só lê a guarda das linhas pendentes, sem dado de cliente (2026-12-16) |
 
 Use o `x-cosmos-token` também no navegador. O app ainda aceita o token no `Authorization` quando ele chega até a rota
 (e o repassa como veio), mas ninguém conferiu se o gateway deixa passar, junto com a sessão, um `Authorization` que
@@ -76,6 +77,7 @@ não é `gdk_`.
 | GET | `/api/registro?ids=` | Onde estão até 20 casos: `gravado`, `aguardando` ou `recusado` |
 | GET | `/api/reenvio/existente?marca=&pedido=` | **Só deste app.** Se o pedido já tem reenvio, nas 10 marcas: `bloqueiaNovo` (o mesmo bloqueio de 24 h do `DUPLICATE_RESEND`) e a lista do registro do CX Hub (raw + fila) com o histórico de antes dele (a gold, fora do `cxhub\|`). Veja abaixo |
 | POST | `/api/logistica/submit` | Abre o ticket de logística no worker `cx-ticketcreator` |
+| GET | `/api/planilha/linha?idSolicitacao=` | **Só deste app.** A linha da planilha que falhou na hora (`SHEET_WRITE_FAILED`) entrou depois? `estado`: `pendente`, `gravada` (com a hora e o número da linha), `desistiu`, `fora` ou `sem_registro`. Veja "A linha da planilha que falhou" |
 
 Os corpos e as respostas são os da Vercel. Um 200 com `code` de erro e `reason` (`SHEETS_ERROR`, `UNKNOWN_ERROR`)
 quer dizer "registrado, não repita", e o chamador depende disso.
@@ -857,6 +859,43 @@ Os layouts das duas marcas eram a cópia do n8n, e as planilhas mudaram de colun
 - **As outras 4 marcas do Cosmos** conferem com o cabeçalho de produção lido no mesmo dia, e um teste
   (`cxhub/__tests__/reenvios/buildResendRow.test.ts`) fixa as colunas da automação das 6.
 
+### A linha da planilha que falhou (`GET /api/planilha/linha`, v56, 2026-12-16)
+
+Com `PLANILHAS=on`, a gravação confere a planilha antes de anexar, para não duplicar a linha. Desde 11/12, essa leitura
+esbarra no `429` da cota de leitura do Google ("Read requests per minute per user"), e a linha se perdia: o caso estava
+na fila, a planilha não, e alguém a repunha à mão a partir do log. A cota é por minuto, então a mesma gravação minutos
+depois quase sempre passa. Decisão do usuário: o app grava de novo sozinho.
+
+- **Na hora:** a linha que não entrou fica na tabela `linhas_pendentes` do `env.DB`, inteira e cifrada com a
+  `CIFRA_CASO_KEY` (tem nome, telefone, endereço e, no reembolso, a chave Pix). A resposta continua
+  `SHEETS_ERROR` + `SHEET_WRITE_FAILED` com o `idSolicitacao` (o código é contrato: "registrado, não repita"). Só o texto
+  muda: "…mas a linha da planilha ficou para daqui a pouco: o CX Hub a grava sozinho nos próximos minutos". O log leva
+  o motivo sem a linha, e o aviso no Slack só sai se a rodada desistir.
+- **Ficam de fora:** a linha que entrou sem as fórmulas (ela está na planilha), a da fila que recusou o caso (a resposta
+  manda repetir, e a linha guardada ficaria sem caso), e qualquer linha sem a chave da cifra, com `LINHAS_PENDENTES=off`
+  ou com o `env.DB` fora. Para elas, vale o de antes: a linha inteira no log ("linha não gravada") e o aviso na hora.
+- **A rodada** (`api/linhasPendentes.ts`) roda no `waitUntil` do cron do lote, a cada 10 min, depois da resposta:
+  - até 6 linhas por rodada, com 1 s entre elas e teto de 25 s; a primeira tentativa espera 1 min;
+  - o mesmo `gravarLinhaNaPlanilha` da hora, que confere antes de anexar: a linha que alguém repôs à mão é achada, e
+    nada se duplica;
+  - gravada ou achada: `gravada`, com o número da linha, e a cifra sai da tabela;
+  - falhou: tenta de novo em 10, 20, 40 e 80 min e, daí em diante, de 2 em 2 h;
+  - passados 3 dias (o Portal de Reembolso ignora carimbo mais velho): `desistiu`. A linha vai inteira ao log ("linha
+    não gravada", com a chave Pix omitida) e o aviso `SHEET_WRITE_FAILED` sai, como antes desta versão;
+  - o caso que recebeu um Cancelado na fila depois da falha (o backoffice, a conferência do ERP do Cosmos) não ganha a
+    linha: `fora`;
+  - a linha terminada fica 30 dias na tabela, sem a cifra, para a rota.
+- **`GET /api/planilha/linha?idSolicitacao=<id>`:** basta a `gdk_`. Lê só a tabela, nunca a planilha (a cota é o que
+  falta). O id é o que a resposta do envio devolveu; no reembolso do bot, ele também acha a linha do cancelamento, que
+  tem outro id. Responde `200 SUCCESS` com o `estado` e as `linhas` (fluxo, marca, pedido, tentativas, horários, número
+  da linha, motivo e `fila`, nada da cliente). A `fila` é o que a fila respondeu na hora da falha: `enfileirado` ou
+  `incerto`. A linha gravada com a fila incerta não completa o registro sozinha, e quem pergunta não deve dar o caso por
+  resolvido por ela. Com mais de uma linha, o estado é o primeiro destes que alguma tiver: `pendente`,
+  `desistiu`, `fora`, `gravada`. Sem nenhuma linha guardada, `sem_registro`. Fora do formato do id, `400`; sem a guarda,
+  `503`; com o `env.DB` fora, `502`. Quem a chama é o extravios-gobeaute, para avisar "Resolvido" no Slack.
+- **Desligar sem deploy:** `LINHAS_PENDENTES=off` (a guarda e a rodada param). Com `PLANILHAS` desligada, a rodada não
+  roda, e nada é guardado porque nada é gravado.
+
 ## Observações e chave Pix cifradas (v45, 2026-12-11)
 
 Até a v44, as observações e a chave Pix ficavam só na planilha: a gold não guardava texto livre. Com o PR #3262 do
@@ -1030,7 +1069,7 @@ Como cada desfecho é medido (código em `api/saude/`):
 
 | Rota | Agenda | Situação |
 |---|---|---|
-| `POST /api/v1/interno/lote` (a fila e as edições do backoffice e, em segundo plano, o "a conferir" no Cosmos, o reenvio travado no ERP do Cosmos e os reenvios pendentes no Bling) | `*/10 * * * *` | Existe em `*/20`; passa a `*/10` com a versão da fila única |
+| `POST /api/v1/interno/lote` (a fila e as edições do backoffice e, em segundo plano, o "a conferir" no Cosmos, o reenvio travado no ERP do Cosmos, os reenvios pendentes no Bling e as linhas da planilha que falharam) | `*/10 * * * *` | Existe em `*/20`; passa a `*/10` com a versão da fila única |
 | `POST /api/interno/rota-dados` (a cache da rota dados e, em segundo plano, a cópia do catálogo) | `*/5 * * * *` | Existe (v9) |
 
 Sem assinatura conferida, cada rota aceita no máximo uma chamada a cada 30 s. A trava é uma por rota, então os crons

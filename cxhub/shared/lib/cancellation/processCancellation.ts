@@ -3,6 +3,7 @@ import { configuracaoQueFalta } from '../backendDireto';
 import { enfileirarCasos, prazoDaFila, solicitacaoRecenteNoRegistro } from '../fila/index';
 import { formatarCarimboSP } from '../format';
 import { gravarNasPlanilhas } from '../sheets/gravarLinha';
+import { TEXTO_DA_LINHA_PENDENTE } from '../sheets/linhaPendente';
 import { planilhasLigadas } from '../sheets/targets';
 import { buildCancellationRow, prepararCancelamento } from './buildCancellationRow';
 import { casoDoCancelamento } from './casoDoCancelamento';
@@ -125,10 +126,12 @@ export async function processCancellation(
     if (!planilha.ok) {
         console.error(`${LOG} Fila ${fila.status}, planilha não (${brand}): ${planilha.motivo}`);
         const naFila = fila.status === 'enfileirado' ? 'entrou na fila do Metabase' : `pode ter entrado na fila do Metabase (${fila.motivo})`;
+        // A linha guardada para o cron do lote (deste app, 2026-12-16): ela vai sozinha, e a resposta diz isso.
+        const naPlanilha = planilha.linhasPendentes ? TEXTO_DA_LINHA_PENDENTE : 'a planilha não foi atualizada';
         return {
             body: {
                 code: 'UNKNOWN_ERROR',
-                message: `O cancelamento ${naFila}, mas a planilha não foi atualizada. NÃO repita a solicitação.`,
+                message: `O cancelamento ${naFila}, mas ${naPlanilha}. NÃO repita a solicitação.`,
                 reason: 'SHEET_WRITE_FAILED',
                 idSolicitacao,
             },
