@@ -12,8 +12,9 @@ import { depsDaGestaoDoReembolso } from '../../../../modules/reembolsos/actions/
 export const maxDuration = 120;
 
 /**
- * Edita valor e motivo da solicitação de reembolso mais recente do pedido: `POST /api/refund/update`. O CX
- * Hub acha a solicitação na raw ou na fila, entrega a alteração à fila do Metabase (ADR-012) e depois a grava na planilha.
+ * Edita valor, motivo, observações e status da solicitação de reembolso mais recente do pedido, também a finalizada
+ * (2026-12-15): `POST /api/refund/update`. O CX Hub acha a solicitação na raw ou na fila, entrega a alteração à fila do
+ * Metabase (ADR-012) e depois a grava na planilha.
  */
 export async function POST(request: NextRequest): Promise<NextResponse<RefundManagementResponse>> {
     const authorization = request.headers.get('authorization');

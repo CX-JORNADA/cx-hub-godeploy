@@ -6514,8 +6514,8 @@ export const ENDPOINTS: Endpoint[] = [
     "method": "POST",
     "path": "/api/refund/update",
     "tag": "Reembolso",
-    "summary": "Edita valor e motivo do reembolso mais recente de um pedido",
-    "description": "Confere o token do Cosmos, acha a solicitação de reembolso mais recente do pedido (raw ou fila), entrega o novo valor, motivo e/ou observações à fila do Metabase (as observações só cifradas, com a CIFRA_CASO_KEY) e termina aí: desde 2026-12-11 as planilhas estão desligadas, e nenhuma é lida nem gravada. Com PLANILHAS=on, depois de a fila aceitar, reescreve o valor e o motivo na planilha da marca, e um Realizado que a planilha marca também trava. Sem a chave da cifra no app, as observações não são guardadas, e a mensagem avisa.",
+    "summary": "Edita valor, motivo, observações e status do reembolso mais recente de um pedido",
+    "description": "Confere o token do Cosmos, acha a solicitação de reembolso mais recente do pedido (raw ou fila), entrega o novo valor, motivo, observações e/ou status à fila do Metabase (as observações só cifradas, com a CIFRA_CASO_KEY) e termina aí: desde 2026-12-11 as planilhas estão desligadas, e nenhuma é lida nem gravada. Com PLANILHAS=on, depois de a fila aceitar, reescreve o valor, o motivo e o status na planilha da marca. Desde 2026-12-15, o reembolso Realizado ou Cancelado também se edita (no registro ou na planilha, nada trava a edição), e o status muda por aqui: é o caminho para reabrir um cancelado ou desfazer um Realizado marcado por engano. Sem a chave da cifra no app, as observações não são guardadas, e a mensagem avisa.",
     "routeHeader": "x-cosmos-token",
     "params": [],
     "requestBody": {
@@ -6551,25 +6551,36 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "changes",
           "type": "object",
           "required": true,
-          "description": "O que editar: pelo menos um dos três campos abaixo, e nenhum outro."
+          "description": "O que editar: pelo menos um dos quatro campos abaixo, e nenhum outro."
         },
         {
           "name": "changes.refundAmount",
           "type": "number",
           "required": "condicional",
-          "description": "Novo valor em reais, maior que zero; obrigatório se refundReason não vier."
+          "description": "Novo valor em reais, maior que zero."
         },
         {
           "name": "changes.refundReason",
           "type": "string",
           "required": "condicional",
-          "description": "Novo motivo, não vazio; obrigatório se refundAmount não vier."
+          "description": "Novo motivo, não vazio."
         },
         {
           "name": "changes.notes",
           "type": "string",
           "required": false,
           "description": "Novas observações do caso; vão à fila só cifradas e nunca mudam a planilha. Vazio apaga as do caso. Sem a chave da cifra no app, não são guardadas: sozinhas dão 422."
+        },
+        {
+          "name": "changes.status",
+          "type": "string",
+          "required": false,
+          "description": "Novo status do reembolso (desde 2026-12-15); maiúsculas e espaços nas pontas são aceitos. Só vai à fila quando muda o do caso, e leva o que a ação dele levaria: Realizado, como o /api/refund/complete (a data de hoje, no fuso de São Paulo, e o handledBy como responsável); Cancelado, como o /api/refund/cancel (o handledBy como responsável); Pendente apaga a data de execução e deixa o responsável. Com PLANILHAS=on, a planilha recebe o status (e, no Realizado, a data e o responsável; no Pendente, a data apagada). O mesmo status do caso não reescreve nada.",
+          "enum": [
+            "Realizado",
+            "Cancelado",
+            "Pendente"
+          ]
         }
       ],
       "example": {
@@ -6578,14 +6589,15 @@ export const ENDPOINTS: Endpoint[] = [
         "handledBy": "Ana Souza",
         "changes": {
           "refundAmount": 59.9,
-          "refundReason": "Extravio"
+          "refundReason": "Extravio",
+          "status": "Pendente"
         }
       }
     },
     "responses": [
       {
         "status": 200,
-        "description": "SUCCESS: a alteração entrou na fila (com PLANILHAS=on, a planilha também foi atualizada); com notes no corpo e o app sem a chave da cifra, a mensagem avisa que as observações não foram guardadas.",
+        "description": "SUCCESS: a alteração entrou na fila (com PLANILHAS=on, a planilha também foi atualizada), também no reembolso Realizado ou Cancelado; com notes no corpo e o app sem a chave da cifra, a mensagem avisa que as observações não foram guardadas.",
         "fields": [
           {
             "name": "code",
@@ -6606,6 +6618,31 @@ export const ENDPOINTS: Endpoint[] = [
         "example": {
           "code": "SUCCESS",
           "message": "Reembolso atualizado. O Metabase recebe no próximo lote (até 20 min)."
+        }
+      },
+      {
+        "status": 200,
+        "description": "NO_CHANGE (desde 2026-12-15): changes trouxe só o status, e ele é o mesmo do caso; nada foi enfileirado nem escrito. Não precisa repetir.",
+        "fields": [
+          {
+            "name": "code",
+            "type": "string",
+            "required": true,
+            "description": "Resultado.",
+            "enum": [
+              "NO_CHANGE"
+            ]
+          },
+          {
+            "name": "message",
+            "type": "string",
+            "required": true,
+            "description": "\"O reembolso já está <status>: nada foi alterado.\""
+          }
+        ],
+        "example": {
+          "code": "NO_CHANGE",
+          "message": "O reembolso já está Cancelado: nada foi alterado."
         }
       },
       {
@@ -6646,7 +6683,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 400,
-        "description": "INVALID_REQUEST: corpo inválido; nada foi consultado. Além das mensagens comuns (\"Corpo da requisição inválido.\", \"Campo desconhecido: <campos>.\", \"Marca inválida: <marca>.\", \"Informe ecommerceOrderId (número do pedido da solicitação).\", \"Informe handledBy (agente responsável).\"), há: \"Informe changes com refundAmount, refundReason ou notes.\", \"Campo não editável: <campos>. Só refundAmount, refundReason e notes podem ser editados.\", \"refundAmount deve ser um número maior que zero.\", \"refundReason deve ser texto não vazio.\", \"notes deve ser texto.\" e \"Nada para editar: informe refundAmount, refundReason ou notes.\"",
+        "description": "INVALID_REQUEST: corpo inválido; nada foi consultado. Além das mensagens comuns (\"Corpo da requisição inválido.\", \"Campo desconhecido: <campos>.\", \"Marca inválida: <marca>.\", \"Informe ecommerceOrderId (número do pedido da solicitação).\", \"Informe handledBy (agente responsável).\"), há: \"Informe changes com refundAmount, refundReason, notes ou status.\", \"Campo não editável: <campos>. Só refundAmount, refundReason, notes e status podem ser editados.\", \"refundAmount deve ser um número maior que zero.\", \"refundReason deve ser texto não vazio.\", \"notes deve ser texto.\", \"status deve ser Realizado, Cancelado ou Pendente.\" e \"Nada para editar: informe refundAmount, refundReason, notes ou status.\"",
         "fields": [
           {
             "name": "code",
@@ -6666,7 +6703,7 @@ export const ENDPOINTS: Endpoint[] = [
         ],
         "example": {
           "code": "INVALID_REQUEST",
-          "message": "Campo não editável: refundScope. Só refundAmount, refundReason e notes podem ser editados."
+          "message": "Campo não editável: refundScope. Só refundAmount, refundReason, notes e status podem ser editados."
         }
       },
       {
@@ -6746,7 +6783,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 422,
-        "description": "INVALID_REQUEST: changes trouxe só notes e o app está sem a chave da cifra (CIFRA_CASO_KEY); nada foi alterado (vem depois da conferência do token).",
+        "description": "INVALID_REQUEST: changes trouxe só notes (ou notes e o mesmo status do caso) e o app está sem a chave da cifra (CIFRA_CASO_KEY); nada foi alterado (vem depois da conferência do token).",
         "fields": [
           {
             "name": "code",
@@ -6767,31 +6804,6 @@ export const ENDPOINTS: Endpoint[] = [
         "example": {
           "code": "INVALID_REQUEST",
           "message": "As observações não foram guardadas: o app está sem a chave da cifra. Nada foi alterado."
-        }
-      },
-      {
-        "status": 422,
-        "description": "ALREADY_EXECUTED: o reembolso já foi realizado (no Metabase ou, com PLANILHAS=on, na planilha) ou a solicitação já está cancelada; nada foi alterado. Mensagens: a do exemplo, só com PLANILHAS=on \"A planilha já marca este reembolso como Realizado: nada foi alterado. Use \\\"Atualizar acompanhamento\\\" para levar o Realizado da planilha ao Metabase.\" ou \"A solicitação mais recente deste pedido já está cancelada: não dá mais para alterar.\"",
-        "fields": [
-          {
-            "name": "code",
-            "type": "string",
-            "required": true,
-            "description": "Resultado.",
-            "enum": [
-              "ALREADY_EXECUTED"
-            ]
-          },
-          {
-            "name": "message",
-            "type": "string",
-            "required": true,
-            "description": "Diz o que trava a edição."
-          }
-        ],
-        "example": {
-          "code": "ALREADY_EXECUTED",
-          "message": "O reembolso já foi executado: não dá mais para alterar."
         }
       },
       {
@@ -6925,8 +6937,9 @@ export const ENDPOINTS: Endpoint[] = [
       "Corpo estrito, no topo e em changes: campo desconhecido dá 400, para um nome errado não virar sucesso sem mudar nada.",
       "Só as 6 marcas do Cosmos; as sem Cosmos dão 400 \"Marca inválida\".",
       "O alvo é o reembolso mais recente do pedido, achado pelos dígitos do número (e pelo lado: o GC104306BB nunca acha o caso do #104306, nem o contrário), na raw ou ainda na fila.",
-      "Com PLANILHAS=on, na planilha o valor vai como número e o motivo como texto; se o cabeçalho não tiver uma das colunas, a outra é escrita e a resposta traz SHEET_WRITE_FAILED.",
-      "A edição de um caso cancelado só responde 422 (com PLANILHAS=on, não reescreve a planilha).",
+      "Com PLANILHAS=on, na planilha o valor vai como número, o motivo e o status como texto; se o cabeçalho não tiver uma das colunas, as outras são escritas e a resposta traz SHEET_WRITE_FAILED.",
+      "Desde 2026-12-15 nada trava a edição: o reembolso Realizado ou Cancelado (no Metabase ou, com PLANILHAS=on, na planilha) se edita como o aberto, e a planilha não é lida antes da fila. O /api/refund/cancel e o /api/refund/complete continuam com as travas deles. Até ali, a rota respondia 422 ALREADY_EXECUTED nesses casos.",
+      "O status igual ao do caso não vai à fila: junto com outro campo, só o outro vai (a data de um Realizado não é reescrita); sozinho, a resposta é 200 NO_CHANGE.",
       "Exceção não tratada vira 500 {\"code\": \"UNKNOWN_ERROR\", \"message\": \"Erro interno. Veja o log do app.\"} (roteador); método diferente de POST, 405 METHOD_NOT_ALLOWED."
     ],
     "sources": [
@@ -11123,7 +11136,7 @@ export const ENDPOINTS: Endpoint[] = [
             "name": "itens[].reenvio_no_cosmos",
             "type": "boolean",
             "required": true,
-            "description": "O Cosmos já registrou o reenvio (o CX Hub o criou pela automação): o editor edita só o COD NFD, e o status e a data de execução são do Cosmos (nem o admin os muda)."
+            "description": "O Cosmos já registrou o reenvio (o CX Hub o criou pela automação): o editor edita só o COD NFD; o admin edita tudo, até o status e a data de execução, que vêm do Cosmos (desde 2026-12-15; mudá-los aqui não muda o Cosmos, e o Metabase pode voltar a mostrar os de lá, menos o Cancelado)."
           },
           {
             "name": "proximo",
@@ -11715,7 +11728,7 @@ export const ENDPOINTS: Endpoint[] = [
     "notes": [
       "Mande só o que mudou: o que é igual ao que a linha já mostra é ignorado. A mesma seleção de itens que o texto registrado já representa também não muda nada.",
       "O que se edita é o `campos` da linha (decisões de 11/11 e 23/11/2026). O histórico e o que não é reenvio nem reembolso não se editam. As travas: o reenvio que o Cosmos registrou, o status Cancelado, o reembolso Realizado e a solicitação com mais de 30 dias. Com trava, o editor edita só o `cod_nfd` (a NFD chega quando a devolução volta ao CD), e o caso sem status final, fora do Cosmos, ainda se cancela (`status_execucao` Cancelado). No reenvio Realizado, os outros campos se editam e só o admin muda o status.",
-      "Admin: quem está no segredo `EMAILS_ADMIN`, e só na chamada da tela do backoffice-hub (`x-backoffice-hub-token`). Passa as travas; no reenvio do Cosmos, edita tudo menos o status e a data de execução. Na chamada sem o token, o mesmo e-mail é editor.",
+      "Admin: quem está no segredo `EMAILS_ADMIN`, e só na chamada da tela do backoffice-hub (`x-backoffice-hub-token`). Passa as travas, e desde 2026-12-15 também no reenvio do Cosmos, onde edita o status e a data de execução: o Cosmos não muda, e, pela nota abaixo, o Metabase pode voltar a mostrar os de lá (o Cancelado fica; com ERP_DO_COSMOS=on, a conferência do ERP também pode reescrever o status). Na chamada sem o token, o mesmo e-mail é editor.",
       "Marcar Cancelado (ou Realizado no reembolso) trava a linha na hora; a edição ainda pendente se desfaz com `DELETE /api/backoffice/edicoes/{id}`.",
       "Reembolso: os itens marcados no escopo dão o valor (preço × quantidade menos a parte no desconto do pedido, mais o frete), nunca acima do total do pedido. Com exceção à política, o valor é digitado e os itens mudam só o escopo.",
       "Reenvio das marcas com Cosmos: quando há o pedido `-R-n` no Cosmos, o dbt tira dele o status e a data de execução, e isso prevalece sobre a edição.",

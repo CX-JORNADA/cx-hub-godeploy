@@ -124,7 +124,18 @@ describe('POST /api/refund/update', () => {
         expect(cancelarNaGoldMock).not.toHaveBeenCalled();
     });
 
-    it('campo fora de valor, motivo e observações é recusado', async () => {
+    it('o status (2026-12-15) chega ao refundGold na forma da fila, e o NO_CHANGE dele volta como veio', async () => {
+        instalarFetch();
+        editarNaGoldMock.mockResolvedValue({ status: 200, body: { code: 'NO_CHANGE', message: 'O reembolso já está Cancelado: nada foi alterado.' } });
+
+        const res = await editar({ ...EDITAR, changes: { status: ' cancelado ' } });
+
+        expect(res.status).toBe(200);
+        expect(await res.json()).toEqual({ code: 'NO_CHANGE', message: 'O reembolso já está Cancelado: nada foi alterado.' });
+        expect(editarNaGoldMock.mock.calls[0][0].changes).toEqual({ status: 'Cancelado' });
+    });
+
+    it('campo fora de valor, motivo, observações e status é recusado', async () => {
         const fetchSpy = instalarFetch();
         const res = await editar({ ...EDITAR, changes: { refundScope: 'Frete' } });
         expect(res.status).toBe(400);

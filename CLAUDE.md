@@ -107,6 +107,14 @@ O contrato é o da Vercel: os mesmos caminhos, métodos, corpos e respostas de s
 - **`testMode: true`** não grava nada. É o jeito de ensaiar, porque o `COSMOS_RESEND_SIMULADO` da Vercel não vale aqui:
   este app é a produção.
 - **Duplicatas:** o `/api/sheets/append` e o `/api/refund/submit` bloqueiam a mesma solicitação dentro de 24 h.
+- **Editar o reembolso finalizado e o status (`/api/refund/update`, decisão do usuário de 2026-12-15):**
+  - nada trava a edição: o reembolso Realizado ou Cancelado (e o Realizado da planilha, com `PLANILHAS=on`) se edita
+    como o aberto. O `cancel` e o `complete` seguem com as travas deles;
+  - o `changes.status` (Realizado, Cancelado ou Pendente) só vai à fila quando muda o do caso, com o que a ação dele
+    levaria: o Realizado do `complete` (a data de hoje e o agente), o Cancelado do `cancel` (o agente), e o Pendente com
+    a data apagada. Sozinho e igual ao do caso, responde `200 NO_CHANGE`;
+  - a rota não tem papel de admin: basta o token do Cosmos da marca. O Realizado que volta a Pendente pode ser pago de
+    novo, e a rota não avisa ninguém.
 - **Planilhas desligadas (decisão de 2026-12-11):** as agentes deixaram de usar as planilhas, e o registro termina na
   fila em toda marca, como na Gobeaute. Nenhuma planilha é lida nem gravada, e nenhum erro de planilha volta
   (`SHEET_WRITE_FAILED`, `SHEET_ROW_NOT_FOUND`, `SHEET_READ_FAILED`, nem os avisos). `PLANILHAS=on` religa a regra de
@@ -292,7 +300,9 @@ diz em `campos` o que quem chama edita nela; campo fora dessa lista leva `422 NO
 3. Com trava, o **editor** edita só o `cod_nfd` (a NFD chega quando a devolução volta ao CD).
 4. Cancelar (`cancelavel`) vale até o status ficar final, mesmo depois dos 30 dias, e nunca no Cosmos.
 5. No reenvio `Realizado`, os outros campos se editam, e só o admin muda o status.
-6. O **admin** (`EMAILS_ADMIN`) passa as travas; no reenvio do Cosmos, edita tudo menos o status e a data de execução.
+6. O **admin** (`EMAILS_ADMIN`) passa as travas, e no reenvio do Cosmos edita também o status e a data de execução
+   (decisão de 2026-12-15; até ali, eram só do Cosmos). Isso não muda o Cosmos, e com o `-R-n` lá o dbt volta a mostrar
+   o status e a data dele: o que fica é o Cancelado.
    Só vale na chamada da tela do `backoffice-hub` (`x-backoffice-hub-token`): sem o token, o mesmo e-mail é editor,
    porque o `x-usuario-email` é de quem chama e o login deste app deixa entrar qualquer pessoa do grupo.
 

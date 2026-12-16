@@ -106,8 +106,6 @@ export type Editabilidade = Pick<Solicitacao, "editavel" | "bloqueio" | "campos"
 // O que se edita mesmo no caso finalizado, no antigo e no do Cosmos (decisão de 23/11/2026): a NFD chega quando a
 // devolução volta ao CD, muitas vezes depois do fim da execução e dos 30 dias.
 const SEMPRE: readonly string[] = ["cod_nfd"];
-// No reenvio que o Cosmos registrou, o status e a data de execução são do Cosmos: nem o admin os muda aqui.
-const DO_COSMOS: ReadonlySet<string> = new Set(["status_execucao", "data_execucao"]);
 
 const rotulos = (campos: readonly string[]) => campos.map(c => CAMPO_POR_NOME.get(c)?.rotulo ?? c).join(", ");
 
@@ -116,7 +114,10 @@ const rotulos = (campos: readonly string[]) => campos.map(c => CAMPO_POR_NOME.ge
 //   - o reenvio que o Cosmos já registrou (decisão de 11/11/2026);
 //   - o caso cancelado e o reembolso já efetuado (decisão de 11/11/2026);
 //   - a solicitação com mais de 30 dias (decisão de 10/11/2026).
-// Com a trava, o editor edita só o COD NFD; o admin passa por ela, menos no Cosmos (o status e a data são de lá).
+// Com a trava, o editor edita só o COD NFD; o admin passa por ela, e no reenvio do Cosmos muda também o status e a
+// data de execução (decisão de 15/12/2026; até ali eram só do Cosmos). Mudá-los aqui não muda o Cosmos: com o -R-n
+// lá, o dbt volta a mostrar o status e a data dele (só o Cancelado fica, como o da conferência do ERP, em
+// api/erpDoCosmos.ts, que também pode reescrever o status depois).
 // Sem trava, tudo se edita; no reenvio Realizado, só o admin muda o status (decisão de 23/11/2026). Cancelar
 // ("Cancelar solicitação") vale até o status ficar final, mesmo depois dos 30 dias, e nunca no Cosmos.
 export function editabilidade(caso: CasoGold, agora: number, papel: Papel = "editor"): Editabilidade {
@@ -140,11 +141,11 @@ export function editabilidade(caso: CasoGold, agora: number, papel: Papel = "edi
   const statusFinal = tipo === "REENVIO" && status === "realizado";
 
   if (papel === "admin") {
-    const comoAdmin = cosmos ? `${trava}: como admin, você edita tudo menos o status e a data de execução, que são do Cosmos.`
+    const comoAdmin = cosmos ? `${trava}: como admin, você edita tudo, até o status e a data de execução, que vêm do Cosmos. Mudá-los aqui não muda o Cosmos, e o Metabase pode voltar a mostrar os de lá (o Cancelado fica).`
       : trava ? `${trava}: só um admin edita esta solicitação.`
       : statusFinal ? "Reenvio já realizado (status Realizado): só um admin muda o status."
       : null;
-    return { editavel: true, bloqueio: null, campos: cosmos ? todos.filter(c => !DO_COSMOS.has(c)) : todos, cancelavel, comoAdmin };
+    return { editavel: true, bloqueio: null, campos: todos, cancelavel, comoAdmin };
   }
   if (trava)
     return {
@@ -159,8 +160,8 @@ export function editabilidade(caso: CasoGold, agora: number, papel: Papel = "edi
 
 // Por que estes campos não se editam aqui (a resposta 422).
 function porQueNao(atual: Solicitacao, travados: string[]): string {
-  const motivo = atual.bloqueio
-    ?? (atual.reenvio_no_cosmos ? "O status e a data de execução deste reenvio são do Cosmos." : "O status Realizado é final: só um admin o muda.");
+  // Sem bloqueio, o que fica de fora é só o status do reenvio Realizado (o do Cosmos tem bloqueio, para o editor).
+  const motivo = atual.bloqueio ?? "O status Realizado é final: só um admin o muda.";
   return `${motivo} Não se edita aqui: ${rotulos(travados)}.`;
 }
 

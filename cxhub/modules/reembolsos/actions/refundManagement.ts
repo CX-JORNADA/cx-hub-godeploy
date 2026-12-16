@@ -5,6 +5,7 @@ import type {
     RefundChanges,
     RefundExecutionRequest,
     RefundUpdateRequest,
+    StatusDoReembolso,
 } from '../types/management';
 
 export type RefundParseResult<T> = { ok: true; value: T } | { ok: false; message: string };
@@ -15,7 +16,13 @@ const PEDIDO = /^(?=.*\d)[A-Za-z0-9#-]{1,40}$/;
 const CANCEL_FIELDS = ['brand', 'ecommerceOrderId', 'handledBy', 'reason'];
 const UPDATE_FIELDS = ['brand', 'ecommerceOrderId', 'handledBy', 'changes'];
 const EXECUTION_FIELDS = ['brand', 'idSolicitacao', 'handledBy'];
-const CHANGE_FIELDS: readonly (keyof RefundChanges)[] = ['refundAmount', 'refundReason', 'notes'];
+const CHANGE_FIELDS: readonly (keyof RefundChanges)[] = ['refundAmount', 'refundReason', 'notes', 'status'];
+/** O status como a fila e a planilha o escrevem, pela forma em minúsculas (aceita "realizado", " CANCELADO "). */
+const STATUS_DA_EDICAO = new Map<string, StatusDoReembolso>([
+    ['realizado', 'Realizado'],
+    ['cancelado', 'Cancelado'],
+    ['pendente', 'Pendente'],
+]);
 
 type RefundTarget = Pick<RefundCancelRequest, 'brand' | 'ecommerceOrderId' | 'handledBy'>;
 
@@ -102,18 +109,18 @@ export function parseRefundUpdateRequest(body: unknown): RefundParseResult<Refun
 
     const changesBody = body.changes;
     if (!isPlainObject(changesBody)) {
-        return { ok: false, message: 'Informe changes com refundAmount, refundReason ou notes.' };
+        return { ok: false, message: 'Informe changes com refundAmount, refundReason, notes ou status.' };
     }
     const unknownKeys = Object.keys(changesBody).filter((key) => !(CHANGE_FIELDS as readonly string[]).includes(key));
     if (unknownKeys.length > 0) {
         return {
             ok: false,
-            message: `Campo não editável: ${unknownKeys.join(', ')}. Só refundAmount, refundReason e notes podem ser editados.`,
+            message: `Campo não editável: ${unknownKeys.join(', ')}. Só refundAmount, refundReason, notes e status podem ser editados.`,
         };
     }
 
     const changes: RefundChanges = {};
-    const { refundAmount, refundReason, notes } = changesBody;
+    const { refundAmount, refundReason, notes, status } = changesBody;
     if (refundAmount !== undefined) {
         if (typeof refundAmount !== 'number' || !Number.isFinite(refundAmount) || refundAmount <= 0) {
             return { ok: false, message: 'refundAmount deve ser um número maior que zero.' };
@@ -128,9 +135,14 @@ export function parseRefundUpdateRequest(body: unknown): RefundParseResult<Refun
         if (typeof notes !== 'string') return { ok: false, message: 'notes deve ser texto.' };
         changes.notes = notes.trim();
     }
+    if (status !== undefined) {
+        const canonico = typeof status === 'string' ? STATUS_DA_EDICAO.get(status.trim().toLowerCase()) : undefined;
+        if (!canonico) return { ok: false, message: 'status deve ser Realizado, Cancelado ou Pendente.' };
+        changes.status = canonico;
+    }
 
     if (Object.keys(changes).length === 0) {
-        return { ok: false, message: 'Nada para editar: informe refundAmount, refundReason ou notes.' };
+        return { ok: false, message: 'Nada para editar: informe refundAmount, refundReason, notes ou status.' };
     }
     return { ok: true, value: { ...target.value, changes } };
 }

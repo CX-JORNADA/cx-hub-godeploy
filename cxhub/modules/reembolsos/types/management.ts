@@ -40,11 +40,15 @@ export interface RefundCancelRequest {
     reason: string;
 }
 
-/** Só estes três são editáveis (decisão de 2026-10-23). */
+/** O status que a edição aceita (decisão deste app, 2026-12-15): os três da execução do reembolso. */
+export type StatusDoReembolso = 'Realizado' | 'Cancelado' | 'Pendente';
+
+/** Valor, motivo e observações (decisão de 2026-10-23) e, desde 2026-12-15, o status. */
 export interface RefundChanges {
     refundAmount?: number;
     refundReason?: string;
     notes?: string;
+    status?: StatusDoReembolso;
 }
 
 export interface RefundUpdateRequest {

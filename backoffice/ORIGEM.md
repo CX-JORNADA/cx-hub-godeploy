@@ -103,6 +103,12 @@ As regras de negócio estão no `CLAUDE.md` e no `README.md` de lá, e continuam
   - `shared/tipos.ts`: `Sigilo`, `MARCA_DA_CIFRA` e `DetalheDoCaso.sigilo`. A tela de lá ganha os dois campos no drawer.
   Testes em `testes/sigilo.test.ts` (o SQL no PGlite, a tela e a chamada sem token, a fila por cima, o vazio, a chave
   ausente e a de outra chave).
+- **O admin muda o status e a data do reenvio do Cosmos** (`servidor/edicoes.ts`, 2026-12-15, decisão do usuário). Lá,
+  nem o admin os mudava (o `DO_COSMOS`, decisão de 23/11): eles vêm do Cosmos. Aqui o admin edita todos os campos
+  também nesse reenvio, e o `comoAdmin` avisa que o Cosmos não muda e que o Metabase pode voltar a mostrar os de lá (o
+  dbt tira do `-R-n` o status e a data; o Cancelado fica). O editor segue só com o COD NFD, e o `cancelavel` segue falso
+  no Cosmos. O `porQueNao` perdeu o caso do Cosmos, que não acontece mais (o editor tem `bloqueio` nele). A tela de lá
+  lê os `campos` da resposta, então não muda. Teste em `testes/api.test.ts`.
 
 ## Testes
 

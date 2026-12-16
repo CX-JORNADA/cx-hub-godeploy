@@ -48,9 +48,24 @@ describe('parseRefundUpdateRequest', () => {
     });
 
     it.each([
+        [' realizado ', 'Realizado'],
+        ['CANCELADO', 'Cancelado'],
+        ['Pendente', 'Pendente'],
+    ])('aceita o status %j (2026-12-15), na forma da fila: %s', (status, canonico) => {
+        expect(parseRefundUpdateRequest({ ...BASE, changes: { status } })).toEqual({
+            ok: true,
+            value: { ...BASE, changes: { status: canonico } },
+        });
+    });
+
+    it.each([
         [{ ...BASE }, 'Informe changes'],
-        [{ ...BASE, changes: {} }, 'Nada para editar'],
-        [{ ...BASE, changes: { amount: 10 } }, 'Campo não editável: amount.'],
+        [{ ...BASE, changes: {} }, 'Nada para editar: informe refundAmount, refundReason, notes ou status.'],
+        [{ ...BASE, changes: { amount: 10 } }, 'Campo não editável: amount. Só refundAmount, refundReason, notes e status podem ser editados.'],
+        [{ ...BASE, changes: { status: 'Realizado com pendência' } }, 'status deve ser Realizado, Cancelado ou Pendente.'],
+        [{ ...BASE, changes: { status: 'constructor' } }, 'status deve ser Realizado, Cancelado ou Pendente.'],
+        [{ ...BASE, changes: { status: 1 } }, 'status deve ser Realizado, Cancelado ou Pendente.'],
+        [{ ...BASE, changes: { status: '' } }, 'status deve ser Realizado, Cancelado ou Pendente.'],
         [{ ...BASE, changes: { refundAmount: 0 } }, 'refundAmount deve ser um número maior que zero.'],
         [{ ...BASE, changes: { refundAmount: '59,90' } }, 'refundAmount deve ser um número maior que zero.'],
         [{ ...BASE, changes: { refundReason: ' ' } }, 'refundReason deve ser texto não vazio.'],

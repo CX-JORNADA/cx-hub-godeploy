@@ -820,6 +820,25 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
     `worker.ts`), o `acompanharNoErp` (`api/erpDoCosmos.ts`: o reenvio criado depois da espera entra na conferência do
     ERP), o `sqlForaDaEspera` e a reescrita da linha de outra origem (`api/conferenciaDoCosmos.ts`: o "a conferir" não
     pega o caso em espera) e o `WAITING_STOCK` na saúde (`api/saude/regras.ts`).
+- **Editar o reembolso finalizado e o status (2026-12-15, decisão do usuário: "a rota deve poder mudar também"):** o
+  `POST /api/refund/update` respondia `422 ALREADY_EXECUTED` ao reembolso Realizado ou Cancelado (e, com
+  `PLANILHAS=on`, ao Realizado da planilha), e não mexia no status. Agora a edição passa pelo caso fechado e aceita o
+  `changes.status`. As regras e o risco estão em `docs/api.md` ("Editar o reembolso finalizado e o status").
+  - **O que mudou em `modules/reembolsos/types/management.ts`:** o `StatusDoReembolso` e o `status` no `RefundChanges`.
+  - **O que mudou em `modules/reembolsos/actions/refundManagement.ts`:** o `status` entra no corpo estrito (Realizado,
+    Cancelado ou Pendente, sem caixa nem espaço nas pontas, por um `Map`, para o `"constructor"` não passar), e as
+    mensagens do 400 o citam.
+  - **O que mudou em `modules/reembolsos/actions/refundGold.ts`:** o `alterarNaGold` saiu. O cancelar segue com as
+    travas de antes, e a edição não trava nem lê a planilha antes da fila; as duas dividem o `acharOReembolso` e o
+    `enfileirarELevarAPlanilha`. O status só vai à fila quando muda o do caso, com o que a ação dele levaria
+    (`execucaoDoStatus`: o Realizado do `complete`, o Cancelado do `cancel`, e o Pendente com a data apagada), e sozinho,
+    igual ao do caso, responde `200 NO_CHANGE`.
+  - **O que mudou em `modules/reembolsos/actions/refundGestaoComum.ts`:** o `alteracoesDaExecucao` aceita o Pendente, e o
+    texto vazio apaga a célula (antes, só o `null` era pulado, e o vazio também). E o comentário do `lerExecucaoDoCaso`.
+  - **O que mudou em `app/api/refund/update/route.ts`:** só o comentário.
+  - **Testes:** `reembolsos/refundGold` (a edição do finalizado e o status; as travas que eram do cancelar e da edição
+    ficaram só no cancelar), `reembolsos/refundManagement` (o `status` no corpo) e `integration/api-refund-management` (o
+    status até o `refundGold`).
 
 ## Testes
 

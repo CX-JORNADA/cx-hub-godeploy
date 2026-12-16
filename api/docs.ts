@@ -487,6 +487,13 @@ const GUIA_HTML = `
         o nome, o telefone com DDD, a rua, a cidade e a UF ou o CEP, e ele ficava travado, sem NF. Sem um deles, o servidor
         não chama o Cosmos: o <code>/api/sheets/append</code> responde <code>API_ERROR</code> dizendo o que falta, e o bot
         registra sem automação com <code>ERP_REFUSED</code>.</td></tr>
+      <tr><td>Editar reembolso (<code>/api/refund/update</code>, desde 15/12/2026)</td><td>O reembolso
+        <strong>Realizado ou Cancelado também se edita</strong>: a rota não responde mais <code>422 ALREADY_EXECUTED</code>,
+        nem pelo Realizado da planilha, com <code>PLANILHAS=on</code>. O <code>changes.status</code> (Realizado, Cancelado
+        ou Pendente) muda o status do caso com o que a ação dele levaria: o Realizado com a data de hoje e quem editou, o
+        Cancelado com quem editou, o Pendente sem a data. O mesmo status do caso, sozinho, responde <code>NO_CHANGE</code>.
+        O <code>/api/refund/cancel</code> e o <code>/api/refund/complete</code> continuam com as travas deles. Na Vercel, o
+        caso finalizado não se editava, e o status não mudava por esta rota.</td></tr>
       <tr><td>Transportadora do reenvio do bot (<code>COTACAO_NO_BOT</code>, desde 08/12/2026)</td><td>Antes do Cosmos, o
         servidor cota o frete para o CEP de entrega na <strong>API de cotação do site da Gobeaute</strong>, a mesma do
         checkout (desde 10/12/2026; antes, a Intelipost). O site devolve o que o checkout venderia para o CEP: a melhor
@@ -612,7 +619,8 @@ const GUIA_HTML = `
     <li>Cancelar (<code>status_execucao</code> Cancelado, <code>cancelavel</code>) vale até o status ficar final, mesmo
       depois dos 30 dias, e nunca no Cosmos.</li>
     <li>No reenvio Realizado, os outros campos se editam e só o admin muda o status.</li>
-    <li>O admin passa as travas; no reenvio do Cosmos, edita tudo menos o status e a data de execução, que são de lá.</li>
+    <li>O admin passa as travas. No reenvio do Cosmos, edita também o status e a data de execução (desde 15/12/2026),
+      que vêm de lá: o Cosmos não muda, e o Metabase pode voltar a mostrar os do Cosmos (o Cancelado fica).</li>
   </ul>
 
   <h3>O que se edita</h3>

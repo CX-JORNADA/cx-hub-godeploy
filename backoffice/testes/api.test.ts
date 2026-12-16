@@ -716,23 +716,24 @@ describe("admin (EMAILS_ADMIN, decisão de 23/11/2026)", () => {
     expect((await editarComo(a, ADMIN, "cxhub|antigo", { campos: { motivo: "Arrependimento" } })).status).toBe(200);
   });
 
-  it("no reenvio do Cosmos, nem o admin muda o status e a data; o resto, sim. O histórico continua só leitura", async () => {
+  it("no reenvio do Cosmos, o admin muda tudo, até o status e a data (15/12/2026); o editor, só o COD NFD. O histórico continua só leitura", async () => {
     const a = await comAdmin();
-    const noCosmos = linhaGold({ tipo: "REENVIO", responsavel_execucao: "Automação" });
+    const noCosmos = linhaGold({ tipo: "REENVIO", status_execucao: "Realizado", data_execucao: "2026-11-09", responsavel_execucao: "Automação" });
     const historico = linhaGold({ chave_unica: "Fonte_Lescent_Reembolso|9", sistema_origem: "Supabase", fonte: "Fonte_Lescent_Reembolso" });
     await a.datamart.inserir(noCosmos, historico);
     const chave = String(noCosmos.chave_unica);
     const visto = (await casoComo(a, ADMIN, chave)).json.caso;
-    expect(visto).toMatchObject({ editavel: true, cancelavel: false, comoAdmin: expect.stringContaining("Cosmos") });
-    expect(visto.campos).not.toContain("status_execucao");
-    expect(visto.campos).not.toContain("data_execucao");
-    expect(visto.campos).toEqual(expect.arrayContaining(["responsavel_execucao", "cod_nfd", "motivo", "produtos_reenvio"]));
+    // O botão "Cancelar solicitação" continua fora do Cosmos: o admin cancela pelo status.
+    expect(visto).toMatchObject({ editavel: true, cancelavel: false, comoAdmin: expect.stringContaining("vêm do Cosmos") });
+    expect(visto.campos).toEqual(expect.arrayContaining(["status_execucao", "data_execucao", "responsavel_execucao", "cod_nfd", "motivo", "produtos_reenvio"]));
     for (const campos of [{ status_execucao: "Cancelado" }, { data_execucao: "2026-11-10" }]) {
-      const r = await editarComo(a, ADMIN, chave, { campos });
+      const r = await a.editar(chave, { campos });
       expect(r.status, JSON.stringify(campos)).toBe(422);
-      expect(r.json.message).toContain("Cosmos");
+      expect(r.json.message).toContain("Cosmos já registrou");
     }
-    expect((await editarComo(a, ADMIN, chave, { campos: { responsavel_execucao: "Ana Souza" } })).status).toBe(200);
+    expect((await editarComo(a, ADMIN, chave, { campos: { data_execucao: "2026-11-10" } })).status).toBe(200);
+    expect((await editarComo(a, ADMIN, chave, { campos: { status_execucao: "Cancelado", responsavel_execucao: "Ana Souza" } })).status).toBe(200);
+    expect((await caso(a, chave)).json.caso).toMatchObject({ status_execucao: "Cancelado", responsavel_execucao: "Ana Souza" });
     const r = await editarComo(a, ADMIN, "Fonte_Lescent_Reembolso|9", { campos: { cod_nfd: "1" } });
     expect(r.status).toBe(422);
     expect(r.json.message).toContain("histórico");

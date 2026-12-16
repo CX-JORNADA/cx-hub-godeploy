@@ -106,8 +106,8 @@ const texto = (celula: CelulaDaPlanilha | undefined): string =>
 
 /**
  * O status, a data e o responsável que a linha do caso tem na planilha — a leitura que o sincronizar faz e que
- * cancelar, editar e concluir fazem antes da fila, para não passar por cima de um `Realizado` que o backoffice
- * já marcou. Nunca lança: o `motivo` diz por que não leu, e quem chama decide (o sincronizar responde o erro; os
+ * cancelar e concluir fazem antes da fila, para não passar por cima de um `Realizado` que o backoffice já marcou (a
+ * edição não a faz desde 2026-12-15: ela passa pelo caso finalizado). Nunca lança: o `motivo` diz por que não leu, e quem chama decide (o sincronizar responde o erro; os
  * outros seguem como se a planilha não dissesse nada). O log leva o id, nunca dado pessoal.
  */
 export async function lerExecucaoDoCaso(
@@ -220,19 +220,20 @@ export async function atualizarLinhaDoCaso(
 /**
  * A execução do reembolso nas colunas dela: o status e, quando há, a data e o responsável. Escreve as colunas que
  * existem e põe em `faltando` as que o cabeçalho não tem (só as que se queria escrever). Data e responsável que não
- * se conhecem (`null`) não são escritos, em vez de apagar o que a planilha já tem.
+ * se conhecem (`null`) não são escritos, em vez de apagar o que a planilha já tem; o texto vazio apaga a célula (o
+ * Pendente da edição, que tira a data de um caso reaberto).
  */
 export function alteracoesDaExecucao(
     cabecalho: CelulaDaPlanilha[],
     brand: SupportedBrand,
-    execucao: { status: 'Realizado' | 'Cancelado'; data?: string | null; responsavel?: string | null },
+    execucao: { status: 'Realizado' | 'Cancelado' | 'Pendente'; data?: string | null; responsavel?: string | null },
 ): AlteracoesDaLinha {
     const colunas = colunasDaExecucao(cabecalho, brand);
     const alteracoes: AlteracoesDaLinha['alteracoes'] = [];
     const semColuna: ('status' | 'data' | 'responsavel')[] = [];
 
     const escrever = (campo: 'status' | 'data' | 'responsavel', valor: string | null | undefined) => {
-        if (!valor) return;
+        if (valor === null || valor === undefined) return;
         const coluna = colunas[campo];
         if (coluna === null) semColuna.push(campo);
         else alteracoes.push({ coluna, valor });

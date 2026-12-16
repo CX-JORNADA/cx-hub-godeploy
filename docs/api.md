@@ -69,7 +69,7 @@ não é `gdk_`.
 | POST | `/api/refund/submit` | Registra um reembolso: chave Pix como veio (cifrada na fila), dedup de 24 h com a conferência no Data Mart junto e fila (a planilha só com `PLANILHAS=on`). O `data.damagePhotoSent` (booleano, opcional) vai à fila como `foto_avaria`. `crossDedup: true` barra o pedido com reenvio (`RESEND_EXISTS`, veja abaixo). `travaChargeback: true` barra o pedido com chargeback (`CHARGEBACK_EXISTS`) |
 | POST | `/api/cancellation/submit` | Registra um cancelamento junto do reenvio ou do reembolso: fila (a planilha só com `PLANILHAS=on`) |
 | POST | `/api/refund/cancel` | Cancela o reembolso mais recente do pedido (fila; depois a planilha, só com `PLANILHAS=on`) |
-| POST | `/api/refund/update` | Edita valor e motivo do reembolso |
+| POST | `/api/refund/update` | Edita valor, motivo, observações e status do reembolso mais recente do pedido, também o Realizado e o Cancelado (veja "Editar o reembolso finalizado e o status") |
 | POST | `/api/refund/complete` | Marca o reembolso como Realizado (pelo `idSolicitacao`) |
 | POST | `/api/refund/sync` | Leva à fila o Realizado ou o Cancelado que o backoffice marcou na planilha. Com as planilhas desligadas (o padrão desde 2026-12-11), responde `NO_CHANGE` |
 | GET | `/api/solicitacoes?tipo=[&marca=][&pedido=][&pagina=]` | Uma página (20) das solicitações dos últimos 30 dias, raw e fila juntas |
@@ -760,6 +760,31 @@ Três leituras em paralelo (`cxhub/modules/reenvios/actions/reenviosDoPedido.ts`
   loja). Nas marcas do Cosmos, o reenvio criado lá (`-R-n`) se confere no `GET /api/cosmos/resends`, e o POST do
   reenvio com automação também pergunta ao Cosmos (v19). Esta rota não pergunta.
 
+## Editar o reembolso finalizado e o status (`POST /api/refund/update`, 2026-12-15)
+
+Decisão do usuário: a rota de edição do reembolso passa pelo caso fechado e muda o status. Até ali, o reembolso
+Realizado ou Cancelado (no registro ou, com `PLANILHAS=on`, o Realizado da planilha) respondia `422 ALREADY_EXECUTED`,
+e o status só mudava pelo `cancel`, pelo `complete` e pelo `sync`. É o caminho para reabrir um cancelado ou desfazer
+um Realizado marcado por engano. O código está em `cxhub/modules/reembolsos/actions/refundGold.ts`
+(`editarReembolsoNaGold`).
+
+- **Nada trava a edição.** A planilha não é lida antes da fila. O `cancel` e o `complete` continuam com as travas deles.
+- **`changes.status`:** `Realizado`, `Cancelado` ou `Pendente` (maiúsculas e espaços nas pontas são aceitos; outro valor
+  responde 400). Só vai à fila quando muda o do caso, e leva o que a ação dele levaria:
+
+  | Status | Na fila | Na planilha (só com `PLANILHAS=on`) |
+  |---|---|---|
+  | Realizado | o status, a data de hoje (fuso de São Paulo) e o `handledBy` como responsável, como o `complete` | o status, a data e o responsável |
+  | Cancelado | o status e o `handledBy` como responsável, como o `cancel` (a gold deixa a data vazia) | só o status |
+  | Pendente | o status e a data apagada (`data_execucao: ""`, como a data apagada no backoffice); o responsável fica | o status e a data em branco |
+
+- **O mesmo status do caso não vai:** junto com outro campo, só o outro vai (a data de um Realizado não é reescrita);
+  sozinho, responde `200 NO_CHANGE` ("O reembolso já está <status>: nada foi alterado."), sem enfileirar nada.
+- **Quem pode:** quem tem o token do Cosmos da marca, como antes. A rota não tem papel de admin. O backoffice continua
+  com a regra dele: o caso finalizado só o admin edita.
+- **O risco:** o Realizado que volta a Pendente pode ser pago de novo por quem acompanha a fila de pagamento. A rota não
+  avisa ninguém sozinha.
+
 ## Planilhas das marcas desligadas (2026-12-11)
 
 As agentes deixaram de usar as planilhas de reenvio, reembolso e cancelamento das marcas. Por isso, o app não lê nem
@@ -781,8 +806,8 @@ das planilhas fica dormente, e tirá-lo é trabalho de outra versão.
     cancelamento, sempre com o `idSolicitacao`. A Central de Tickets trata esses desfechos como registrados, sem
     repetir.
 - **A gestão do reembolso:**
-  - no `/api/refund/cancel`, no `update` e no `complete`, a planilha não trava ("a planilha vence" só vale com
-    `PLANILHAS=on`), e a mensagem do incerto não fala de planilha;
+  - no `/api/refund/cancel` e no `complete`, a planilha não trava ("a planilha vence" só vale com `PLANILHAS=on`; o
+    `update` não trava desde 2026-12-15, com ou sem planilha), e a mensagem do incerto não fala de planilha;
   - o `/api/refund/sync`, depois de achar o caso, responde `NO_CHANGE` ("As planilhas não são mais usadas…") sem
     enfileirar nada.
 - **`/api/solicitacoes`:** o `naPlanilha` vem sempre `null`, e nenhuma planilha é lida.
@@ -883,8 +908,13 @@ em `backoffice/ORIGEM.md`; as regras de negócio, no `CLAUDE.md` deste repositó
   pessoa do grupo, então sem o token bastaria mandar o e-mail de um admin. O token que veio e não confere leva 401.
 - **O que se edita** (`editabilidade`, regras da v11 do `backoffice-hub`): cada linha diz em `campos` o que quem chama
   edita nela, em `cancelavel` se ainda se cancela e em `comoAdmin` a trava que o admin está passando. Com trava (Cosmos,
-  Cancelado, reembolso Realizado, mais de 30 dias), o editor edita só o COD NFD; o admin passa as travas (no Cosmos, menos
-  o status e a data). Campo fora de `campos`: 422.
+  Cancelado, reembolso Realizado, mais de 30 dias), o editor edita só o COD NFD; o admin passa as travas. Campo fora de
+  `campos`: 422.
+- **O admin no reenvio do Cosmos (decisão de 2026-12-15, deste app):** até ali, nem o admin mudava o status e a data de
+  execução do reenvio que o Cosmos registrou. Agora muda. O Cosmos não muda com isso, e com o `-R-n` lá o dbt volta a
+  mostrar o status e a data dele; o que fica é o Cancelado, o mesmo que a conferência do ERP grava (`api/erpDoCosmos.ts`,
+  que com `ERP_DO_COSMOS=on` também pode reescrever o status depois). O editor segue só com o COD NFD, e o botão
+  "Cancelar solicitação" (`cancelavel`) segue fora do Cosmos: o admin cancela pelo status.
 - **Escrita pelo navegador** (chamada com `Origin`): exige `x-backoffice: 1` e a origem do app. A chamada de servidor,
   sem `Origin`, não exige.
 - **Fila única:** a edição é uma atualização da fila do app (a tabela `atualizacoes`, a mesma das do CX Hub), e quem

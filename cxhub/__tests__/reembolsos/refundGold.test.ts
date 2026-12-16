@@ -5,12 +5,13 @@ import { MetabaseError } from '@shared/lib/metabase';
 import { cancelarReembolsoNaGold, editarReembolsoNaGold } from '@modules/reembolsos/actions/refundGold';
 import { NO_PROXIMO_LOTE } from '@modules/reembolsos/actions/refundGestaoComum';
 import type { RefundCancelRequest, RefundUpdateRequest } from '@modules/reembolsos/types/management';
-import { ID_EXEMPLO, PRAZO_DA_PLANILHA, depsFalsas, type DepsFalsas } from '../helpers/refund-gestao-deps';
+import { HOJE_EM_SP, ID_EXEMPLO, PRAZO_DA_PLANILHA, depsFalsas, type DepsFalsas } from '../helpers/refund-gestao-deps';
 import { CRIADO_EM_EXEMPLO, PEDIDO_EXEMPLO, PlanilhaFalsa } from '../helpers/planilha-reembolso-falsa';
 
 /**
  * Cancelar e editar reembolso: a alteração vai à fila do Metabase primeiro (ADR-012) e a planilha só é escrita depois
- * de a fila aceitar; antes dela, a planilha é só lida, para o `Realizado` que o backoffice marcou lá travar a ação.
+ * de a fila aceitar; antes dela, o cancelar só lê a planilha, para o `Realizado` que o backoffice marcou lá o travar.
+ * A edição não trava no caso finalizado e muda também o status (2026-12-15).
  * Fila, estado (raw + fila), planilha e Chat são falsos: nada vai à fila, nenhuma consulta e nenhuma escrita de verdade.
  */
 
@@ -35,7 +36,9 @@ const CABECALHO = [
     'Status do reembolso', 'Data de Execução', 'Responsável Reembolso',
 ];
 const LINHA = ['28/10/2026 10:00:00', PEDIDO, '139,90', 'Produto avariado', null, null, null];
-const COL = { valor: 2, motivo: 3, status: 4 };
+const COL = { valor: 2, motivo: 3, status: 4, data: 5, responsavel: 6 };
+
+const SEM_A_CIFRA = 'As observações não foram guardadas: o app está sem a chave da cifra.';
 
 const MENSAGEM_PLANILHA_REALIZADA =
     'A planilha já marca este reembolso como Realizado: nada foi alterado. Use "Atualizar acompanhamento" para levar o Realizado da planilha ao Metabase.';
@@ -308,19 +311,139 @@ describe('gestão de reembolso na fila do Metabase e na planilha (ADR-010, ADR-0
             expect(deps.avisar).toHaveBeenCalledTimes(1);
         });
 
-        it('já cancelada no registro ⇒ 422 sem reescrever a planilha (a edição não acerta planilha)', async () => {
-            const { deps, planilha } = montar();
-            deps.buscarReembolsoMaisRecente.mockResolvedValue({ ...ALVO, status: 'cancelado' });
+        describe('o caso finalizado se edita (2026-12-15)', () => {
+            it.each(['realizado', 'cancelado'])('reembolso %s no registro ⇒ o valor e o motivo vão à fila e à planilha', async (status) => {
+                const { deps, planilha } = montar();
+                deps.buscarReembolsoMaisRecente.mockResolvedValue({ ...ALVO, status });
 
-            expect(await editarReembolsoNaGold(EDITAR, deps)).toEqual({
-                status: 422,
-                body: {
-                    code: 'ALREADY_EXECUTED',
-                    message: 'A solicitação mais recente deste pedido já está cancelada: não dá mais para alterar.',
-                },
+                expect(await editarReembolsoNaGold(EDITAR, deps)).toEqual({
+                    status: 200,
+                    body: { code: 'SUCCESS', message: `Reembolso atualizado. ${NO_PROXIMO_LOTE}` },
+                });
+                expect(deps.enfileirarAtualizacao.mock.calls[0][1]).toStrictEqual({ valor: 59.9, motivo: 'Extravio' });
+                expect(planilha.escritas.map(({ coluna }) => coluna)).toEqual([COL.valor, COL.motivo]);
             });
-            expect(planilha.escritas).toEqual([]);
-            expect(deps.enfileirarAtualizacao).not.toHaveBeenCalled();
+
+            it('o Realizado da planilha não trava, e a planilha nem é lida antes da fila', async () => {
+                const { deps, planilha } = montar(CABECALHO, comStatusNaPlanilha('Realizado'));
+                deps.enfileirarAtualizacao.mockImplementation(async () => {
+                    expect(planilha.chamadas).toEqual([]);
+                    return { status: 'enfileirado' };
+                });
+
+                expect((await editarReembolsoNaGold(EDITAR, deps)).status).toBe(200);
+                expect(deps.enfileirarAtualizacao).toHaveBeenCalledTimes(1);
+                // Só o valor e o motivo mudam: o Realizado que a planilha marca fica.
+                expect(planilha.valoresDaLinha('lescent', 2)[COL.status]).toBe('Realizado');
+            });
+        });
+
+        describe('o status (2026-12-15): só vai quando muda, e leva o que a ação dele levaria', () => {
+            const comStatus = (status: 'Realizado' | 'Cancelado' | 'Pendente', outros: RefundUpdateRequest['changes'] = {}) =>
+                ({ ...EDITAR, changes: { ...outros, status } });
+
+            it('Realizado num caso aberto ⇒ o do concluir: a data de hoje (SP) e o agente, na fila e na planilha', async () => {
+                const { deps, planilha } = montar();
+
+                expect(await editarReembolsoNaGold(comStatus('Realizado'), deps)).toEqual({
+                    status: 200,
+                    body: { code: 'SUCCESS', message: `Reembolso atualizado. ${NO_PROXIMO_LOTE}` },
+                });
+                const [id, atualizacao] = deps.enfileirarAtualizacao.mock.calls[0];
+                expect(atualizacao).toStrictEqual({ status_execucao: 'Realizado', data_execucao: HOJE_EM_SP, responsavel_execucao: AGENTE });
+                expect(problemaNaAtualizacao(id, atualizacao)).toBeNull();
+                expect(planilha.valoresDaLinha('lescent', 2).slice(COL.status)).toEqual(['Realizado', HOJE_EM_SP, AGENTE]);
+            });
+
+            it('Cancelado num caso realizado ⇒ o do cancelar: o agente na fila, e só o status na planilha', async () => {
+                const { deps, planilha } = montar(CABECALHO, comStatusNaPlanilha('Realizado'));
+                deps.buscarReembolsoMaisRecente.mockResolvedValue({ ...ALVO, status: 'realizado' });
+
+                expect((await editarReembolsoNaGold(comStatus('Cancelado'), deps)).status).toBe(200);
+                const [id, atualizacao] = deps.enfileirarAtualizacao.mock.calls[0];
+                expect(atualizacao).toStrictEqual({ status_execucao: 'Cancelado', responsavel_execucao: AGENTE });
+                expect(problemaNaAtualizacao(id, atualizacao)).toBeNull();
+                expect(planilha.escritas).toEqual([{ marca: 'lescent', linha: 2, coluna: COL.status, valor: 'Cancelado' }]);
+            });
+
+            it('Pendente num caso cancelado ⇒ reabre: o status e a data apagada (o responsável fica), na fila e na planilha', async () => {
+                const { deps, planilha } = montar(CABECALHO, [...LINHA.slice(0, COL.status), 'Cancelado', '20/10/2026', 'Bia']);
+                deps.buscarReembolsoMaisRecente.mockResolvedValue({ ...ALVO, status: 'cancelado' });
+
+                expect((await editarReembolsoNaGold(comStatus('Pendente'), deps)).status).toBe(200);
+                const [id, atualizacao] = deps.enfileirarAtualizacao.mock.calls[0];
+                expect(atualizacao).toStrictEqual({ status_execucao: 'Pendente', data_execucao: '' });
+                expect(problemaNaAtualizacao(id, atualizacao)).toBeNull();
+                expect(planilha.valoresDaLinha('lescent', 2).slice(COL.status)).toEqual(['Pendente', '', 'Bia']);
+            });
+
+            it('com o valor e o motivo ⇒ tudo numa atualização só, e as células na planilha', async () => {
+                const { deps, planilha } = montar();
+                deps.buscarReembolsoMaisRecente.mockResolvedValue({ ...ALVO, status: 'cancelado' });
+
+                await editarReembolsoNaGold(comStatus('Pendente', { refundAmount: 59.9, refundReason: 'Extravio' }), deps);
+
+                expect(deps.enfileirarAtualizacao).toHaveBeenCalledTimes(1);
+                expect(deps.enfileirarAtualizacao.mock.calls[0][1]).toStrictEqual({
+                    valor: 59.9, motivo: 'Extravio', status_execucao: 'Pendente', data_execucao: '',
+                });
+                expect(planilha.escritas.map(({ coluna, valor }) => ({ coluna, valor }))).toEqual([
+                    { coluna: COL.valor, valor: 59.9 },
+                    { coluna: COL.motivo, valor: 'Extravio' },
+                    { coluna: COL.status, valor: 'Pendente' },
+                    { coluna: COL.data, valor: '' },
+                ]);
+            });
+
+            it.each([
+                ['realizado', 'Realizado'],
+                ['cancelado', 'Cancelado'],
+                ['pendente', 'Pendente'],
+            ] as const)('só o status, igual ao do caso (%s) ⇒ 200 NO_CHANGE, nada enfileirado nem escrito', async (atual, status) => {
+                const { deps, planilha } = montar();
+                deps.buscarReembolsoMaisRecente.mockResolvedValue({ ...ALVO, status: atual });
+
+                expect(await editarReembolsoNaGold(comStatus(status), deps)).toEqual({
+                    status: 200,
+                    body: { code: 'NO_CHANGE', message: `O reembolso já está ${status}: nada foi alterado.` },
+                });
+                expect(deps.enfileirarAtualizacao).not.toHaveBeenCalled();
+                expect(planilha.escritas).toEqual([]);
+            });
+
+            it('o status igual ao do caso junto com o valor ⇒ só o valor vai (a data do Realizado não é reescrita)', async () => {
+                const { deps, planilha } = montar();
+                deps.buscarReembolsoMaisRecente.mockResolvedValue({ ...ALVO, status: 'realizado' });
+
+                await editarReembolsoNaGold(comStatus('Realizado', { refundAmount: 12.5 }), deps);
+
+                expect(deps.enfileirarAtualizacao.mock.calls[0][1]).toStrictEqual({ valor: 12.5 });
+                expect(planilha.escritas.map(({ coluna }) => coluna)).toEqual([COL.valor]);
+            });
+
+            it('o caso aberto (sem status ainda) recebe o Pendente', async () => {
+                const { deps } = montar();
+
+                await editarReembolsoNaGold(comStatus('Pendente'), deps);
+
+                expect(deps.enfileirarAtualizacao.mock.calls[0][1]).toStrictEqual({ status_execucao: 'Pendente', data_execucao: '' });
+            });
+
+            it('sem a chave da cifra: o status vai com o aviso; o status igual ao do caso com as observações ⇒ 422', async () => {
+                const { deps } = montar();
+                deps.cifraConfigurada.mockReturnValue(false);
+
+                const vai = await editarReembolsoNaGold(comStatus('Cancelado', { notes: 'Cliente desistiu' }), deps);
+                expect(vai.body).toEqual({ code: 'SUCCESS', message: `Reembolso atualizado. ${SEM_A_CIFRA} ${NO_PROXIMO_LOTE}` });
+                expect(deps.enfileirarAtualizacao.mock.calls[0][1]).toStrictEqual({ status_execucao: 'Cancelado', responsavel_execucao: AGENTE });
+
+                deps.buscarReembolsoMaisRecente.mockResolvedValue({ ...ALVO, status: 'cancelado' });
+                expect(await editarReembolsoNaGold(comStatus('Cancelado', { notes: 'Cliente desistiu' }), deps)).toEqual({
+                    status: 422,
+                    body: { code: 'INVALID_REQUEST', message: `${SEM_A_CIFRA} Nada foi alterado.` },
+                });
+                expect(deps.enfileirarAtualizacao).toHaveBeenCalledTimes(1);
+            });
         });
     });
 
@@ -366,71 +489,6 @@ describe('gestão de reembolso na fila do Metabase e na planilha (ADR-010, ADR-0
             });
             expect(deps.enfileirarAtualizacao).not.toHaveBeenCalled();
             expect(planilha.chamadas).toEqual([]);
-        });
-
-        it('reembolso já realizado no registro ⇒ 422 ALREADY_EXECUTED, planilha intocada', async () => {
-            const { deps, planilha } = montar();
-            deps.buscarReembolsoMaisRecente.mockResolvedValue({ ...ALVO, status: 'realizado' });
-
-            expect(await alterar(deps)).toEqual({
-                status: 422,
-                body: { code: 'ALREADY_EXECUTED', message: 'O reembolso já foi executado: não dá mais para alterar.' },
-            });
-            expect(deps.enfileirarAtualizacao).not.toHaveBeenCalled();
-            expect(planilha.chamadas).toEqual([]);
-        });
-
-        describe('a planilha vence: o Realizado que o backoffice marcou lá trava, sem enfileirar nada', () => {
-            it.each(['aberto', 'pendente'])('planilha Realizado e registro %s ⇒ 422 sugerindo "Atualizar acompanhamento"', async (status) => {
-                const { deps, planilha } = montar(CABECALHO, comStatusNaPlanilha('Realizado'));
-                deps.buscarReembolsoMaisRecente.mockResolvedValue({ ...ALVO, status });
-
-                expect(await alterar(deps)).toEqual({
-                    status: 422,
-                    body: { code: 'ALREADY_EXECUTED', message: MENSAGEM_PLANILHA_REALIZADA },
-                });
-
-                expect(deps.enfileirarAtualizacao).not.toHaveBeenCalled();
-                expect(planilha.escritas).toEqual([]);
-                expect(deps.avisar).not.toHaveBeenCalled();
-            });
-
-            it('lê a linha pelo id do caso, com o prazo da etapa, e ignora maiúsculas e espaços do status', async () => {
-                const { deps, planilha } = montar(CABECALHO, comStatusNaPlanilha('  REALIZADO '));
-
-                expect((await alterar(deps)).status).toBe(422);
-                expect(planilha.chamadas).toEqual(['acharLinhaDoCaso', 'lerCabecalho', 'lerLinha']);
-                expect(planilha.prazos.every((prazo) => prazo === PRAZO_DA_PLANILHA)).toBe(true);
-            });
-
-            it.each(['Pendente', 'Cancelado', 'Com Pendência', 'Enviado financeiro', null])('planilha com %j não trava', async (status) => {
-                const { deps } = montar(CABECALHO, comStatusNaPlanilha(status));
-
-                expect((await alterar(deps)).status).toBe(200);
-                expect(deps.enfileirarAtualizacao).toHaveBeenCalledTimes(1);
-            });
-
-            it.each([
-                ['a leitura da linha que falha', 'lerLinha' as const],
-                ['a leitura do cabeçalho que falha', 'lerCabecalho' as const],
-            ])('planilha ilegível não bloqueia: %s', async (_nome, metodo) => {
-                const { deps, planilha } = montar(CABECALHO, comStatusNaPlanilha('Realizado'));
-                planilha.falhaEm.add(metodo);
-
-                const resultado = await alterar(deps);
-
-                // Segue como se a planilha não dissesse nada: a alteração é enfileirada.
-                expect(deps.enfileirarAtualizacao).toHaveBeenCalledTimes(1);
-                expect(resultado.status).toBe(200);
-            });
-
-            it('cabeçalho sem a coluna do status não bloqueia', async () => {
-                const { deps } = montar(CABECALHO.filter((c) => c !== 'Status do reembolso'), comStatusNaPlanilha('Realizado').filter((_, i) => i !== COL.status));
-
-                await alterar(deps);
-
-                expect(deps.enfileirarAtualizacao).toHaveBeenCalledTimes(1);
-            });
         });
 
         it.each(['aberto', 'pendente'])('status %s não trava: a alteração é enfileirada', async (status) => {
@@ -538,6 +596,76 @@ describe('gestão de reembolso na fila do Metabase e na planilha (ADR-010, ADR-0
 
             expect((await alterar(deps)).body).not.toHaveProperty('reason');
             expect(deps.avisar).not.toHaveBeenCalled();
+        });
+    });
+
+    // Só o cancelar trava no caso finalizado: a edição passa (2026-12-15, o describe "editar").
+    describe('cancelar: o Realizado trava', () => {
+        const alterar = (deps: DepsFalsas) => cancelarReembolsoNaGold(CANCELAR, deps);
+
+        it('reembolso já realizado no registro ⇒ 422 ALREADY_EXECUTED, planilha intocada', async () => {
+            const { deps, planilha } = montar();
+            deps.buscarReembolsoMaisRecente.mockResolvedValue({ ...ALVO, status: 'realizado' });
+
+            expect(await alterar(deps)).toEqual({
+                status: 422,
+                body: { code: 'ALREADY_EXECUTED', message: 'O reembolso já foi executado: não dá mais para alterar.' },
+            });
+            expect(deps.enfileirarAtualizacao).not.toHaveBeenCalled();
+            expect(planilha.chamadas).toEqual([]);
+        });
+
+        describe('a planilha vence: o Realizado que o backoffice marcou lá trava, sem enfileirar nada', () => {
+            it.each(['aberto', 'pendente'])('planilha Realizado e registro %s ⇒ 422 sugerindo "Atualizar acompanhamento"', async (status) => {
+                const { deps, planilha } = montar(CABECALHO, comStatusNaPlanilha('Realizado'));
+                deps.buscarReembolsoMaisRecente.mockResolvedValue({ ...ALVO, status });
+
+                expect(await alterar(deps)).toEqual({
+                    status: 422,
+                    body: { code: 'ALREADY_EXECUTED', message: MENSAGEM_PLANILHA_REALIZADA },
+                });
+
+                expect(deps.enfileirarAtualizacao).not.toHaveBeenCalled();
+                expect(planilha.escritas).toEqual([]);
+                expect(deps.avisar).not.toHaveBeenCalled();
+            });
+
+            it('lê a linha pelo id do caso, com o prazo da etapa, e ignora maiúsculas e espaços do status', async () => {
+                const { deps, planilha } = montar(CABECALHO, comStatusNaPlanilha('  REALIZADO '));
+
+                expect((await alterar(deps)).status).toBe(422);
+                expect(planilha.chamadas).toEqual(['acharLinhaDoCaso', 'lerCabecalho', 'lerLinha']);
+                expect(planilha.prazos.every((prazo) => prazo === PRAZO_DA_PLANILHA)).toBe(true);
+            });
+
+            it.each(['Pendente', 'Cancelado', 'Com Pendência', 'Enviado financeiro', null])('planilha com %j não trava', async (status) => {
+                const { deps } = montar(CABECALHO, comStatusNaPlanilha(status));
+
+                expect((await alterar(deps)).status).toBe(200);
+                expect(deps.enfileirarAtualizacao).toHaveBeenCalledTimes(1);
+            });
+
+            it.each([
+                ['a leitura da linha que falha', 'lerLinha' as const],
+                ['a leitura do cabeçalho que falha', 'lerCabecalho' as const],
+            ])('planilha ilegível não bloqueia: %s', async (_nome, metodo) => {
+                const { deps, planilha } = montar(CABECALHO, comStatusNaPlanilha('Realizado'));
+                planilha.falhaEm.add(metodo);
+
+                const resultado = await alterar(deps);
+
+                // Segue como se a planilha não dissesse nada: a alteração é enfileirada.
+                expect(deps.enfileirarAtualizacao).toHaveBeenCalledTimes(1);
+                expect(resultado.status).toBe(200);
+            });
+
+            it('cabeçalho sem a coluna do status não bloqueia', async () => {
+                const { deps } = montar(CABECALHO.filter((c) => c !== 'Status do reembolso'), comStatusNaPlanilha('Realizado').filter((_, i) => i !== COL.status));
+
+                await alterar(deps);
+
+                expect(deps.enfileirarAtualizacao).toHaveBeenCalledTimes(1);
+            });
         });
     });
 });
