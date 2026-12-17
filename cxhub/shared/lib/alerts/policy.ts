@@ -259,13 +259,6 @@ export const ALERT_POLICY: Record<AlertReason, AlertPolicy> = {
         acao: 'Tratativa manual: crie o reenvio por outra transportadora (os comentários da linha dizem qual foi barrada).',
         agrupar: true,
     },
-    // O pedido ainda não foi faturado: é dado do pedido, não sistema quebrado (ADR-005 §3, ADR-018).
-    ORDER_NOT_INVOICED: {
-        severidade: 'nenhuma',
-        titulo: 'Pedido sem NF de venda — reenvio recusado',
-        acao: 'Avisar a cliente que o pedido ainda não foi faturado; o reenvio só pode ser pedido depois da NF de venda.',
-        agrupar: true,
-    },
 };
 
 /**

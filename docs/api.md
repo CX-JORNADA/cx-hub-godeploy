@@ -140,9 +140,11 @@ quer dizer "registrado, não repita", e o chamador depende disso.
   - a NF de venda (a da primeira remessa da Intelipost; na Ápice, sem ela, a NF não cancelada do pedido ativo no Tiny) e o
     CD (Ápice: a tabela do Tiny do pedido ativo; Yenzah: a UF de origem da Intelipost; Denavita: `CD MG`) entram no lugar
     dos que vieram. A NF que veio e difere vai para o log;
-  - o Data Mart prova que o pedido não foi faturado ⇒ `422 UNKNOWN_ERROR`, nada gravado (no bot,
-    `reason: ORDER_NOT_INVOICED`, sem aviso). O que conta como prova está nos itens seguintes: desde 2026-11-19, a
-    prova do Data Mart só vale com a Intelipost ao vivo (e, na Yenzah, o metacampo da Shopify) respondendo sem NF;
+  - o Data Mart prova que o pedido não foi faturado ⇒ ~~`422 UNKNOWN_ERROR`, nada gravado (no bot,
+    `reason: ORDER_NOT_INVOICED`)~~ **desde 2026-12-17, registrado com a NF que veio e a nota
+    `[SEM NF DE VENDA: PEDIDO NÃO FATURADO]`** (veja "O pedido sem NF não é recusado", abaixo). O que conta como prova
+    está nos itens seguintes: desde 2026-11-19, a prova do Data Mart só vale com a Intelipost ao vivo (e, na Yenzah, o
+    metacampo da Shopify) respondendo sem NF;
   - o "Valor da NF de reenvio (R$)" é calculado; na Ápice e na Yenzah vai para a coluna da operação (AC), junto com as
     fórmulas;
   - a chave Pix do reembolso **não é mais validada** (v14, 16/11/2026): é gravada como veio (`trim()`), em toda marca com
@@ -200,8 +202,8 @@ quer dizer "registrado, não repita", e o chamador depende disso.
   `ausente`: a NF fica `desconhecida` com `sem_resposta`, o aviso diz que a Shopify ou a Intelipost não responderam, e a
   nota é `[NF NÃO CONFERIDA: CONSULTA AO VIVO SEM RESPOSTA]`. A NF achada fora do Data Mart vale como a dele, e a
   `order-context` diz de onde ela veio no campo novo `nfOrigem` (`datamart`, `shopify` ou `intelipost`); nenhum outro
-  campo mudou. A Ápice cancelada no Tiny continua `desconhecida` (`pedido_cancelado_no_tiny`). A recusa da Yenzah diz
-  "não tem NF de venda na Intelipost nem na Shopify". Código: `cxhub/shared/lib/datamart/nfForaDoDataMartServer.ts`,
+  campo mudou. A Ápice cancelada no Tiny continua `desconhecida` (`pedido_cancelado_no_tiny`). A recusa da Yenzah dizia
+  "não tem NF de venda na Intelipost nem na Shopify" (a recusa saiu em 2026-12-17). Código: `cxhub/shared/lib/datamart/nfForaDoDataMartServer.ts`,
   `cxhub/shared/lib/intelipost/`, `nfNoMetacampoDaShopify` em `cxhub/shared/lib/shopify/buscarPedidoNoGateway.ts` e
   `derivarContextoDoPedido`.
 
@@ -228,7 +230,29 @@ quer dizer "registrado, não repita", e o chamador depende disso.
   de marca; o do dossiê, que não tem motivo, sai como "motivo não informado". A ligação achou os 37 chargebacks da
   Denavita e 267 dos 283 da Ápice desde setembro; nenhum era de pedido cancelado. O reenvio não muda: o pedido sem NF continua recusado. A `order-context` não mudou. Código:
   `canceladoAntesDeFaturar` em `cxhub/shared/lib/datamart/pedido.ts`, `aplicarConferenciaAoReembolso` e o `sqlDaShopify`
-  (que passou a ler `cancel_reason` e `financial_status`).
+  (que passou a ler `cancel_reason` e `financial_status`). Desde 2026-12-17 o pedido sem NF não cancelado também é
+  registrado (item seguinte); o "0", a fraude e o chargeback continuam como aqui.
+- **O pedido sem NF não é recusado (2026-12-17, decisão do usuário):** "não deveria ser um impeditivo, o banco de dados
+  precisa ser a Shopify". Quem diz que o pedido existe é a Shopify (o `/api/shopify/orders` e o bot já o buscam lá), e
+  a NF é um dado a mais, nunca uma condição do registro. Agora:
+  - no reenvio e no reembolso da Ápice, da Yenzah e da Denavita, a NF `ausente` (a prova acima) não recusa mais: o caso
+    vai à fila (e à planilha, com `PLANILHAS=on`) com a NF que veio, vazia, `-` ou digitada, e a nota
+    `[SEM NF DE VENDA: PEDIDO NÃO FATURADO]` na frente das observações (`NOTA_DO_PEDIDO_SEM_NF`, em
+    `cxhub/shared/lib/datamart/pedido.ts`). A nota é o que separa esses casos no Metabase. O CD e o valor da NF de
+    reenvio seguem a conferência, como antes. O log diz `não tem NF de venda — registrado assim mesmo`;
+  - o reembolso da Gocreators sem NF, em toda marca, também é registrado (era o `recusaDoReembolsoGcSemNf`, decisão de
+    27/11, que saiu);
+  - saíram o `422` "não tem NF de venda", o `reason: ORDER_NOT_INVOICED` do bot (do tipo, da política de avisos e da
+    rota) e o status "Reembolso/Reenvio não realizado (pedido sem NF)" do `REGISTRAR_FALHA_DA_TELA`. Nenhum código novo;
+  - ficam como estavam: o reembolso do pedido pago e cancelado antes de faturar com a NF "0", e as recusas por fraude e
+    por chargeback (422), que não são trava de NF;
+  - a `order-context` continua dizendo `nfStatus: ausente`, agora com o aviso terminado em "A solicitação é registrada
+    sem a NF.". A Central de Tickets deixa de exigir a NF digitada (mudança dela, em outro repositório);
+  - no corpo, a NF pode vir vazia: o `/api/refund/submit` só recusa (400 `missing field`) o `invoiceNumber` `null` ou
+    ausente, e o `data.numeroNF` do `/api/sheets/append` nunca foi obrigatório.
+
+  Código: `aplicarConferenciaAoReenvio`, `aplicarConferenciaAoReembolso`, `processResend`, `processRefund`,
+  `derivarContextoDoPedido` e `cxhub/app/api/reenvio/bot/route.ts`.
 - **A NF das marcas do Cosmos pela Intelipost (2026-11-17, decisão deste app):** o pedido do Cosmos V3 (desde 21/10)
   vem sem `invoice_number`, e a NF chegava como `"-"`. No `/api/sheets/append` e no `/api/refund/submit` (e no bot, que
   passa por eles), a NF vazia, `-`, `na` ou só zeros das 6 marcas do Cosmos vira a da primeira remessa da Intelipost
@@ -411,10 +435,10 @@ quer dizer "registrado, não repita", e o chamador depende disso.
     `shopify_order_number` do GC na Intelipost é o interno da Shopify, e os dígitos achariam a NF do `#n`. Os GC não
     têm envio na Intelipost e, no Cosmos, estão em `status = erp` sem `invoice_number` desde 21/10, mas têm a NF no
     metacampo `custom.nf_numero` da Shopify (conferido ao vivo na v25, em 27/11: os 4 GC testados tinham);
-  - **o reembolso GC precisa da NF** (decisão do usuário em 27/11), em toda marca: sem a NF que veio nem a achada,
-    `422` e nada gravado (`recusaDoReembolsoGcSemNf`). O reenvio GC não precisa: na Yenzah, a conferência da ADR-018 não
-    o dá como `ausente`, e sim `desconhecida` com o motivo `pedido_gocreators` e a nota
-    `[NF NÃO CONFERIDA: PEDIDO DA GOCREATORS SEM NF]`;
+  - ~~**o reembolso GC precisa da NF** (decisão do usuário em 27/11), em toda marca: sem a NF que veio nem a achada,
+    `422` e nada gravado (`recusaDoReembolsoGcSemNf`)~~. Desde 2026-12-17 o reenvio e o reembolso GC sem NF são
+    registrados ("O pedido sem NF não é recusado", acima): na Yenzah, a conferência da ADR-018 não o dá como `ausente`,
+    e sim `desconhecida` com o motivo `pedido_gocreators` e a nota `[NF NÃO CONFERIDA: PEDIDO DA GOCREATORS SEM NF]`;
   - **dedup e listas:** a fila continua consultada pelos dígitos (o contrato do `/api/v1` não mudou), e o resultado é
     filtrado pelo pedido; a raw, a gold, o histórico e a planilha comparam os dígitos e o lado (GC ou não) com o
     `sqlDoMesmoPedido`. O GC e o SH de mesmos dígitos nunca se barram;
@@ -430,8 +454,9 @@ quer dizer "registrado, não repita", e o chamador depende disso.
     (`semRegistroPorFaltaDeSaldo`). Com `"esperaDeSaldo": true` (v52), vira a espera de saldo, acima. O reenvio das marcas sem Cosmos (Ápice, Yenzah,
     Denavita, Gobeaute) fica de fora (2026-12-07): quem o executa é a operação, e a linha "não realizado" com a nota
     "Envie de novo pela Central" o tirava do fluxo e fazia a agente mandar de novo (o SH1840791AP ficou com 3 linhas).
-    Nelas, a falha volta como sem a trava, sem gravar nada. No reembolso, os 422 (sem NF, GC
-    sem NF, chave Pix exigida e ausente) e o dedup fora do ar, menos na Ápice, pelo mesmo motivo (2026-12-07). O caso vai à fila sem automação, com `status_execucao`
+    Nelas, a falha volta como sem a trava, sem gravar nada. No reembolso, os 422 (cancelado antes de faturar por fraude
+    ou com chargeback, chave Pix exigida e ausente; o sem NF e o GC sem NF deixaram de ser falha em 2026-12-17) e o
+    dedup fora do ar, menos na Ápice, pelo mesmo motivo (2026-12-07). O caso vai à fila sem automação, com `status_execucao`
     Cancelado e `responsavel_execucao = "CX Hub"` (a DAG só aceita Realizado, Cancelado e Pendente). O "a conferir" (o
     Cosmos sem resposta depois do envio) vai Pendente, e a gold casa o `-R-n` se o reenvio existir. A linha vai à
     planilha com o status na coluna de status e a nota `[CXHub] <status>: <o que fazer>` nos comentários (reenvio, sem os

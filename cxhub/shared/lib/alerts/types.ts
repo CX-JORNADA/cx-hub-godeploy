@@ -19,11 +19,6 @@ export type AlertReason =
     /** Reenvio parcial com itens que não conferem com o pedido (ou lista vazia) — recusado, nenhuma linha gravada */
     | 'INVALID_ITEMS'
     /**
-     * Marca sem Cosmos (ADR-018): o Data Mart respondeu e o pedido não tem NF de venda (Tiny ou Intelipost) — o reenvio é
-     * recusado, nenhuma linha gravada
-     */
-    | 'ORDER_NOT_INVOICED'
-    /**
      * Só a tela (`/api/sheets/append` e `/api/refund/submit`, com `REGISTRAR_FALHA_DA_TELA=on`): a solicitação não deu
      * certo e foi registrada sem execução, com o status na linha. O `idSolicitacao` da resposta é o que a nova tentativa
      * manda de volta. Nunca vem para o bot.

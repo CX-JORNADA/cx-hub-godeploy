@@ -25,7 +25,8 @@ export interface ContextoDoPedidoNaResposta {
     nf: string | null;
     /**
      * `ausente`: o Data Mart prova que o pedido não foi faturado, e o metacampo da Shopify (nas marcas que o têm) e a
-     * Intelipost ao vivo responderam sem NF — o servidor recusa a solicitação. `desconhecida`: não dá para afirmar
+     * Intelipost ao vivo responderam sem NF — o servidor registra a solicitação assim mesmo, com a nota
+     * `[SEM NF DE VENDA: PEDIDO NÃO FATURADO]` (até 2026-12-17 ele a recusava). `desconhecida`: não dá para afirmar
      * (`nfMotivo`); a tela pede a NF, e o servidor grava a que vier com a nota do motivo.
      */
     nfStatus: EstadoDaNf;
@@ -39,7 +40,7 @@ export interface ContextoDoPedidoNaResposta {
      * Só com `nfStatus: 'desconhecida'`: `sem_resposta` (o Data Mart, a Shopify ou a Intelipost ao vivo não
      * responderam a tempo), `nf_fora_do_data_mart` (o Tiny já emitiu a NF, e ela ainda não chegou ao Data Mart),
      * `pedido_cancelado_no_tiny` (o Tiny só tem o pedido cancelado, que pode ter sido refeito em outro CD) ou
-     * `pedido_gocreators` (o pedido GC sem NF em fonte nenhuma: o reenvio grava sem ela, e o reembolso é recusado).
+     * `pedido_gocreators` (o pedido GC sem NF em fonte nenhuma: o reenvio e o reembolso gravam sem ela).
      */
     nfMotivo?: MotivoDoNaoConferido;
     /** `CD ES`, `CD RJ`, `CD MG`, ou `null` quando não se sabe */

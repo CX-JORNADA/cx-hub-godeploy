@@ -311,7 +311,7 @@ describe('derivarContextoDoPedido — NF', () => {
         };
         const ausente = derivarContextoDoPedido(leiturasApice(base));
         expect(ausente.nf).toEqual({ estado: 'ausente', numero: null });
-        expect(ausente.avisos).toContain('O pedido ainda não tem NF de venda autorizada no Tiny nem na Intelipost.');
+        expect(ausente.avisos).toContain('O pedido ainda não tem NF de venda autorizada no Tiny nem na Intelipost. A solicitação é registrada sem a NF.');
         const semResposta = { estado: 'desconhecida', numero: null, motivo: 'sem_resposta' };
         expect(derivarContextoDoPedido(leiturasApice({ ...base, nota: FALHA })).nf).toEqual(semResposta);
         expect(derivarContextoDoPedido(leiturasApice({ ...base, tiny: FALHA })).nf).toEqual(semResposta);
@@ -328,12 +328,12 @@ describe('derivarContextoDoPedido — NF', () => {
     it('Yenzah e Denavita: ausente se a Intelipost respondeu, senão desconhecida', () => {
         const ausente = derivarContextoDoPedido(leiturasDenavita({ intelipost: { ok: true, dados: [] }, foraDoDataMart: SEM_NF_FORA }));
         expect(ausente.nf).toEqual({ estado: 'ausente', numero: null });
-        expect(ausente.avisos).toContain('A Intelipost ainda não tem a NF deste pedido (pedido pode não ter sido faturado).');
+        expect(ausente.avisos).toContain('A Intelipost ainda não tem a NF deste pedido (pedido pode não ter sido faturado). A solicitação é registrada sem a NF.');
         expect(derivarContextoDoPedido(leiturasDenavita({ intelipost: FALHA })).nf).toEqual({ estado: 'desconhecida', numero: null, motivo: 'sem_resposta' });
 
         const yenzah = derivarContextoDoPedido(leiturasDenavita({ marca: 'yenzah', intelipost: { ok: true, dados: [] }, foraDoDataMart: SEM_NF_FORA_YENZAH }));
         expect(yenzah.nf).toEqual({ estado: 'ausente', numero: null });
-        expect(yenzah.avisos).toContain('A Intelipost e a Shopify ainda não têm a NF deste pedido (pedido pode não ter sido faturado).');
+        expect(yenzah.avisos).toContain('A Intelipost e a Shopify ainda não têm a NF deste pedido (pedido pode não ter sido faturado). A solicitação é registrada sem a NF.');
     });
 });
 
@@ -558,7 +558,7 @@ describe('derivarContextoDoPedido — o pedido refeito em outro CD (o caso real 
             tiny: { ok: true, dados: [ES_CANCELADO, { ...RJ_REFEITO, idNotaFiscal: null }] }, foraDoDataMart: SEM_NF_FORA,
         }));
         expect(c.nf).toEqual({ estado: 'ausente', numero: null });
-        expect(c.avisos[0]).toBe('O pedido ainda não tem NF de venda autorizada no Tiny nem na Intelipost.');
+        expect(c.avisos[0]).toBe('O pedido ainda não tem NF de venda autorizada no Tiny nem na Intelipost. A solicitação é registrada sem a NF.');
     });
 
     it('NF achada e cancelada: ausente', () => {

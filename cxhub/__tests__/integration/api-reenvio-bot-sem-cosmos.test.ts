@@ -240,37 +240,18 @@ describe('POST /api/reenvio/bot — marca sem Cosmos', () => {
         expect(mPost.mock.calls[0][0].foraDoBling).toBe('o bot não confirmou o pedido na Shopify');
     });
 
-    it('pedido sem NF de venda no Data Mart ⇒ 422 ORDER_NOT_INVOICED, nada registrado e sem aviso (ADR-018)', async () => {
+    // Até 2026-12-17 o pedido sem NF de venda voltava 422 ORDER_NOT_INVOICED; agora o registro o grava com a nota (no
+    // `processResend`), e para o bot é um registro como os outros: sem reason novo e sem aviso.
+    it('pedido sem NF de venda no Data Mart ⇒ registrado como os outros, sem reason e sem aviso', async () => {
         gateway({ 'name:SH1724179AP': [no('SH1724179AP')] });
-        const recusa = {
-            code: 'UNKNOWN_ERROR' as const,
-            message: 'O pedido SH1724179AP não tem NF de venda no Tiny nem na Intelipost: não dá para solicitar reenvio ainda. Nada foi registrado.',
-            sentToAPI: false,
-            reason: 'ORDER_NOT_INVOICED' as const,
-        };
-        mPost.mockResolvedValue({ body: recusa, status: 422 });
+        mPost.mockResolvedValue({ body: { code: 'SUCCESS_SHEETS_ONLY', message: 'Solicitação registrada.', sentToAPI: false }, status: 200 });
 
         const res = await post(corpo('apice'));
 
-        expect(res.status).toBe(422);
-        expect(await res.json()).toEqual(recusa);
-        expect(mAlerta).not.toHaveBeenCalled();
-    });
-
-    it('gateway fora e o pedido sem NF ⇒ a recusa responde sozinha, sem o "registrado com o que o bot informou"', async () => {
-        gateway({}, { status: 401, json: { error: 'invalid_key' } });
-        const recusa = {
-            code: 'UNKNOWN_ERROR' as const,
-            message: 'O pedido SH1724179AP não tem NF de venda no Tiny nem na Intelipost: não dá para solicitar reenvio ainda. Nada foi registrado.',
-            sentToAPI: false,
-            reason: 'ORDER_NOT_INVOICED' as const,
-        };
-        mPost.mockResolvedValue({ body: recusa, status: 422 });
-
-        const res = await post(corpo('apice'));
-
-        expect(res.status).toBe(422);
-        expect(await res.json()).toEqual(recusa);
+        expect(res.status).toBe(200);
+        const body = await res.json();
+        expect(body.code).toBe('SUCCESS_SHEETS_ONLY');
+        expect(body.reason).toBeUndefined();
         expect(mAlerta).not.toHaveBeenCalled();
     });
 

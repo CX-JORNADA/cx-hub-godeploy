@@ -34,7 +34,7 @@ import { TEXTO_DA_LINHA_PENDENTE } from '../../../shared/lib/sheets/linhaPendent
 import type { RefundSubmissionData, RefundSubmitResponse } from '../types/index';
 import { buildRefundRow, COLUNA_DA_CHAVE_PIX, prepararReembolso } from './buildRefundRow';
 import { casoDoReembolso } from './casoDoReembolso';
-import { aplicarConferenciaAoReembolso, chavePixDoReembolso, recusaDoReembolsoGcSemNf } from './conferenciaDoReembolso';
+import { aplicarConferenciaAoReembolso, chavePixDoReembolso } from './conferenciaDoReembolso';
 import { COLUNAS_DO_REEMBOLSO } from './refundSheetColumns';
 import { camposFaltandoNoReembolso } from './validateRefundBody';
 
@@ -60,9 +60,11 @@ type Resultado = { body: RefundSubmitResponse; status: number };
 
 const ENVIE_DE_NOVO = 'nenhum reembolso foi registrado para pagar. Envie de novo pela Central.';
 
-/** O log e o status registrado de cada recusa da conferência no Data Mart (2026-12-04: fraude e chargeback). */
-const RECUSA_DA_CONFERENCIA: Record<'sem_nf' | 'cancelado_por_fraude' | 'com_chargeback', { log: string; status: string }> = {
-    sem_nf: { log: 'não tem NF de venda no Data Mart', status: 'Reembolso não realizado (pedido sem NF)' },
+/**
+ * O log e o status registrado de cada recusa da conferência no Data Mart (2026-12-04: fraude e chargeback). O pedido sem
+ * NF de venda deixou de ser recusa em 2026-12-17: é registrado com a nota.
+ */
+const RECUSA_DA_CONFERENCIA: Record<'cancelado_por_fraude' | 'com_chargeback', { log: string; status: string }> = {
     cancelado_por_fraude: { log: 'foi cancelado por fraude antes de faturar', status: 'Reembolso não realizado (pedido cancelado por fraude)' },
     com_chargeback: { log: 'foi cancelado antes de faturar e tem chargeback', status: 'Reembolso não realizado (pedido com chargeback)' },
 };
@@ -198,6 +200,7 @@ export async function processRefund(
     if (trava?.tipo === 'nao_conferido') dados = { ...dados, notes: [NOTA_DO_CHARGEBACK_NAO_CONFERIDO, dados.notes].filter(Boolean).join(' | ') };
 
     // ─── O que a conferência muda: NF e CD (ADR-018) ─────────────────────────────────────────────
+    // Só recusa por fraude ou chargeback: o pedido sem NF de venda é registrado com a nota (2026-12-17).
     if (conferencia && ehMarcaSemCosmosComPlanilha(brand)) {
         const conferido = aplicarConferenciaAoReembolso(brand, dados, await conferencia);
         if (conferido.tipo === 'recusado') {
@@ -208,6 +211,9 @@ export async function processRefund(
                 status: porQue.status,
                 proximoPasso: `${conferido.mensagem} Nenhum reembolso foi registrado para pagar.`,
             }, dados);
+        }
+        if (conferido.semNf) {
+            console.log(`${LOG} O pedido ${data.ecommerceOrderId} (${brand}) não tem NF de venda — registrado assim mesmo, com a nota`);
         }
         if (conferido.nfDivergente) {
             console.warn(`${LOG} A NF que veio (${conferido.nfDivergente.digitada}) difere da do Data Mart `
@@ -227,16 +233,8 @@ export async function processRefund(
         }
     }
 
-    // ─── Pedido da Gocreators: o reembolso só com NF (decisão do usuário em 2026-11-27) ──────────
-    const recusaDoGc = recusaDoReembolsoGcSemNf(String(data.ecommerceOrderId), brand, !nfAusente(dados.invoiceNumber));
-    if (recusaDoGc) {
-        console.log(`${LOG} Recusado (${brand}): o pedido ${data.ecommerceOrderId} é da Gocreators e está sem NF de venda`);
-        return semExecucao({ body: { code: 'UNKNOWN_ERROR', message: recusaDoGc }, status: 422 }, {
-            desfecho: 'nao_realizado',
-            status: 'Reembolso não realizado (pedido sem NF)',
-            proximoPasso: `${recusaDoGc} Nenhum reembolso foi registrado para pagar.`,
-        }, dados);
-    }
+    // O reembolso da Gocreators sem NF era recusado (decisão de 2026-11-27); desde 2026-12-17 é registrado como o de
+    // qualquer pedido, com a NF que sobrou das leituras (decisão do usuário: a NF não impede o registro).
 
     // ─── Fila do Metabase ─────────────────────────────────────────────────────────────────────────
     // A nova tentativa de um reembolso sem execução reescreve o caso dele: o mesmo id e o mesmo `criado_em` (o carimbo da

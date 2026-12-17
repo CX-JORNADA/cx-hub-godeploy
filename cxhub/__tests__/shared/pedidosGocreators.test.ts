@@ -1,7 +1,6 @@
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { aplicarConferenciaAoReenvio } from '@modules/reenvios/actions/conferenciaDoReenvio';
-import { recusaDoReembolsoGcSemNf } from '@modules/reembolsos/actions/conferenciaDoReembolso';
 import { sqlDoReenvioNaIntelipost } from '@modules/reenvios/actions/reenvioRecenteNoCosmos';
 import { matchResendsOfOrder } from '@modules/reenvios/actions/resendManagement';
 import type { ResendSubmissionData } from '@modules/reenvios/types';
@@ -194,36 +193,22 @@ describe('a conferência da Yenzah (ADR-018) com o GC', () => {
         const gc = derivarContextoDoPedido(semNfEmLugarNenhum('GC104306YE'));
         expect(gc.pedido).toBe('GC104306YE');
         expect(gc.nf).toEqual({ estado: 'desconhecida', numero: null, motivo: 'pedido_gocreators' });
-        expect(gc.avisos).toContain('Pedido da Gocreators: a NF de venda não está na Intelipost nem na Shopify. O reenvio é registrado sem a NF; o reembolso precisa dela.');
+        expect(gc.avisos).toContain('Pedido da Gocreators: a NF de venda não está na Intelipost nem na Shopify. A solicitação é registrada sem a NF.');
         expect(notaDeNaoConferido(['nf'], motivosDoNaoConferido(gc))).toBe('[NF NÃO CONFERIDA: PEDIDO DA GOCREATORS SEM NF]');
         // O SH nas mesmas condições continua ausente (ADR-018).
         expect(derivarContextoDoPedido(semNfEmLugarNenhum('11249')).nf).toEqual({ estado: 'ausente', numero: null });
     });
 
-    it('o reenvio GC é registrado com a NF que veio e a nota; o do SH sem NF continua recusado', () => {
+    it('o reenvio GC é registrado com a NF que veio e a nota dele; o do SH sem NF também, com a nota do pedido sem NF (2026-12-17)', () => {
         const dados = { numeroNF: '-', comentarios: 'Extravio', cdOrigem: 'CD ES' } as unknown as ResendSubmissionData;
         const gc = aplicarConferenciaAoReenvio('yenzah', dados, { tipo: 'lido', contexto: derivarContextoDoPedido(semNfEmLugarNenhum('GC104306YE')) });
-        expect(gc.tipo).toBe('aplicado');
-        if (gc.tipo === 'aplicado') {
-            expect(gc.data.numeroNF).toBe('-');
-            expect(gc.data.comentarios).toMatch(/^\[NF NÃO CONFERIDA: PEDIDO DA GOCREATORS SEM NF\]/);
-        }
+        expect(gc.data.numeroNF).toBe('-');
+        expect(gc.data.comentarios).toMatch(/^\[NF NÃO CONFERIDA: PEDIDO DA GOCREATORS SEM NF\]/);
+        expect(gc.semNf).toBe(false);
         const sh = aplicarConferenciaAoReenvio('yenzah', dados, { tipo: 'lido', contexto: derivarContextoDoPedido(semNfEmLugarNenhum('11249')) });
-        expect(sh.tipo).toBe('recusado');
-    });
-});
-
-describe('o reembolso GC precisa da NF (decisão do usuário em 2026-11-27)', () => {
-    it('GC sem NF: a recusa; GC com NF, ou SH sem NF: nada', () => {
-        expect(recusaDoReembolsoGcSemNf('GC104306BB', 'barbours', false)).toBe(
-            'O pedido GC104306BB é da Gocreators e está sem NF de venda: ela não veio na solicitação nem foi achada na Intelipost '
-            + 'ou na Shopify. O reembolso precisa da NF. Nada foi registrado. Se o pedido já foi faturado, mande o número da NF, ou '
-            + 'tente de novo em alguns minutos.',
-        );
-        expect(recusaDoReembolsoGcSemNf('gc104306', 'barbours', false)).toContain('O pedido GC104306BB é da Gocreators');
-        expect(recusaDoReembolsoGcSemNf('GC104306BB', 'barbours', true)).toBeNull();
-        expect(recusaDoReembolsoGcSemNf('SH1954655BB', 'barbours', false)).toBeNull();
-        expect(recusaDoReembolsoGcSemNf('104306', 'barbours', false)).toBeNull();
+        expect(sh.data.numeroNF).toBe('-');
+        expect(sh.data.comentarios).toMatch(/^\[SEM NF DE VENDA: PEDIDO NÃO FATURADO\]/);
+        expect(sh.semNf).toBe(true);
     });
 });
 

@@ -385,10 +385,10 @@ async function postarSemAutomacao(input: {
         // Na Denavita e na Gobeaute, o registro sem automação também não vai ao Bling (INV-05): a operação faz.
         foraDoBling: 'o bot não confirmou o pedido na Shopify',
     });
-    // Marca sem Cosmos cujo pedido o Data Mart diz que não tem NF de venda (ADR-018), ou pedido com chargeback (a trava,
-    // 2026-12-04): nada foi gravado, e a recusa responde sozinha — prefixar a causa da degradação ("registrado com o que
-    // o bot informou") a contradiria. É dado do pedido, não sistema quebrado: sem aviso.
-    if (result.reason === 'ORDER_NOT_INVOICED' || result.code === 'CHARGEBACK_EXISTS') return NextResponse.json(result, { status });
+    // Pedido com chargeback (a trava, 2026-12-04): nada foi gravado, e a recusa responde sozinha — prefixar a causa da
+    // degradação ("registrado com o que o bot informou") a contradiria. É dado do pedido, não sistema quebrado: sem aviso.
+    // O pedido sem NF de venda (`ORDER_NOT_INVOICED`) também respondia aqui até 2026-12-17; agora é registrado.
+    if (result.code === 'CHARGEBACK_EXISTS') return NextResponse.json(result, { status });
     // Precedência do transporte: se a linha ficou INCERTA, isso importa mais do que a guarda que
     // degradou — "não sabemos se registrou" pede outra ação que "registrou sem automação".
     const reason = result.reason ?? reprovacao.reason;

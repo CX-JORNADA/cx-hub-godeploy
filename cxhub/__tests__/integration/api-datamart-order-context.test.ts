@@ -127,7 +127,7 @@ describe('GET /api/datamart/order-context', () => {
         expect(await res.json()).toMatchObject({ brand: 'apice', order: 'SH1731559AP', nf: '10157987' });
     });
 
-    it('pedido sem NF no Data Mart nem na Intelipost ao vivo: nfStatus ausente e o aviso (o servidor recusaria a solicitação)', async () => {
+    it('pedido sem NF no Data Mart nem na Intelipost ao vivo: nfStatus ausente e o aviso (o servidor registra sem a NF, desde 2026-12-17)', async () => {
         const fetchSpy = instalarFetch();
         respostaMetabase = (sql) => (sql.includes('fct_intelipost_orders') || sql.includes('fct_shopify_orders') ? linhas([]) : dataMartDoPedidoReal(sql));
 
@@ -136,7 +136,7 @@ describe('GET /api/datamart/order-context', () => {
         expect(corpo).toMatchObject({ nf: null, nfStatus: 'ausente', naoConferidos: [] });
         expect(corpo).not.toHaveProperty('nfMotivo');
         expect(corpo).not.toHaveProperty('nfOrigem');
-        expect(corpo.avisos).toContain('O pedido ainda não tem NF de venda autorizada no Tiny nem na Intelipost.');
+        expect(corpo.avisos).toContain('O pedido ainda não tem NF de venda autorizada no Tiny nem na Intelipost. A solicitação é registrada sem a NF.');
         // A Ápice não tem o metacampo: só a Intelipost ao vivo é lida, pelo SH da marca.
         expect(chamadasAoGateway(fetchSpy)).toEqual([`${GATEWAY}/intelipost/apice/shipment_order/sales_order_number/SH1731559AP`]);
     });

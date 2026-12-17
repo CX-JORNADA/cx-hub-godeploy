@@ -238,12 +238,7 @@ describe('processResend — marcas sem Cosmos', () => {
         const foraDoAr = await processResend({ brand: 'apice', data: DATA, agora: AGORA, registrarFalha: true, tentativaAnterior: 'caso-1' });
         expect(foraDoAr.status).toBe(503);
         expect(foraDoAr.body).toMatchObject({ code: 'UNKNOWN_ERROR', reason: 'RECORD_UNAVAILABLE' });
-
-        buscar.mockResolvedValue(null);
-        conferir.mockResolvedValue({ tipo: 'lido', contexto: contexto({ nf: { estado: 'ausente', numero: null } }) });
-        const semNF = await processResend({ brand: 'yenzah', data: DATA, agora: AGORA, registrarFalha: true });
-        expect(semNF.status).toBe(422);
-        expect(semNF.body).toMatchObject({ reason: 'ORDER_NOT_INVOICED' });
+        // O pedido sem NF, que era o outro 422 daqui, é registrado desde 2026-12-17 (o teste da conferência, abaixo).
 
         expect(tentativa).not.toHaveBeenCalled();
         expect(enfileirar).not.toHaveBeenCalled();
@@ -266,17 +261,20 @@ describe('processResend — a conferência do pedido no Data Mart (ADR-018)', ()
         comentarios: 'Cliente pediu urgência',
     };
 
-    it('o pedido sem NF de venda é recusado: 422, nada na fila nem na planilha', async () => {
+    it('o pedido sem NF de venda não é recusado (2026-12-17): vai à fila e à linha com a NF que veio e a nota', async () => {
         conferir.mockResolvedValue({ tipo: 'lido', contexto: contexto({ nf: { estado: 'ausente', numero: null } }) });
 
-        const { body, status } = await processResend({ brand: 'apice', data: REENVIO, agora: AGORA });
+        // Com a trava da falha da tela ligada também: não é falha, então não há registro sem execução.
+        const { body, status } = await processResend({ brand: 'apice', data: REENVIO, agora: AGORA, registrarFalha: true });
 
-        expect(status).toBe(422);
-        expect(body).toMatchObject({ code: 'UNKNOWN_ERROR', reason: 'ORDER_NOT_INVOICED', sentToAPI: false });
-        expect(body.message).toContain('O pedido SH1731559AP não tem NF de venda no Tiny nem na Intelipost');
-        expect(body.message).toContain('Nada foi registrado');
-        expect(enfileirar).not.toHaveBeenCalled();
-        expect(planilhas).not.toHaveBeenCalled();
+        expect(status).toBe(200);
+        expect(body.code).toBe('SUCCESS_SHEETS_ONLY');
+        expect(body).not.toHaveProperty('reason');
+        const [caso] = enfileirar.mock.calls[0][0];
+        expect(caso).toMatchObject({ nf: '10157988', observacoes: '[SEM NF DE VENDA: PEDIDO NÃO FATURADO] | Cliente pediu urgência' });
+        expect(atualizar).not.toHaveBeenCalled();
+        expect(JSON.stringify(planilhas.mock.calls[0][0][0].linha)).toContain('[SEM NF DE VENDA: PEDIDO NÃO FATURADO]');
+        expect(vi.mocked(console.log).mock.calls.flat().join(' ')).toContain('não tem NF de venda — registrado assim mesmo');
     });
 
     it('a NF, o CD e o valor do Data Mart vão para a fila e para a linha; o valor da Ápice vai na coluna AC da operação', async () => {
@@ -380,16 +378,18 @@ describe('processResend — a conferência do pedido no Data Mart (ADR-018)', ()
 });
 
 describe('processRefund — a conferência do pedido no Data Mart e a chave Pix (ADR-018)', () => {
-    it('o pedido sem NF de venda é recusado: 422, nada na fila nem na planilha', async () => {
+    it('o pedido sem NF de venda não é recusado (2026-12-17): vai à fila e à linha com a NF que veio e a nota', async () => {
         conferir.mockResolvedValue({ tipo: 'lido', contexto: contexto({ nf: { estado: 'ausente', numero: null } }) });
 
-        const { body, status } = await processRefund('apice', REEMBOLSO, { agora: AGORA });
+        const { body, status } = await processRefund('apice', { ...REEMBOLSO, invoiceNumber: '', notes: 'Cliente desistiu' }, { agora: AGORA });
 
-        expect(status).toBe(422);
-        expect(body.code).toBe('UNKNOWN_ERROR');
-        expect(body.message).toContain('não dá para solicitar reembolso ainda');
-        expect(enfileirar).not.toHaveBeenCalled();
-        expect(planilhas).not.toHaveBeenCalled();
+        expect(status).toBe(200);
+        expect(body.code).toBe('SUCCESS');
+        const [caso] = enfileirar.mock.calls[0][0];
+        expect(caso).toMatchObject({ nf: '', observacoes: '[SEM NF DE VENDA: PEDIDO NÃO FATURADO] | Cliente desistiu' });
+        expect(problemaNoCaso(semOTextoEmClaro(caso))).toBeNull();
+        // A planilha da Ápice tem a coluna "Observações": a nota vai à linha.
+        expect(JSON.stringify(planilhas.mock.calls[0][0][0].linha)).toContain('[SEM NF DE VENDA: PEDIDO NÃO FATURADO] | Cliente desistiu');
     });
 
     it('a NF e o CD do Data Mart vão para a fila e para a linha', async () => {
@@ -512,16 +512,20 @@ describe('processRefund — o reembolso da tela sem execução (REGISTRAR_FALHA_
     const YENZAH: RefundSubmissionData = { ...REEMBOLSO, brand: 'yenzah', ecommerceOrderId: 'SH1629891YE' };
     const naYenzah = (parcial: Partial<ContextoDoPedido>) => ({ tipo: 'lido', contexto: contexto({ marca: 'yenzah', ...parcial }) }) as const;
     const SEM_NF = naYenzah({ nf: { estado: 'ausente', numero: null } });
+    // O pedido sem NF deixou de ser recusa em 2026-12-17: o 422 da conferência que sobrou é o do cancelado por fraude.
+    const POR_FRAUDE = naYenzah({ nf: { estado: 'ausente', numero: null }, canceladoAntesDeFaturar: { porFraude: true, chargeback: null } });
     const ANTERIOR = { idSolicitacao: 'caso-1', criadoEm: new Date(AGORA.getTime() - 10 * 60_000) };
 
-    it('422 do pedido sem NF ⇒ o caso Cancelado, a linha com o status em "Status Reembolso", e a resposta de antes com o id', async () => {
-        conferir.mockResolvedValue(SEM_NF);
+    it('422 do cancelado por fraude ⇒ o caso Cancelado, a linha com o status em "Status Reembolso", e a resposta de antes com o id', async () => {
+        conferir.mockResolvedValue(POR_FRAUDE);
 
         const { body, status } = await processRefund('yenzah', YENZAH, TELA);
 
         expect(status).toBe(422);
-        expect(body).toMatchObject({ code: 'UNKNOWN_ERROR', reason: 'REGISTRADO_SEM_EXECUCAO', statusRegistrado: 'Reembolso não realizado (pedido sem NF)' });
-        expect(body.message).toContain('não dá para solicitar reembolso ainda');
+        expect(body).toMatchObject({
+            code: 'UNKNOWN_ERROR', reason: 'REGISTRADO_SEM_EXECUCAO', statusRegistrado: 'Reembolso não realizado (pedido cancelado por fraude)',
+        });
+        expect(body.message).toContain('foi cancelado por fraude na Shopify antes de ser faturado');
         expect(enfileirar).toHaveBeenCalledTimes(1);
         const [caso] = enfileirar.mock.calls[0][0];
         expect(problemaNoCaso(semOTextoEmClaro(caso))).toBeNull();
@@ -529,15 +533,31 @@ describe('processRefund — o reembolso da tela sem execução (REGISTRAR_FALHA_
         expect(atualizar).toHaveBeenCalledWith(caso.id_solicitacao, NAO_REALIZADO, 1_900_000_000_000);
         const [[linha]] = planilhas.mock.calls[0];
         // A coluna de onde o financeiro paga. A planilha da Yenzah não tem observações: a nota não vai à linha.
-        expect(linha.valoresPorCabecalho).toEqual({ 'Status Reembolso': 'Reembolso não realizado (pedido sem NF)' });
+        expect(linha.valoresPorCabecalho).toEqual({ 'Status Reembolso': 'Reembolso não realizado (pedido cancelado por fraude)' });
         expect(linha.sobrescrever).toBe(false);
     });
 
+    it('o pedido sem NF, com a trava, é registrado como sucesso: Pendente, sem o status de "não realizado" (2026-12-17)', async () => {
+        conferir.mockResolvedValue(SEM_NF);
+
+        const { body, status } = await processRefund('yenzah', YENZAH, TELA);
+
+        expect(status).toBe(200);
+        expect(body.code).toBe('SUCCESS');
+        expect(body).not.toHaveProperty('reason');
+        expect(enfileirar.mock.calls[0][0][0]).toMatchObject({ observacoes: expect.stringMatching(/^\[SEM NF DE VENDA: PEDIDO NÃO FATURADO\]/) });
+        expect(atualizar).not.toHaveBeenCalled();
+        expect(planilhas.mock.calls[0][0][0]).not.toHaveProperty('valoresPorCabecalho');
+    });
+
     it('na Ápice nada é registrado sem execução, mesmo com a trava: nem caso, nem linha, nem a nota (2026-12-07)', async () => {
-        conferir.mockResolvedValue({ tipo: 'lido', contexto: contexto({ nf: { estado: 'ausente', numero: null } }) });
-        const semNF = await processRefund('apice', REEMBOLSO, { ...TELA, tentativaAnterior: 'caso-1' });
-        expect(semNF.status).toBe(422);
-        expect(semNF.body).not.toHaveProperty('reason');
+        conferir.mockResolvedValue({
+            tipo: 'lido',
+            contexto: contexto({ nf: { estado: 'ausente', numero: null }, canceladoAntesDeFaturar: { porFraude: true, chargeback: null } }),
+        });
+        const porFraude = await processRefund('apice', REEMBOLSO, { ...TELA, tentativaAnterior: 'caso-1' });
+        expect(porFraude.status).toBe(422);
+        expect(porFraude.body).not.toHaveProperty('reason');
 
         conferir.mockResolvedValue({ tipo: 'nao_se_aplica' });
         buscar.mockRejectedValue(new Error('a fila não respondeu'));
@@ -554,15 +574,6 @@ describe('processRefund — o reembolso da tela sem execução (REGISTRAR_FALHA_
         expect(enfileirar).not.toHaveBeenCalled();
         expect(atualizar).not.toHaveBeenCalled();
         expect(planilhas).not.toHaveBeenCalled();
-    });
-
-    it('422 do cancelado por fraude ⇒ o status registrado diz que foi por fraude', async () => {
-        conferir.mockResolvedValue(naYenzah({ nf: { estado: 'ausente', numero: null }, canceladoAntesDeFaturar: { porFraude: true, chargeback: null } }));
-
-        const { body, status } = await processRefund('yenzah', YENZAH, TELA);
-
-        expect(status).toBe(422);
-        expect(body).toMatchObject({ reason: 'REGISTRADO_SEM_EXECUCAO', statusRegistrado: 'Reembolso não realizado (pedido cancelado por fraude)' });
     });
 
     it('422 do cancelado com chargeback ⇒ o status registrado diz que tem chargeback', async () => {
@@ -620,7 +631,7 @@ describe('processRefund — o reembolso da tela sem execução (REGISTRAR_FALHA_
     });
 
     it('o reembolso do Bot nunca é registrado sem execução, mesmo com a trava', async () => {
-        conferir.mockResolvedValue(SEM_NF);
+        conferir.mockResolvedValue(POR_FRAUDE);
 
         const { body } = await processRefund('yenzah', { ...YENZAH, handledBy: 'Bot' }, TELA);
 

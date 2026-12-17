@@ -435,10 +435,12 @@ const GUIA_HTML = `
         e o bot)</td><td>O servidor confere o pedido no <strong>Data Mart</strong> (ADR-018). A NF de venda, o CD de origem e
         o valor da NF de reenvio vêm de lá, no lugar dos que vieram. O Data Mart recebe a NF cerca de 1 h depois da
         Intelipost: sem ela lá, o servidor procura no <strong>metacampo da Shopify</strong> (Yenzah) e na
-        <strong>Intelipost ao vivo</strong>, pelo gateway. Pedido sem NF, com prova do Data Mart (na Ápice, o
-        pedido ativo no Tiny sem NF, a NF cancelada, ou o pedido em lugar nenhum) e as fontes de fora respondendo sem NF, é
-        recusado com <span class="status s4xx">422</span>, sem gravar nada (no bot, <code>reason: ORDER_NOT_INVOICED</code>).
-        Quando a NF não dá para conferir (o Data Mart fora, a Shopify ou a Intelipost ao vivo sem resposta, a NF já emitida
+        <strong>Intelipost ao vivo</strong>, pelo gateway. A NF <strong>nunca impede o registro</strong> (desde
+        2026-12-17: quem diz que o pedido existe é a Shopify): o pedido sem NF, com prova do Data Mart (na Ápice, o pedido
+        ativo no Tiny sem NF, a NF cancelada, ou o pedido em lugar nenhum) e as fontes de fora respondendo sem NF, é
+        registrado com a NF que veio (pode vir vazia) e a nota <code>[SEM NF DE VENDA: PEDIDO NÃO FATURADO]</code> nas
+        observações. Até ali ele era recusado com <span class="status s4xx">422</span> (no bot,
+        <code>reason: ORDER_NOT_INVOICED</code>, que não sai mais). Quando a NF não dá para conferir (o Data Mart fora, a Shopify ou a Intelipost ao vivo sem resposta, a NF já emitida
         que ainda não chegou ao Data Mart, o pedido só cancelado no Tiny), o registro segue com o que veio, e uma nota com
         o motivo vai nas observações, como <code>[NF NÃO CONFERIDA: AINDA FORA DO DATA MART]</code>. A chave Pix do
         reembolso é gravada como veio, sem recusa por formato. O <code>GET /api/datamart/order-context</code> mostra antes o
@@ -538,9 +540,9 @@ const GUIA_HTML = `
         <code>#n</code> e o SH continuam valendo o pedido da loja de mesmo número e <strong>nunca devolvem um GC</strong>; o
         GC nunca acha o <code>#n</code>. Um reenvio do GC não conta para o SH, nem o contrário. O
         <code>/api/reenvio/existente</code> devolve o <code>pedido</code> como o GC inteiro. O
-        <strong>reembolso</strong> do GC só é registrado com a NF de venda (a que veio ou a que o servidor achar): sem ela,
-        <span class="status s4xx">422</span> e nada gravado. O reenvio do GC não precisa dela (na Yenzah, vai com a nota
-        <code>[NF NÃO CONFERIDA: PEDIDO DA GOCREATORS SEM NF]</code>). Os reenvios no Cosmos contam pelo nome, de qualquer
+        reenvio e o <strong>reembolso</strong> do GC são registrados com a NF que o servidor achar ou, sem ela, com a que
+        veio (na Yenzah, com a nota <code>[NF NÃO CONFERIDA: PEDIDO DA GOCREATORS SEM NF]</code>). Até 2026-12-17, o
+        reembolso do GC sem NF era recusado com <span class="status s4xx">422</span>. Os reenvios no Cosmos contam pelo nome, de qualquer
         origem: os do GC criados pela Shopify têm <code>origin = shopify</code>. Até a v24, o GC era lido pelos dígitos e
         achava o pedido errado.</td></tr>
       <tr><td>Modo simulado</td><td>O <code>COSMOS_RESEND_SIMULADO</code> da Vercel não existe aqui: este app é a produção.
@@ -731,13 +733,13 @@ const GUIA_HTML = `
         Mart: número errado, pedido de outra marca, ou pedido de agora com o gateway fora do ar (o Data Mart leva horas
         para receber)</td><td>Confira o número e a marca; nas marcas do Cosmos, busque também pelo Cosmos
         (<code>/api/cosmos/orders</code>)</td></tr>
-      <tr><td><code>422</code> "não tem NF de venda" no reenvio ou no reembolso da Ápice, Yenzah ou Denavita</td><td>O Data
-        Mart prova que o pedido não foi faturado (na Ápice, o pedido do Tiny está ativo e sem NF, ou a NF foi cancelada,
-        ou o pedido não aparece em lugar nenhum; na Yenzah e na Denavita, a Intelipost não tem a NF), e a Intelipost ao
-        vivo e, na Yenzah, o metacampo da Shopify também não a têm. A NF da Ápice já emitida que ainda não chegou ao Data
-        Mart, e a Shopify ou a Intelipost ao vivo sem resposta, não dão esta recusa</td><td>Confira
-        no <code>GET /api/datamart/order-context</code> (<code>nfStatus</code>) e tente de novo quando a NF
-        aparecer</td></tr>
+      <tr><td><code>[SEM NF DE VENDA: PEDIDO NÃO FATURADO]</code> nas observações do reenvio ou do reembolso da Ápice,
+        Yenzah ou Denavita</td><td>O Data Mart prova que o pedido não foi faturado (na Ápice, o pedido do Tiny está ativo e
+        sem NF, ou a NF foi cancelada, ou o pedido não aparece em lugar nenhum; na Yenzah e na Denavita, a Intelipost não
+        tem a NF), e a Intelipost ao vivo e, na Yenzah, o metacampo da Shopify também não a têm. O registro foi feito
+        assim mesmo (até 2026-12-17, era o <code>422</code> "não tem NF de venda")</td><td>Nada a repetir. Se a NF
+        sair depois, quem trata o caso a confere no <code>GET /api/datamart/order-context</code>
+        (<code>nfStatus</code>)</td></tr>
     </tbody>
   </table></div>
 </section>`;

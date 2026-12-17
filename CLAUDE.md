@@ -144,6 +144,12 @@ O contrato é o da Vercel: os mesmos caminhos, métodos, corpos e respostas de s
   "Automação" e os comentários caíam em colunas da operação): não volte à paridade com o n8n nelas.
 - **Marcas sem Cosmos:** Ápice, Yenzah e Denavita leem a Shopify pelo gateway, que só enxerga os últimos 60 dias. A
   Gobeaute registra só na fila. As marcas que o bot aceita vêm da rota dados (ADR-015).
+- **A NF nunca impede o registro (decisão do usuário de 2026-12-17: "o banco de dados precisa ser a Shopify"):** o
+  pedido existe porque está na Shopify. O reenvio e o reembolso sem NF de venda (a NF `ausente` da conferência no Data
+  Mart, na Ápice, na Yenzah e na Denavita, e o reembolso GC sem NF em toda marca) são registrados com a NF que veio,
+  vazia inclusive, e a nota `[SEM NF DE VENDA: PEDIDO NÃO FATURADO]` (`NOTA_DO_PEDIDO_SEM_NF`). Não volte a recusar
+  por falta de NF: o `422` "não tem NF de venda" e o `ORDER_NOT_INVOICED` saíram. Ficam o reembolso com a NF "0" do
+  pedido cancelado antes de faturar e as recusas por fraude e por chargeback, que não são trava de NF.
 - **Nenhuma chave da Shopify (decisão de 2026-11-17):** o app não usa token de loja. No `/api/shopify/orders`, o pedido
   de **toda** marca, inclusive as 6 do Cosmos, vem pelo gateway da Shopify, com o nome da marca na URL, e o Data Mart de
   reserva para o que passa de 60 dias. Não volte a pôr `SHOPIFY_TOKEN_*` nem chamada a `*.myshopify.com`. No Cosmos e no

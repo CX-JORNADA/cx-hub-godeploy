@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } fr
 
 // A NF fora do Data Mart no registro (2026-11-19), de ponta a ponta no servidor: a conferência e as leituras são as
 // REAIS, com o Metabase e o gateway simulados pelo `fetch`. Como em `processSemCosmos.test.ts`, o dedup, a
-// fila e a planilha têm testes próprios; aqui importa a NF que vai para a fila, e a recusa.
+// fila e a planilha têm testes próprios; aqui importa a NF que vai para a fila (sem NF, desde 2026-12-17, nada recusa).
 vi.mock('@shared/lib/fila', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@shared/lib/fila')>()),
     solicitacaoRecenteNoRegistro: vi.fn(),
@@ -139,14 +139,18 @@ describe('processRefund — a NF fora do Data Mart', () => {
         ]);
     });
 
-    it('Ápice sem NF em nenhuma fonte (Data Mart e Intelipost ao vivo): 422, como hoje, e nada gravado', async () => {
+    it('Ápice sem NF em nenhuma fonte (Data Mart e Intelipost ao vivo): registra com a NF que veio e a nota (2026-12-17)', async () => {
         const { body, status } = await processRefund('apice', { ...reembolso('apice', 'SH1837266AP'), refundScope: 'AP001 - 1' }, { agora: AGORA });
 
-        expect(status).toBe(422);
-        expect(body).toMatchObject({ code: 'UNKNOWN_ERROR' });
-        expect(body.message).toContain('O pedido SH1837266AP não tem NF de venda no Tiny nem na Intelipost');
-        expect(enfileirar).not.toHaveBeenCalled();
-        expect(planilhas).not.toHaveBeenCalled();
+        // Até 2026-12-17 era 422 e nada gravado; agora a Shopify é a fonte do pedido, e a NF não impede o registro.
+        expect(status).toBe(200);
+        expect(body.code).toBe('SUCCESS');
+        expect(enfileirar.mock.calls[0][0][0]).toMatchObject({
+            numero_pedido: 'SH1837266AP',
+            nf: '-',
+            observacoes: expect.stringMatching(/^\[SEM NF DE VENDA: PEDIDO NÃO FATURADO\]/),
+        });
+        expect(planilhas).toHaveBeenCalledTimes(1);
         // A Ápice não tem o metacampo: só a Intelipost ao vivo.
         expect(chamadasAoGateway()).toEqual([`${GATEWAY}/intelipost/apice/shipment_order/sales_order_number/SH1837266AP`]);
     });
@@ -162,7 +166,8 @@ describe('processRefund — a NF fora do Data Mart', () => {
         expect(JSON.stringify(linhasGravadas[0].linha)).toContain('[NF NÃO CONFERIDA: CONSULTA AO VIVO SEM RESPOSTA]');
     });
 
-    describe('pedido da Gocreators: o reembolso só com NF (decisão do usuário em 2026-11-27)', () => {
+    // Até 2026-12-17 o reembolso GC sem NF era recusado (decisão de 2026-11-27); agora é registrado com a NF que sobrou.
+    describe('pedido da Gocreators: a NF é procurada pelo GC inteiro, e a falta dela não recusa', () => {
         const sqlsDoDataMart = () => fetchSpy.mock.calls
             .filter(([url]) => String(url) === `${METABASE}/api/dataset`)
             .map(([, init]) => JSON.parse(String(init?.body)).native.query as string);
@@ -170,13 +175,13 @@ describe('processRefund — a NF fora do Data Mart', () => {
             .filter(([url]) => String(url).startsWith(`${GATEWAY}/shopify/`))
             .map(([, init]) => String(init?.body ?? ''));
 
-        it('Barbour\'s, GC sem NF em fonte nenhuma: 422 e nada gravado; todas as leituras pelo GC inteiro', async () => {
+        it('Barbour\'s, GC sem NF em fonte nenhuma: registra com a NF que veio; todas as leituras pelo GC inteiro', async () => {
             const { body, status } = await processRefund('barbours', { ...reembolso('barbours', 'GC104306BB'), refundScope: 'BB001 - 1' }, { agora: AGORA });
 
-            expect(status).toBe(422);
-            expect(body.message).toContain('O pedido GC104306BB é da Gocreators e está sem NF de venda');
-            expect(enfileirar).not.toHaveBeenCalled();
-            expect(planilhas).not.toHaveBeenCalled();
+            expect(status).toBe(200);
+            expect(body.code).toBe('SUCCESS');
+            expect(enfileirar.mock.calls[0][0][0]).toMatchObject({ numero_pedido: 'GC104306BB', nf: '-' });
+            expect(planilhas).toHaveBeenCalledTimes(1);
             // Nada pelos dígitos: o #104306 de 2024 tem NF e é outro pedido.
             expect(sqlsDoDataMart()).toEqual([expect.stringContaining("where sales_order_number = 'GC104306BB' and brand_code = 'barbours'")]);
             expect(corposAoGateway()).toEqual([expect.stringContaining('"q":"name:GC104306BB"')]);
@@ -203,21 +208,25 @@ describe('processRefund — a NF fora do Data Mart', () => {
             expect(enfileirar.mock.calls[0][0][0]).toMatchObject({ numero_pedido: 'GC109828LC', nf: '1905557' });
         });
 
-        it('o metacampo que só devolve o #n de mesmos dígitos não vale para o GC: 422', async () => {
+        it('o metacampo que só devolve o #n de mesmos dígitos não vale para o GC: a NF do #n não entra', async () => {
             gateway = (url) => (url.includes('/shopify/lescent') ? metacampo('#109828', '001700001') : intelipostSemEnvio());
 
             const { status } = await processRefund('lescent', { ...reembolso('lescent', 'GC109828LC'), refundScope: 'LC001 - 1' }, { agora: AGORA });
 
-            expect(status).toBe(422);
-            expect(enfileirar).not.toHaveBeenCalled();
+            expect(status).toBe(200);
+            expect(enfileirar.mock.calls[0][0][0]).toMatchObject({ numero_pedido: 'GC109828LC', nf: '-' });
         });
 
-        it('Yenzah, GC sem NF: a conferência não recusa (o GC não é "ausente"), e a regra do GC recusa o reembolso', async () => {
+        it('Yenzah, GC sem NF: registra com a NF que veio e a nota do GC, lendo tudo pelo GC inteiro', async () => {
             const { body, status } = await processRefund('yenzah', reembolso('yenzah', 'GC104306YE'), { agora: AGORA });
 
-            expect(status).toBe(422);
-            expect(body.message).toContain('O pedido GC104306YE é da Gocreators e está sem NF de venda');
-            expect(enfileirar).not.toHaveBeenCalled();
+            expect(status).toBe(200);
+            expect(body.code).toBe('SUCCESS');
+            expect(enfileirar.mock.calls[0][0][0]).toMatchObject({
+                numero_pedido: 'GC104306YE',
+                nf: '-',
+                observacoes: expect.stringMatching(/^\[NF NÃO CONFERIDA: PEDIDO DA GOCREATORS SEM NF\]/),
+            });
             const sqls = sqlsDoDataMart();
             expect(sqls).toContainEqual(expect.stringContaining("where sales_order_number = 'GC104306YE' and brand_code = 'yenzah'"));
             expect(sqls).toContainEqual(expect.stringContaining("order_name = 'GC104306YE' and created_at >= '2026-09-01'"));
@@ -227,7 +236,7 @@ describe('processRefund — a NF fora do Data Mart', () => {
             ]);
         });
 
-        it('regressão: o SH da marca do Cosmos sem NF continua gravando com "-" (a regra é só do GC)', async () => {
+        it('regressão: o SH da marca do Cosmos sem NF continua gravando com "-"', async () => {
             const { status } = await processRefund('barbours', { ...reembolso('barbours', 'SH1954655BB'), refundScope: 'BB001 - 1' }, { agora: AGORA });
 
             expect(status).toBe(200);

@@ -147,8 +147,9 @@ export const A_CONFERIR_NO_COSMOS: SemExecucao = {
  *    linha e `reason: CARRIER_DISABLED` na resposta, e o Cosmos nunca o recebe;
  * 0. **configuração** — fila e planilha, antes de tudo: sem uma das duas nada é registrado nem reenviado;
  * 1. **dedup de 24h** — na fila e na raw de eventos (era a aba da marca, pelo `[AUX] Consulta Pedidos`). Na Ápice, na
- *    Yenzah e na Denavita, junto dele, a **conferência do pedido no Data Mart** (ADR-018): pedido sem NF de venda é
- *    recusado aqui, e a NF, o CD e o valor da NF de reenvio do Data Mart entram no lugar dos que vieram;
+ *    Yenzah e na Denavita, junto dele, a **conferência do pedido no Data Mart** (ADR-018): a NF, o CD e o valor da NF
+ *    de reenvio do Data Mart entram no lugar dos que vieram, e o pedido sem NF de venda segue com a nota (até
+ *    2026-12-17 era recusado aqui);
  * 2. **reenvio no Cosmos**, só com automação e fora do modo de teste (era o IF "Order should be sent to API2" —
  *    é aqui que mora o INV-02). Antes do `POST /resend`, o Cosmos é perguntado se o pedido já tem reenvio das últimas
  *    24 h (`reenvioRecenteNoCosmos`, 2026-11-22, decisão deste app): com um, a solicitação é registrada com ele, sem
@@ -314,20 +315,10 @@ export async function processResend(input: ProcessResendInput): Promise<{ body: 
         : data;
 
     // ─── 1b. O que a conferência muda: NF, CD e o valor da NF de reenvio (ADR-018) ───────────────
+    // Nunca recusa: o pedido sem NF de venda é registrado com a nota (2026-12-17, a Shopify é a fonte do pedido).
     let valorNaOperacao: number | null = null;
     if (conferencia && ehMarcaSemCosmosComPlanilha(brand)) {
         const conferido = aplicarConferenciaAoReenvio(brand, dados, await conferencia);
-        if (conferido.tipo === 'recusado') {
-            console.log(`${LOG} ${idSolicitacao}: recusado — o pedido ${data.numeroPedido} não tem NF de venda no Data Mart`);
-            return semExecucao({
-                body: { code: 'UNKNOWN_ERROR', message: conferido.mensagem, sentToAPI: false, reason: 'ORDER_NOT_INVOICED' },
-                status: 422,
-            }, {
-                desfecho: 'nao_realizado',
-                status: 'Reenvio não realizado (pedido sem NF)',
-                proximoPasso: `${conferido.mensagem} Nenhum reenvio foi criado.`,
-            }, data);
-        }
         logarConferencia(idSolicitacao, data.numeroPedido, conferido);
         dados = conferido.data;
         valorNaOperacao = conferido.valorNaOperacao;
@@ -799,14 +790,13 @@ function respostaSemPlanilha(
 }
 
 /**
- * O que a conferência fez, para o log (ADR-018): a NF que veio e difere da do Data Mart (números de NF não são dado
- * pessoal), o motivo do valor em branco e o que ficou sem conferir.
+ * O que a conferência fez, para o log (ADR-018): o pedido sem NF de venda, a NF que veio e difere da do Data Mart
+ * (números de NF não são dado pessoal), o motivo do valor em branco e o que ficou sem conferir.
  */
-function logarConferencia(
-    idSolicitacao: string,
-    pedido: string,
-    conferido: Extract<ConferenciaDoReenvio, { tipo: 'aplicado' }>,
-): void {
+function logarConferencia(idSolicitacao: string, pedido: string, conferido: ConferenciaDoReenvio): void {
+    if (conferido.semNf) {
+        console.log(`${LOG} ${idSolicitacao}: o pedido ${pedido} não tem NF de venda — registrado assim mesmo, com a nota nas observações`);
+    }
     if (conferido.nfDivergente) {
         console.warn(`${LOG} ${idSolicitacao}: a NF que veio (${conferido.nfDivergente.digitada}) difere da do Data Mart `
             + `(${conferido.nfDivergente.doDataMart}) no pedido ${pedido} — vale a do Data Mart`);

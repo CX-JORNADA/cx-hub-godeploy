@@ -6,7 +6,7 @@ import { RESEND_DATA } from '../helpers/resend-fixtures';
 
 /**
  * O que a conferência no Data Mart muda no reenvio das marcas sem Cosmos (ADR-018): a NF, o CD e o valor da NF de
- * reenvio, a recusa do pedido sem NF e a nota do que não foi conferido.
+ * reenvio, a nota do pedido sem NF (que até 2026-12-17 era recusado) e a nota do que não foi conferido.
  */
 
 const DATA: ResendSubmissionData = {
@@ -43,15 +43,13 @@ function contexto(parcial: Partial<ContextoDoPedido> = {}): ContextoDoPedido {
     };
 }
 
-const aplicado = (r: ReturnType<typeof aplicarConferenciaAoReenvio>) => {
-    if (r.tipo !== 'aplicado') throw new Error('esperava aplicado');
-    return r;
-};
+// A conferência nunca recusa (2026-12-17): o resultado é sempre o aplicado.
+const aplicado = (r: ReturnType<typeof aplicarConferenciaAoReenvio>) => r;
 
 describe('aplicarConferenciaAoReenvio', () => {
     it('sem conferência (marca fora das três), nada muda', () => {
         expect(aplicarConferenciaAoReenvio('apice', DATA, { tipo: 'nao_se_aplica' })).toEqual({
-            tipo: 'aplicado', data: DATA, valorNaOperacao: null, nfDivergente: null, valorEmBranco: null, naoConferidos: [],
+            data: DATA, valorNaOperacao: null, nfDivergente: null, valorEmBranco: null, naoConferidos: [], semNf: false,
         });
     });
 
@@ -62,16 +60,26 @@ describe('aplicarConferenciaAoReenvio', () => {
         expect(r.valorNaOperacao).toBeNull();
     });
 
-    it('pedido sem NF é recusado, com onde a NF foi procurada em cada marca', () => {
+    it('pedido sem NF não é recusado (2026-12-17): vale a NF que veio, o CD do Data Mart e a nota do pedido sem NF', () => {
         const ausente = { nf: { estado: 'ausente' as const, numero: null } };
-        const apice = aplicarConferenciaAoReenvio('apice', DATA, { tipo: 'lido', contexto: contexto(ausente) });
-        expect(apice).toEqual({
-            tipo: 'recusado',
-            mensagem: 'O pedido SH1731559AP não tem NF de venda no Tiny nem na Intelipost: não dá para solicitar reenvio ainda. '
-                + 'Nada foi registrado. Se a NF acabou de sair, ela pode levar algumas horas para chegar ao Data Mart.',
+        const apice = aplicarConferenciaAoReenvio('apice', DATA, { tipo: 'lido', contexto: contexto({ ...ausente, cd: { valor: 'CD RJ', conferido: true } }) });
+        expect(apice.data).toMatchObject({
+            numeroNF: '10157987',
+            cdOrigem: 'CD RJ',
+            comentarios: '[SEM NF DE VENDA: PEDIDO NÃO FATURADO] | Obs da agente',
         });
-        const yenzah = aplicarConferenciaAoReenvio('yenzah', DATA, { tipo: 'lido', contexto: contexto({ ...ausente, marca: 'yenzah', pedido: 'SH5478YE' }) });
-        expect(yenzah.tipo === 'recusado' && yenzah.mensagem).toContain('O pedido SH5478YE não tem NF de venda na Intelipost nem na Shopify:');
+        expect(apice.semNf).toBe(true);
+        // A NF foi conferida (não há): não entra no que ficou sem conferir.
+        expect(apice.naoConferidos).toEqual([]);
+
+        // Sem NF que veio, segue vazia; a nota do pedido sem NF vem antes da do que não foi conferido.
+        const yenzah = aplicarConferenciaAoReenvio('yenzah', { ...DATA, numeroNF: '' }, {
+            tipo: 'lido',
+            contexto: contexto({ ...ausente, marca: 'yenzah', pedido: 'SH5478YE', cd: { valor: null, conferido: false, motivo: 'sem_resposta' } }),
+        });
+        expect(yenzah.data.numeroNF).toBe('');
+        expect(yenzah.data.comentarios).toBe('[SEM NF DE VENDA: PEDIDO NÃO FATURADO] | [CD NÃO CONFERIDO: DATA MART SEM RESPOSTA] | Obs da agente');
+        expect(yenzah.naoConferidos).toEqual(['cd']);
     });
 
     it('a NF sem resposta só fora do Data Mart: grava a que veio, com a nota da consulta ao vivo (não "DATA MART SEM RESPOSTA")', () => {

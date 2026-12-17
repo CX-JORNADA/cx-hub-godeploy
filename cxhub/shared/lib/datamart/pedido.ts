@@ -227,19 +227,20 @@ export function derivarContextoDoPedido(leituras: LeiturasDoPedido): ContextoDoP
             + `${temNfNaShopify(marca) ? 'a Shopify e a Intelipost não responderam' : 'a Intelipost não respondeu'} a tempo para confirmar. `
             + 'Confira o número na Intelipost; ao gravar, o servidor confere de novo.';
     } else if (pareceGc(numero)) {
-        // O pedido da Gocreators sem NF em fonte nenhuma (ele não tem envio na Intelipost; a NF vem do metacampo) não é
-        // recusado aqui: o reenvio é registrado com a NF que veio e a nota do motivo, e o reembolso, que precisa da NF, é
-        // recusado pela regra dele (`recusaDoReembolsoGcSemNf`). Decisão do usuário em 2026-11-27.
+        // O pedido da Gocreators sem NF em fonte nenhuma (ele não tem envio na Intelipost; a NF vem do metacampo): o
+        // reenvio e o reembolso são registrados com a NF que veio e a nota do motivo (2026-11-27 e 2026-12-17).
         nf = { estado: 'desconhecida', numero: null, motivo: 'pedido_gocreators' };
-        avisoDaNf = 'Pedido da Gocreators: a NF de venda não está na Intelipost nem na Shopify. O reenvio é registrado sem a '
-            + 'NF; o reembolso precisa dela.';
+        avisoDaNf = 'Pedido da Gocreators: a NF de venda não está na Intelipost nem na Shopify. A solicitação é registrada '
+            + 'sem a NF.';
     } else {
+        // Sem NF não é recusa (2026-12-17): o pedido existe na Shopify, e a solicitação é registrada com a nota.
         nf = { estado: 'ausente', numero: null };
-        avisoDaNf = ehApice
+        avisoDaNf = (ehApice
             ? 'O pedido ainda não tem NF de venda autorizada no Tiny nem na Intelipost.'
             : temNfNaShopify(marca)
                 ? 'A Intelipost e a Shopify ainda não têm a NF deste pedido (pedido pode não ter sido faturado).'
-                : 'A Intelipost ainda não tem a NF deste pedido (pedido pode não ter sido faturado).';
+                : 'A Intelipost ainda não tem a NF deste pedido (pedido pode não ter sido faturado).')
+            + ' A solicitação é registrada sem a NF.';
     }
 
     // CD e os avisos que ele gera. O CD nunca sai de pedido cancelado: o refeito pode estar no outro CD.
@@ -489,6 +490,13 @@ export function nfDiverge(digitada: string | null | undefined, derivada: string)
     const digitos = semZerosAEsquerda(digitada ?? '');
     return digitos !== '' && digitos !== semZerosAEsquerda(derivada);
 }
+
+/**
+ * A nota do pedido sem NF de venda (`nf.estado: 'ausente'`), na frente das observações do reenvio e do reembolso. Até
+ * 2026-12-17 esse pedido era recusado com 422; agora é registrado, porque quem diz que o pedido existe é a Shopify, e a
+ * NF não impede o registro (decisão do usuário). A nota é o que separa esse caso no Metabase e na planilha.
+ */
+export const NOTA_DO_PEDIDO_SEM_NF = '[SEM NF DE VENDA: PEDIDO NÃO FATURADO]';
 
 const NOME_DO_CAMPO: Record<CampoConferido, string> = { cd: 'CD', nf: 'NF', valor: 'VALOR' };
 

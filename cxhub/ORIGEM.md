@@ -104,7 +104,8 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
   encerrado e **este passou a ser o CX Hub**: não há mais commit de lá para trazer. O motivo de trazer a ADR-018: o
   `GET /api/datamart/order-context` respondia 404 aqui, e o reembolso da Ápice, da Yenzah e da Denavita chegava à
   planilha com a NF que a Central de Tickets mandava ("-"). A `main` de lá e a Vercel ficaram sem ela: só aqui o reenvio
-  e o reembolso dessas três marcas conferem o pedido no Data Mart (NF, CD e valor da NF de reenvio; pedido sem NF ⇒ 422)
+  e o reembolso dessas três marcas conferem o pedido no Data Mart (NF, CD e valor da NF de reenvio; pedido sem NF ⇒ 422
+  até 2026-12-17, quando passou a ser registrado com a nota)
   e validam a chave Pix pelo tipo. O código da ADR-018 entrou sem adaptação ao Worker: nenhum `cache`, `Buffer` ou
   `node:*`, e o `CHAVE_PIX_OBRIGATORIA` é lido a cada chamada.
 - A chave Pix em todas as marcas, aceita como vier (2026-11-16, v14). A Maria pediu "coletar chave Pix aceitando qualquer
@@ -288,7 +289,8 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
     `app/api/datamart/order-context/route.ts`;
   - reembolso: `modules/reembolsos/actions/conferenciaDoReembolso.ts` (`recusaDoReembolsoGcSemNf`) e `processRefund.ts`:
     o reembolso GC sem NF é recusado com 422 em toda marca (o usuário: "pra reembolso precisa da NF"). O reenvio GC é
-    registrado sem a NF;
+    registrado sem a NF. **Desfeito em 2026-12-17** ("O pedido sem NF não é recusado", abaixo): o reembolso GC sem NF
+    também é registrado;
   - dedup e listas: `fila/client.ts` (a fila continua pelos dígitos, e o resultado é filtrado pelo pedido),
     `airflow/raw.ts`, `airflow/listarCasos.ts`, `airflow/atualizarCaso.ts`, `modules/reenvios/actions/reenviosDoPedido.ts`,
     `sheets/casoNaPlanilha.ts` e `registro/enviadas.ts` (os dígitos e o lado, GC ou não);
@@ -862,6 +864,30 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
     no `worker.ts`) e a rota em `api/roteador.ts`.
   - **Testes:** `shared/linhaPendente` (o lado do `gravarNasPlanilhas`), um caso em `reenvios/processResend` (o texto) e,
     fora do `cxhub/`, `testes/linhasPendentes` (a guarda, a rodada e a rota).
+- **O pedido sem NF não é recusado (2026-12-17, decisão do usuário: "não deveria ser um impeditivo, o banco de dados
+  precisa ser a Shopify"):** desfaz a recusa da ADR-018 (o `422` do pedido sem NF de venda na Ápice, na Yenzah e na
+  Denavita, no reenvio e no reembolso) e a do reembolso GC sem NF (decisão de 27/11). O pedido existe porque está na
+  Shopify; a NF é um dado a mais. A NF `ausente` continua sendo derivada igual (a mesma prova), mas o caso é registrado
+  com a NF que veio e a nota `[SEM NF DE VENDA: PEDIDO NÃO FATURADO]` na frente das observações. As regras estão em
+  `docs/api.md` ("O pedido sem NF não é recusado").
+  - **O que mudou em `shared/lib/datamart/pedido.ts`:** a constante nova `NOTA_DO_PEDIDO_SEM_NF`, e o aviso do `ausente`
+    e o do GC sem NF dizem que a solicitação é registrada sem a NF. `pedidoTipos.ts`: só os comentários.
+  - **O que mudou em `modules/reenvios/actions/conferenciaDoReenvio.ts`:** o `ConferenciaDoReenvio` deixou de ser uma
+    união (o `recusado` saiu, e com ele o `tipo`) e ganhou `semNf`; o `ONDE_A_NF_FOI_PROCURADA` saiu. O `ausente` não
+    entra em `naoConferidos` (a NF foi conferida: não há).
+  - **O que mudou em `modules/reembolsos/actions/conferenciaDoReembolso.ts`:** o motivo `sem_nf` da recusa saiu (ficam
+    `cancelado_por_fraude` e `com_chargeback`), o resultado aplicado ganhou `semNf`, e o `recusaDoReembolsoGcSemNf` e o
+    `ONDE_A_NF_FOI_PROCURADA` saíram. O cancelado antes de faturar segue com a NF "0" e a nota dele, sem a nota nova.
+  - **O que mudou em `modules/reenvios/actions/processResend.ts` e `modules/reembolsos/actions/processRefund.ts`:** a
+    recusa e o registro sem execução do pedido sem NF ("… não realizado (pedido sem NF)") saíram; o log diz
+    `não tem NF de venda — registrado assim mesmo`. No reembolso, o bloco do GC sem NF saiu.
+  - **O que mudou em `app/api/reenvio/bot/route.ts`, `shared/lib/alerts/types.ts` e `policy.ts`:** o
+    `ORDER_NOT_INVOICED` saiu do tipo, da política de avisos e do atalho de resposta do bot (fica só o do
+    `CHARGEBACK_EXISTS`). `app/api/datamart/order-context/route.ts`: só os comentários.
+  - **Testes:** `reenvios/conferenciaDoReenvio`, `reembolsos/conferenciaDoReembolso`, `reembolsos/processSemCosmos` (o
+    gatilho do registro sem execução passou a ser a fraude), `reembolsos/processNfForaDoDataMart`,
+    `shared/pedidosGocreators`, `shared/pedidoSemCosmos` (os avisos), `integration/api-datamart-order-context` e
+    `integration/api-reenvio-bot-sem-cosmos`.
 
 ## Testes
 

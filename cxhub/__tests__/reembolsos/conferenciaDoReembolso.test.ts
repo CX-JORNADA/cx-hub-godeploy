@@ -46,7 +46,7 @@ const CONTEXTO: ContextoDoPedido = {
 describe('aplicarConferenciaAoReembolso', () => {
     it('sem conferência nada muda; nada conferido põe a nota de CD e NF', () => {
         expect(aplicarConferenciaAoReembolso('apice', DATA, { tipo: 'nao_se_aplica' })).toEqual({
-            tipo: 'aplicado', data: DATA, nfDivergente: null, naoConferidos: [],
+            tipo: 'aplicado', data: DATA, nfDivergente: null, naoConferidos: [], semNf: false,
         });
         const r = aplicarConferenciaAoReembolso('apice', { ...DATA, notes: null }, { tipo: 'nao_conferido', motivo: 'x' });
         expect(r).toEqual({
@@ -54,23 +54,29 @@ describe('aplicarConferenciaAoReembolso', () => {
             data: { ...DATA, notes: '[CD/NF NÃO CONFERIDOS: DATA MART SEM RESPOSTA]' },
             nfDivergente: null,
             naoConferidos: ['cd', 'nf'],
+            semNf: false,
         });
     });
 
-    it('pedido sem NF é recusado', () => {
-        const r = aplicarConferenciaAoReembolso('denavita', DATA, {
-            tipo: 'lido', contexto: { ...CONTEXTO, marca: 'denavita', pedido: 'SH423209DN', nf: { estado: 'ausente', numero: null } },
+    it('pedido sem NF não é recusado (2026-12-17): vale a NF que veio, o CD do Data Mart e a nota do pedido sem NF', () => {
+        const ausente: ContextoDoPedido = {
+            ...CONTEXTO, marca: 'denavita', pedido: 'SH423209DN', nf: { estado: 'ausente', numero: null }, cd: { valor: 'CD MG', conferido: true },
+        };
+        expect(aplicarConferenciaAoReembolso('denavita', DATA, { tipo: 'lido', contexto: ausente })).toEqual({
+            tipo: 'aplicado',
+            data: { ...DATA, originWarehouse: 'CD MG', notes: '[SEM NF DE VENDA: PEDIDO NÃO FATURADO] | Obs' },
+            nfDivergente: null,
+            naoConferidos: [],
+            semNf: true,
         });
-        expect(r).toEqual({
-            tipo: 'recusado',
-            motivo: 'sem_nf',
-            mensagem: 'O pedido SH423209DN não tem NF de venda na Intelipost: não dá para solicitar reembolso ainda. Nada foi '
-                + 'registrado. Se a NF acabou de sair, ela pode levar algumas horas para chegar ao Data Mart.',
-        });
+        // Sem NF que veio, segue vazia; sem observações, a nota vai sozinha.
+        const vazia = aplicarConferenciaAoReembolso('denavita', { ...DATA, invoiceNumber: '', notes: null }, { tipo: 'lido', contexto: ausente });
+        expect(vazia).toMatchObject({ tipo: 'aplicado', data: { invoiceNumber: '', notes: '[SEM NF DE VENDA: PEDIDO NÃO FATURADO]' } });
     });
 
     // SH436043DN (Denavita, 2026-12-04): pago no cartão e cancelado na Shopify 3 h depois da compra, sem remessa. O forms
-    // registrava o reembolso com a NF "0"; o servidor recusava por falta de NF. A Maria liberou a NF "0".
+    // registrava o reembolso com a NF "0"; o servidor recusava por falta de NF. A Maria liberou a NF "0", que continua
+    // valendo depois de 2026-12-17 (o pedido sem NF não cancelado passou a ser registrado com a nota, sem o "0").
     const CANCELADO_DENAVITA: ContextoDoPedido = {
         ...CONTEXTO, marca: 'denavita', numero: '436043', pedido: 'SH436043DN', nf: { estado: 'ausente', numero: null },
         cd: { valor: 'CD MG', conferido: true }, canceladoAntesDeFaturar: { porFraude: false, chargeback: null },
@@ -86,6 +92,8 @@ describe('aplicarConferenciaAoReembolso', () => {
             },
             nfDivergente: null,
             naoConferidos: [],
+            // O cancelado antes de faturar tem a nota dele, e não a do pedido sem NF.
+            semNf: false,
         });
     });
 
@@ -147,6 +155,7 @@ describe('aplicarConferenciaAoReembolso', () => {
             data: { ...DATA, invoiceNumber: '10157987', originWarehouse: 'CD RJ' },
             nfDivergente: { digitada: '999', doDataMart: '10157987' },
             naoConferidos: [],
+            semNf: false,
         });
     });
 
@@ -175,6 +184,7 @@ describe('aplicarConferenciaAoReembolso', () => {
             data: { ...DATA, invoiceNumber: '183916', originWarehouse: 'CD RJ', notes: '[NF NÃO CONFERIDA: AINDA FORA DO DATA MART] | Obs' },
             nfDivergente: null,
             naoConferidos: ['nf'],
+            semNf: false,
         });
     });
 

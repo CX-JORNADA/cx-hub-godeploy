@@ -150,8 +150,10 @@ export interface LeiturasDaNfForaDoDataMart {
 /**
  * `achada`: há NF de venda, e a `origem` diz onde ela foi achada. `ausente`: há prova de que o pedido não foi faturado —
  * o Data Mart a dá (o pedido ativo sem o id da NF, a NF achada e cancelada, ou o pedido em lugar nenhum), e o metacampo
- * da Shopify (nas marcas que o têm) e a Intelipost ao vivo responderam sem NF —, e o servidor recusa a solicitação.
- * `desconhecida`: não dá para afirmar; o motivo vem junto (`MotivoDoNaoConferido`).
+ * da Shopify (nas marcas que o têm) e a Intelipost ao vivo responderam sem NF. Desde 2026-12-17 a solicitação é
+ * registrada assim mesmo, com a NF que veio (se veio) e a nota `NOTA_DO_PEDIDO_SEM_NF`: quem diz que o pedido existe é a
+ * Shopify, e a NF não impede o registro (decisão do usuário). `desconhecida`: não dá para afirmar; o motivo vem junto
+ * (`MotivoDoNaoConferido`).
  */
 export type EstadoDaNf = 'achada' | 'ausente' | 'desconhecida';
 
@@ -161,8 +163,9 @@ export type EstadoDaNf = 'achada' | 'ausente' | 'desconhecida';
  * - `nf_fora_do_data_mart`: o pedido ativo no Tiny já tem o id da NF, e a NF ainda não chegou à tabela de NFs (ela
  *   chega em lotes, horas depois);
  * - `pedido_cancelado_no_tiny`: o Tiny só tem o pedido cancelado, que pode ter sido refeito fora do que a busca alcança;
- * - `pedido_gocreators`: o pedido da Gocreators (`GC{n}{sigla}`) sem NF em fonte nenhuma. Não é `ausente`: o reenvio é
- *   registrado sem a NF, e o reembolso, que precisa dela, é recusado pela regra dele (decisão de 2026-11-27).
+ * - `pedido_gocreators`: o pedido da Gocreators (`GC{n}{sigla}`) sem NF em fonte nenhuma (ele não tem envio na
+ *   Intelipost, e a NF vem do metacampo). O reenvio e o reembolso são registrados sem a NF, com a nota deste motivo
+ *   (decisões de 2026-11-27 e, para o reembolso, de 2026-12-17).
  */
 export type MotivoDoNaoConferido = 'sem_resposta' | 'nf_fora_do_data_mart' | 'pedido_cancelado_no_tiny' | 'pedido_gocreators';
 
