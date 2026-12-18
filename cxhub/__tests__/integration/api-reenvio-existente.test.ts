@@ -4,8 +4,9 @@ import { createRequest } from '../helpers/api-test-utils';
 
 /**
  * `GET /api/reenvio/existente`: a rota inteira, com a fila e o Metabase falsos no `fetch`. As três leituras são as de
- * verdade (o dedup, a lista do registro e o histórico da gold), cada uma reconhecida pelo SQL que manda. Sem header da
- * rota: o gateway confere a `gdk_` antes. Pedidos e nomes fictícios.
+ * verdade (o dedup, a lista do registro e o histórico da gold), cada uma reconhecida pelo SQL que manda. A fila falsa
+ * filtra os casos pelo `tipo` da URL, como a de verdade. Sem header da rota: o gateway confere a `gdk_` antes. Pedidos e
+ * nomes fictícios.
  */
 
 const METABASE = 'https://metabase.test';
@@ -15,9 +16,11 @@ const INVALIDO = 'Informe o número do pedido: letras, dígitos, # e -, com ao m
 type Consulta = 'dedup' | 'lista' | 'historico';
 
 let linhasDe: Record<Consulta, unknown[][] | Error>;
-let casosNaFila: unknown[];
+let casosNaFila: Array<Record<string, unknown>>;
+let atualizacoesNaFila: unknown[];
 let filaFora: boolean;
 let consultas: Array<{ tipo: Consulta; sql: string }>;
+let urlsDaFila: string[];
 
 function tipoDaConsulta(sql: string): Consulta {
     if (sql.includes('gold.fct_reenvio_reembolso_gobeaute')) return 'historico';
@@ -31,6 +34,7 @@ function json(corpo: unknown, status = 200) {
 
 function instalarFetch() {
     consultas = [];
+    urlsDaFila = [];
     return vi.spyOn(global, 'fetch').mockImplementation(async (input, init) => {
         const url = String(input);
         if (url === `${METABASE}/api/dataset`) {
@@ -42,9 +46,11 @@ function instalarFetch() {
             return json({ status: 'completed', data: { rows: linhas } }, 202);
         }
         if (url.startsWith(`${FILA}/api/v1/`)) {
+            urlsDaFila.push(url);
             if (filaFora) return json({ code: 'UNAVAILABLE' }, 503);
-            if (url.startsWith(`${FILA}/api/v1/atualizacoes`)) return json({ atualizacoes: [] });
-            return json({ casos: casosNaFila });
+            if (url.startsWith(`${FILA}/api/v1/atualizacoes`)) return json({ atualizacoes: atualizacoesNaFila });
+            const tipo = new URL(url).searchParams.get('tipo');
+            return json({ casos: casosNaFila.filter((c) => !tipo || c.tipo === tipo) });
         }
         throw new Error(`fetch inesperado: ${url}`);
     });
@@ -62,6 +68,7 @@ beforeEach(() => {
     vi.stubEnv('CXHUB_FILA_TOKEN', 'token-da-fila');
     linhasDe = { dedup: [], lista: [], historico: [] };
     casosNaFila = [];
+    atualizacoesNaFila = [];
     filaFora = false;
     for (const m of ['log', 'warn', 'error'] as const) vi.spyOn(console, m).mockImplementation(() => {});
 });
@@ -86,14 +93,19 @@ describe('GET /api/reenvio/existente', () => {
             code: 'SUCCESS',
             marca: 'apice',
             pedido: '1607929',
+            // Sem o parâmetro, o reenvio, como antes do `tipo` (2026-12-18).
+            tipo: 'REENVIO',
             bloqueiaNovo: true,
             bloqueadoPor: { idSolicitacao: 'caso-1', responsavel: 'Ana', solicitadoEm: agora },
             historicoLido: true,
         });
         expect(corpo.message).toMatch(/^Um reenvio novo seria barrado: já existe um reenvio para o pedido feito por Ana em /);
-        expect(corpo.reenvios).toEqual([expect.objectContaining({ fonte: 'cxhub', id: 'caso-1', motivo: 'Extravio', situacaoNaFila: null })]);
+        expect(corpo.solicitacoes).toEqual([expect.objectContaining({ fonte: 'cxhub', id: 'caso-1', motivo: 'Extravio', situacaoNaFila: null })]);
+        // O `reenvios` de antes, que a trava da Central de Tickets lê, continua igual no reenvio.
+        expect(corpo.reenvios).toEqual(corpo.solicitacoes);
 
         expect(consultas.map((c) => c.tipo).sort()).toEqual(['dedup', 'historico', 'lista']);
+        for (const c of consultas) expect(c.sql, c.tipo).toContain("'REENVIO'");
         const historico = consultas.find((c) => c.tipo === 'historico')!.sql;
         expect(historico).toContain("sigla = 'AP'");
         expect(historico).toContain("= '1607929'");
@@ -164,6 +176,72 @@ describe('GET /api/reenvio/existente', () => {
         });
     });
 
+    describe('o reembolso (tipo=REEMBOLSO, 2026-12-18)', () => {
+        const hoje = () => new Date().toISOString();
+        const caso = (id: string, tipo: 'REENVIO' | 'REEMBOLSO') => ({
+            id_solicitacao: id, tipo, marca: 'lescent', numero_pedido: 'SH716185LC', criado_em: hoje(),
+            responsavel: 'Bia', situacao: 'pendente', motivo: 'Desistência',
+        });
+
+        it('o reembolso ainda na fila barra e aparece; o reenvio do mesmo pedido não entra', async () => {
+            instalarFetch();
+            casosNaFila = [caso('reemb-fila', 'REEMBOLSO'), caso('reenv-fila', 'REENVIO')];
+            linhasDe.lista = [[1, 'reemb-fila', 'lescent', 'SH716185LC', hoje(), true, true, null, null, null, null, null]];
+            linhasDe.historico = [['fonte_lescent_reembolso|3', '716185', '2026-05-10T11:00:00', 'Avaria', 'Realizado', 'Carla']];
+
+            const res = await consultar('marca=lescent&pedido=SH716185LC&tipo=REEMBOLSO');
+
+            expect(res.status).toBe(200);
+            const corpo = await res.json();
+            expect(corpo).toMatchObject({
+                code: 'SUCCESS', marca: 'lescent', pedido: '716185', tipo: 'REEMBOLSO', bloqueiaNovo: true,
+                bloqueadoPor: { idSolicitacao: 'reemb-fila', responsavel: 'Bia' }, historicoLido: true,
+            });
+            expect(corpo.message).toMatch(/^Um reembolso novo seria barrado: já existe um reembolso para o pedido feito por Bia em /);
+            expect(corpo.solicitacoes.map((s: { fonte: string; id: string; situacaoNaFila: string | null }) => [s.fonte, s.id, s.situacaoNaFila]))
+                .toEqual([['cxhub', 'reemb-fila', 'pendente'], ['historico', 'fonte_lescent_reembolso|3', null]]);
+            // No reembolso não há `reenvios`: um vazio diria "nenhum reenvio" a quem lesse o campo errado.
+            expect(corpo).not.toHaveProperty('reenvios');
+
+            // As três leituras e a fila, todas no reembolso.
+            expect(consultas.map((c) => c.tipo).sort()).toEqual(['dedup', 'historico', 'lista']);
+            for (const c of consultas) {
+                expect(c.sql, c.tipo).toContain("'REEMBOLSO'");
+                expect(c.sql, c.tipo).not.toContain("'REENVIO'");
+            }
+            expect(consultas.find((c) => c.tipo === 'lista')!.sql).not.toContain('reenv-fila');
+            const casos = urlsDaFila.filter((u) => u.includes('/api/v1/casos'));
+            expect(casos.length).toBeGreaterThan(0);
+            for (const u of casos) expect(new URL(u).searchParams.get('tipo'), u).toBe('REEMBOLSO');
+        });
+
+        it('o reembolso cancelado (o cancelamento ainda na fila) aparece e não barra, como no POST do reembolso', async () => {
+            instalarFetch();
+            casosNaFila = [caso('reemb-cancelado', 'REEMBOLSO')];
+            atualizacoesNaFila = [{
+                id_atualizacao: '0b6f2a52-6c1e-4d55-9a3c-2f7a1e9d4c10', id_solicitacao: 'reemb-cancelado', atualizado_em: hoje(),
+                campos: { status_execucao: 'Cancelado', responsavel_execucao: 'Bia' }, situacao: 'pendente',
+            }];
+            linhasDe.lista = [[1, 'reemb-cancelado', 'lescent', 'SH716185LC', hoje(), true, true, null, null, null, null, null]];
+
+            const corpo = await (await consultar('marca=lescent&pedido=SH716185LC&tipo=reembolso')).json();
+
+            expect(corpo).toMatchObject({ code: 'SUCCESS', tipo: 'REEMBOLSO', bloqueiaNovo: false, bloqueadoPor: null });
+            expect(corpo.solicitacoes).toEqual([expect.objectContaining({ id: 'reemb-cancelado', statusExecucao: 'Cancelado' })]);
+            expect(corpo.message).toBe('O pedido tem 1 reembolso registrado, e nenhum barra um novo: só barra o reembolso das últimas '
+                + '24 h que não foi cancelado.');
+        });
+
+        it('maiúsculas e espaços nas pontas não importam, como na marca', async () => {
+            instalarFetch();
+            const corpo = await (await consultar('marca=lescent&pedido=SH716185LC&tipo=%20Reembolso%20')).json();
+            expect(corpo).toMatchObject({ code: 'SUCCESS', tipo: 'REEMBOLSO', message: 'Nenhum reembolso registrado para o pedido.' });
+
+            const doReenvio = await (await consultar('marca=lescent&pedido=SH716185LC&tipo=reenvio')).json();
+            expect(doReenvio).toMatchObject({ code: 'SUCCESS', tipo: 'REENVIO', reenvios: [] });
+        });
+    });
+
     it('a gold que falha deixa a resposta de pé, com historicoLido false', async () => {
         instalarFetch();
         linhasDe.historico = new Error('rede');
@@ -186,6 +264,10 @@ describe('GET /api/reenvio/existente', () => {
             ["marca=apice&pedido=1'2", INVALIDO],
             // O reenvio GC não é um pedido, e cair nos dígitos acharia o #n de mesmo número (decisão de 2026-11-27).
             ['marca=barbours&pedido=GC107465BB-R-1', INVALIDO],
+            // O tipo, quando vem, só REENVIO ou REEMBOLSO: vazio não vira o reenvio calado (2026-12-18).
+            ['marca=apice&pedido=1607929&tipo=CANCELAMENTO', 'Tipo inválido: CANCELAMENTO. Use REENVIO ou REEMBOLSO.'],
+            ['marca=apice&pedido=1607929&tipo=reembolsos', 'Tipo inválido: reembolsos. Use REENVIO ou REEMBOLSO.'],
+            ['marca=apice&pedido=1607929&tipo=', 'Tipo inválido: (vazio). Use REENVIO ou REEMBOLSO.'],
         ]) {
             const res = await consultar(query);
             expect(res.status, query).toBe(400);

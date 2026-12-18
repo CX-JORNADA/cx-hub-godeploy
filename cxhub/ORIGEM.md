@@ -888,6 +888,18 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
     gatilho do registro sem execução passou a ser a fraude), `reembolsos/processNfForaDoDataMart`,
     `shared/pedidosGocreators`, `shared/pedidoSemCosmos` (os avisos), `integration/api-datamart-order-context` e
     `integration/api-reenvio-bot-sem-cosmos`.
+- **O `GET /api/reenvio/existente` também diz do reembolso (2026-12-18, pedido do usuário):** o disparo da mensagem de
+  devolvido da Gobeaute (Ivna) para de mandar quando o pedido já tem reenvio ou reembolso, e lia o Supabase, que só
+  recebe o CX Hub duas vezes por dia. A rota (só deste app) aceita `tipo=REENVIO|REEMBOLSO`; sem ele, o REENVIO de
+  antes, e outro valor é 400. As regras estão em `docs/api.md` ("O reenvio ou o reembolso que o pedido já tem").
+  - **O que mudou em `modules/reenvios/actions/reenviosDoPedido.ts`:** o tipo vai às três leituras (o
+    `solicitacaoRecenteNoRegistro`, que é o dedup do `processRefund` no reembolso; o `listarSolicitacoesNoRegistro`; e o
+    SQL do histórico, que tinha `tipo = 'REENVIO'` fixo). Nomes novos: `solicitacoesDoPedido`, `sqlDoHistorico`,
+    `mensagemDoPedido` (a frase fala do tipo) e os tipos `SolicitacaoDoPedido`, `BloqueioDoPedido`,
+    `SolicitacoesDoPedido` e `DepsDoPedido`. O arquivo guarda o nome de quando só havia o reenvio.
+  - **O que mudou em `app/api/reenvio/existente/route.ts`:** lê o `tipo` e responde com `tipo` e `solicitacoes`; o
+    `reenvios` de antes só no REENVIO (a trava de reenvio da Central de Tickets o lê).
+  - Nenhum arquivo vindo do CX Hub mudou.
 
 ## Testes
 
@@ -992,6 +1004,13 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
     `testes/erpDoCosmos` (o motivo novo do travado sem saldo), `testes/saudeRegras` (o `WAITING_STOCK`) e o novo
     `testes/esperaDeSaldo` (14 casos: a vez, as 3 tentativas, o já feito à mão, a planilha que falha depois do `POST`, o
     `POST` sem resposta, o Cosmos sem conferir por 3 dias, o caso cancelado por fora e o "a conferir" que não o pega).
+- O reembolso no `GET /api/reenvio/existente` (2026-12-18):
+  - `reenvios/reenviosDoPedido.test.ts`: os nomes novos, e 4 casos novos: o tipo nas três leituras do reembolso, o SQL
+    do histórico que só muda o tipo, as frases do reembolso e as do reenvio no plural;
+  - `integration/api-reenvio-existente.test.ts`: a fila falsa filtra pelo `tipo` da URL e devolve atualizações. O
+    primeiro caso confere o `tipo` e o `reenvios` igual ao `solicitacoes`; 3 casos novos do reembolso (o da fila que
+    barra, sem o reenvio do mesmo pedido nem o campo `reenvios`; o cancelado na fila que não barra; maiúsculas e
+    espaços) e 3 mensagens novas no caso dos 400 (o `CANCELAMENTO`, outro texto e o `tipo=` vazio).
 
 ## Atualizar para um commit novo do CX Hub
 

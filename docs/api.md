@@ -75,7 +75,7 @@ não é `gdk_`.
 | POST | `/api/refund/sync` | Leva à fila o Realizado ou o Cancelado que o backoffice marcou na planilha. Com as planilhas desligadas (o padrão desde 2026-12-11), responde `NO_CHANGE` |
 | GET | `/api/solicitacoes?tipo=[&marca=][&pedido=][&pagina=]` | Uma página (20) das solicitações dos últimos 30 dias, raw e fila juntas |
 | GET | `/api/registro?ids=` | Onde estão até 20 casos: `gravado`, `aguardando` ou `recusado` |
-| GET | `/api/reenvio/existente?marca=&pedido=` | **Só deste app.** Se o pedido já tem reenvio, nas 10 marcas: `bloqueiaNovo` (o mesmo bloqueio de 24 h do `DUPLICATE_RESEND`) e a lista do registro do CX Hub (raw + fila) com o histórico de antes dele (a gold, fora do `cxhub\|`). Veja abaixo |
+| GET | `/api/reenvio/existente?marca=&pedido=[&tipo=REENVIO\|REEMBOLSO]` | **Só deste app.** Se o pedido já tem reenvio (o padrão) ou reembolso, nas 10 marcas: `bloqueiaNovo` (o mesmo bloqueio de 24 h do `DUPLICATE_RESEND` ou do `DUPLICATE_REFUND`) e a lista do registro do CX Hub (raw + fila) com o histórico de antes dele (a gold, fora do `cxhub\|`). Veja abaixo |
 | POST | `/api/logistica/submit` | Abre o ticket de logística no worker `cx-ticketcreator` |
 | GET | `/api/planilha/linha?idSolicitacao=` | **Só deste app.** A linha da planilha que falhou na hora (`SHEET_WRITE_FAILED`) entrou depois? `estado`: `pendente`, `gravada` (com a hora e o número da linha), `desistiu`, `fora` ou `sem_registro`. Veja "A linha da planilha que falhou" |
 
@@ -762,20 +762,38 @@ quer dizer "registrado, não repita", e o chamador depende disso.
 - Log: cada requisição às rotas deixa uma linha `MÉTODO caminho → status em N ms` (sem a query string) no
   `getAppLogs` do GoDeploy, além do que as rotas já logavam.
 
-## O reenvio que o pedido já tem (`GET /api/reenvio/existente`)
+## O reenvio ou o reembolso que o pedido já tem (`GET /api/reenvio/existente`)
 
 Rota nova (2026-11-24), para quem quer saber se o pedido já tem reenvio antes de pedir outro. O
 `GET /api/cosmos/resends` só responde nas 6 marcas do Cosmos, e o `GET /api/solicitacoes` pede o token do Cosmos.
 Esta rota vale para as 10 marcas, e basta a `gdk_`. Na Ápice, na Yenzah, na Denavita e na Gobeaute, ela é a única
-consulta que existe: essas marcas não têm ERP para consultar, e o reenvio é feito pela operação a partir do registro.
+consulta de reenvio que existe: essas marcas não têm ERP para consultar, e o reenvio é feito pela operação a partir do
+registro.
 
-Três leituras em paralelo (`cxhub/modules/reenvios/actions/reenviosDoPedido.ts`):
+**O reembolso (`tipo=REEMBOLSO`, 2026-12-18).** Pedido do usuário: o disparo da mensagem de devolvido da Gobeaute
+(Ivna) consultava o Supabase (`centralizacao.base_reenvio_reembolso`), que só recebe o CX Hub em duas cargas por dia,
+e precisa saber também do reembolso, sem atraso. Com `tipo=REEMBOLSO`, as três leituras são as do reembolso. Sem o
+parâmetro, vale o REENVIO, como antes; outro valor (vazio inclusive) é 400. A resposta ganhou `tipo` e `solicitacoes`
+(a lista), e o `reenvios` de antes continua, igual, só no REENVIO: a trava de reenvio da Central de Tickets o lê. No
+REEMBOLSO ele não vem, porque um `reenvios: []` diria "nenhum reenvio" a quem lesse o campo errado.
+
+Três leituras em paralelo, todas do tipo pedido (`cxhub/modules/reenvios/actions/reenviosDoPedido.ts`):
 
 | Leitura | De onde | O que dá |
 |---|---|---|
-| O bloqueio | `solicitacaoRecenteNoRegistro`, a mesma função do dedup do `POST /api/sheets/append` e do bot | `bloqueiaNovo` e `bloqueadoPor`: o reenvio das últimas 24 h, da mesma marca e do mesmo pedido (pelos dígitos e pelo lado: o GC só com o GC), não cancelado, na fila ou na raw. É o `DUPLICATE_RESEND` que um reenvio novo levaria agora |
-| O registro do CX Hub | `listarSolicitacoesNoRegistro` com o pedido: raw + fila, todo o histórico | `reenvios[]` com `fonte: "cxhub"`, sem o caso que a DAG recusou |
-| O histórico | `gold.fct_reenvio_reembolso_gobeaute`, só a `chave_unica` fora do `cxhub\|` | `reenvios[]` com `fonte: "historico"`: as linhas do Supabase, de antes do CX Hub |
+| O bloqueio | `solicitacaoRecenteNoRegistro(tipo, …)`, a mesma função do dedup do `POST /api/sheets/append` e do bot (reenvio) e do `POST /api/refund/submit` (reembolso) | `bloqueiaNovo` e `bloqueadoPor`: a solicitação das últimas 24 h, do mesmo tipo, da mesma marca e do mesmo pedido (pelos dígitos e pelo lado: o GC só com o GC), não cancelada, na fila ou na raw. É o `DUPLICATE_RESEND` ou o `DUPLICATE_REFUND` que uma nova levaria agora |
+| O registro do CX Hub | `listarSolicitacoesNoRegistro` com o tipo e o pedido: raw + fila, todo o histórico | `solicitacoes[]` com `fonte: "cxhub"`, sem o caso que a DAG recusou |
+| O histórico | `gold.fct_reenvio_reembolso_gobeaute`, do tipo, só a `chave_unica` fora do `cxhub\|` | `solicitacoes[]` com `fonte: "historico"`: as linhas do Supabase, de antes do CX Hub |
+
+- **O `bloqueiaNovo` do reembolso é exatamente o `DUPLICATE_REFUND`:** o `processRefund` só deixa passar o caso que
+  barra quando ele é a tentativa anterior sem execução da tela (`REGISTRAR_FALHA_DA_TELA`), e no reembolso essa
+  tentativa é sempre `Cancelado` (o desfecho `nao_realizado`), que o dedup já ignora.
+- **O `statusExecucao` do reembolso:** no registro do CX Hub, `Realizado`, `Cancelado` ou `Pendente` (a DAG não aceita
+  outro), e `null` no registrado que ainda não foi pago; no histórico, o texto da planilha (`Realizado`, `Cancelado`,
+  `Pendente`, `Não Realizado`, `Enviado financeiro`…). No reenvio, a raw também tem `Realizado Com Pendência` e
+  `No Prazo` (contados em 18/12/2026).
+- **Só as 24 h barram:** o `bloqueiaNovo` é o dedup. Quem quer saber se o pedido tem reembolso de qualquer data lê a
+  lista (`solicitacoes`, sem os cancelados, se for o caso).
 
 - **Por que a gold só pelo histórico:** as linhas `cxhub|…` dela são a raw copiada de hora em hora, então o registro já
   as tem, e mais novas. Em 24/11/2026 o histórico só existia nas 6 marcas do Cosmos (Supabase, de 11/2025 a

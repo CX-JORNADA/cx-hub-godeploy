@@ -301,7 +301,7 @@ const GUIA_HTML = `
         <td><code>x-cxhub-fila-token</code>, ou o cron do GoDeploy</td></tr>
       <tr><td><code>/api/saude</code> (a saúde)</td><td>Não existia</td>
         <td>Nenhum header da rota. Basta a <code>gdk_</code> do app <code>cx-hub</code>.</td></tr>
-      <tr><td><code>/api/reenvio/existente</code> (o pedido já tem reenvio?)</td><td>Não existia</td>
+      <tr><td><code>/api/reenvio/existente</code> (o pedido já tem reenvio ou reembolso?)</td><td>Não existia</td>
         <td>Nenhum header da rota. Basta a <code>gdk_</code> do app <code>cx-hub</code>: não pede o token do Cosmos.</td></tr>
       <tr><td><code>/api/planilha/linha</code> (a linha que falhou já entrou?)</td><td>Não existia</td>
         <td>Nenhum header da rota. Basta a <code>gdk_</code> do app <code>cx-hub</code>: não pede o token do Cosmos.</td></tr>

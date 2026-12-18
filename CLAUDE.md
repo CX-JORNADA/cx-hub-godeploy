@@ -277,11 +277,16 @@ O contrato é o da Vercel: os mesmos caminhos, métodos, corpos e respostas de s
     (0cfbc06e) também dispara a DAG, mas só com edições. Se outro app passar a criar caso direto na DAG, este fallback
     deixa passar duplicado: confira os prefixos do `dag_run_id` na raw antes de aceitar;
   - a gestão do reembolso e o `/api/reenvio/existente` continuam exigindo a raw.
-- **O pedido já tem reenvio? (`GET /api/reenvio/existente`, decisão de 2026-11-24):** vale para as 10 marcas, e na
-  Ápice, na Yenzah, na Denavita e na Gobeaute é a única consulta, porque elas não têm ERP. O `bloqueiaNovo` sai da
-  mesma função do dedup do POST (`solicitacaoRecenteNoRegistro`): se mudar a regra do dedup, a rota acompanha sozinha.
-  A lista junta o registro (raw + fila) e a gold fora do `cxhub|` (o histórico do Supabase); a gold que falha não
-  derruba a resposta (`historicoLido: false`).
+- **O pedido já tem reenvio ou reembolso? (`GET /api/reenvio/existente`, decisões de 2026-11-24 e 2026-12-18):**
+  - vale para as 10 marcas, e na Ápice, na Yenzah, na Denavita e na Gobeaute é a única consulta de reenvio, porque
+    elas não têm ERP;
+  - `tipo=REENVIO|REEMBOLSO` (desde 18/12, para o disparo do devolvido da Gobeaute, que lia o Supabase com atraso).
+    Sem ele, o REENVIO de antes; outro valor é 400. A lista vem em `solicitacoes`, e o `reenvios` de antes só no
+    REENVIO: a trava de reenvio da Central de Tickets o lê, então não o tire nem o renomeie;
+  - o `bloqueiaNovo` sai da mesma função do dedup do POST do tipo (`solicitacaoRecenteNoRegistro`, que o
+    `processResend` e o `processRefund` chamam): se mudar a regra do dedup, a rota acompanha sozinha;
+  - a lista junta o registro (raw + fila) e a gold fora do `cxhub|` (o histórico do Supabase); a gold que falha não
+    derruba a resposta (`historicoLido: false`).
 - **Avisos (ADR-005): avisam sistema quebrado, não dado errado da cliente.** Vão ao Slack (`SLACK_ALERT_WEBHOOK_URL`), e
   a mesma causa sai no máximo uma vez a cada 15 min. Um aviso nunca muda o desfecho da chamada. Sem o webhook, vão só
   ao log. Em 2026-11-11 o webhook ainda não estava cadastrado.
@@ -430,7 +435,7 @@ Como o `Authorization` passou a ser do gateway, a credencial de cada rota foi pa
 | Bot | `x-bot-secret` |
 | Fila | `x-cxhub-fila-token` |
 | Saúde | nenhum: basta a `gdk_` |
-| `/api/reenvio/existente` | nenhum: basta a `gdk_` (só lê, e não devolve dado de cliente) |
+| `/api/reenvio/existente` | nenhum: basta a `gdk_` (só lê, e não devolve dado de cliente; reenvio ou reembolso) |
 | `/api/planilha/linha` | nenhum: basta a `gdk_` (só lê a guarda das linhas pendentes, sem dado de cliente) |
 | `/api/backoffice/*` | `x-usuario-email`; da tela do `backoffice-hub`, também o `x-backoffice-hub-token` (só com ele vale o admin) |
 | `/api/backoffice/interno/clientes` | `x-backoffice-hub-token` (o cron do `backoffice-hub`) |

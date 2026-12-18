@@ -8,8 +8,8 @@
 // backoffice com as regras da v11 do backoffice-hub, o admin pela tela de lá e a importação dos clientes) e em 2026-12-15
 // (o reenvio travado no ERP do Cosmos, e a falta de saldo sem registro) e em 2026-12-16 (a linha da planilha que falhou,
 // gravada de novo pelo cron do lote, e a rota nova GET /api/planilha/linha) e em 2026-12-17 (o pedido sem NF de venda
-// registrado com a nota, sem o 422 nem o ORDER_NOT_INVOICED, e o reembolso GC sem NF também); "sources" diz
-// de onde veio cada uma, para conferir quando a rota mudar.
+// registrado com a nota, sem o 422 nem o ORDER_NOT_INVOICED, e o reembolso GC sem NF também) e em 2026-12-18 (o
+// tipo=REEMBOLSO do GET /api/reenvio/existente); "sources" diz de onde veio cada uma, para conferir quando a rota mudar.
 // Os exemplos são fictícios: nenhum dado de cliente, token ou segredo. O testes/docs.test.ts cobra que toda rota do
 // roteador e da fila esteja aqui, e que nada aqui seja rota que não existe.
 
@@ -9005,8 +9005,8 @@ export const ENDPOINTS: Endpoint[] = [
     "method": "GET",
     "path": "/api/reenvio/existente",
     "tag": "Consultas",
-    "summary": "Diz se o pedido já tem reenvio e se um novo seria barrado, em qualquer das 10 marcas.",
-    "description": "Responde antes do envio o que o `POST /api/sheets/append` e o `POST /api/reenvio/bot` decidiriam: `bloqueiaNovo` é o mesmo bloqueio de 24 h deles (o reenvio da mesma marca e do mesmo pedido, não cancelado, na fila ou na raw), que levaria a `DUPLICATE_RESEND`. Junto vem a lista dos reenvios do pedido: o que o CX Hub registrou (raw e fila, todo o histórico) e o histórico de antes do CX Hub (as linhas da gold que vieram do Supabase). Nas marcas sem Cosmos (apice, yenzah, denavita, gobeaute) é a única consulta que existe, porque não há ERP para perguntar. Rota nova, só no GoDeploy. Só leitura: não grava nada.",
+    "summary": "Diz se o pedido já tem reenvio (ou, com tipo=REEMBOLSO, reembolso) e se um novo seria barrado, em qualquer das 10 marcas.",
+    "description": "Responde antes do envio o que o POST do tipo decidiria. No reenvio (o padrão), o `POST /api/sheets/append` e o `POST /api/reenvio/bot`; no reembolso (`tipo=REEMBOLSO`, desde 18/12/2026), o `POST /api/refund/submit`. `bloqueiaNovo` é o mesmo bloqueio de 24 h deles, pela mesma função do dedup (a solicitação do mesmo tipo, da mesma marca e do mesmo pedido, não cancelada, na fila ou na raw), que levaria a `DUPLICATE_RESEND` ou a `DUPLICATE_REFUND`. Junto vem a lista das solicitações do tipo para o pedido: o que o CX Hub registrou (raw e fila, todo o histórico, inclusive o caso que ainda não foi ao lote) e o histórico de antes do CX Hub (as linhas da gold que vieram do Supabase). Sem atraso de carga: o caso aparece assim que a fila o recebe. Nas marcas sem Cosmos (apice, yenzah, denavita, gobeaute) é a única consulta de reenvio que existe, porque não há ERP para perguntar. Rota nova, só no GoDeploy. Só leitura: não grava nada.",
     "routeHeader": null,
     "params": [
       {
@@ -9033,14 +9033,25 @@ export const ENDPOINTS: Endpoint[] = [
         "in": "query",
         "type": "string",
         "required": true,
-        "description": "Número do pedido em qualquer formato (SH1607929AP, #1607929, 1607929): letras, dígitos, # e -, até 40 caracteres, com ao menos um dígito. Compara os dígitos. O pedido da Gocreators vai inteiro (GC107465BB; sem a sigla, vale a da marca) e só acha os reenvios do GC: o reenvio do GC não conta para o SH/#n de mesmos dígitos, nem o contrário. Um GC fora do formato (GC107465BB-R-1, que é um reenvio) é 400."
+        "description": "Número do pedido em qualquer formato (SH1607929AP, #1607929, 1607929): letras, dígitos, # e -, até 40 caracteres, com ao menos um dígito. Compara os dígitos. O pedido da Gocreators vai inteiro (GC107465BB; sem a sigla, vale a da marca) e só acha as solicitações do GC: a do GC não conta para o SH/#n de mesmos dígitos, nem o contrário. Um GC fora do formato (GC107465BB-R-1, que é um reenvio) é 400."
+      },
+      {
+        "name": "tipo",
+        "in": "query",
+        "type": "string",
+        "required": false,
+        "description": "O tipo da solicitação. Sem o parâmetro, REENVIO (o comportamento de antes de 18/12/2026, para quem já chama). Maiúsculas e espaços nas pontas são ignorados. Presente com outro valor, vazio inclusive, é 400.",
+        "enum": [
+          "REENVIO",
+          "REEMBOLSO"
+        ]
       }
     ],
     "requestBody": null,
     "responses": [
       {
         "status": 200,
-        "description": "Consulta feita. Sem nenhum reenvio, vem com bloqueiaNovo false, reenvios vazio e message \"Nenhum reenvio registrado para o pedido.\". Se só a gold não responder, a resposta é 200 assim mesmo, com historicoLido false e só o registro do CX Hub na lista.",
+        "description": "Consulta feita (o exemplo é o do reenvio). Sem nenhuma solicitação do tipo, vem com bloqueiaNovo false, solicitacoes vazio e message \"Nenhum reenvio registrado para o pedido.\" (ou \"Nenhum reembolso registrado para o pedido.\"). Se só a gold não responder, a resposta é 200 assim mesmo, com historicoLido false e só o registro do CX Hub na lista.",
         "fields": [
           {
             "name": "code",
@@ -9055,7 +9066,7 @@ export const ENDPOINTS: Endpoint[] = [
             "name": "message",
             "type": "string",
             "required": true,
-            "description": "O resumo em uma frase: quem barra e quando (hora de São Paulo), quantos reenvios há sem barrar, ou que não há nenhum; e, se for o caso, que o histórico não respondeu."
+            "description": "O resumo em uma frase, falando do tipo consultado (reenvio ou reembolso): quem barra e quando (hora de São Paulo), quantas solicitações há sem barrar, ou que não há nenhuma; e, se for o caso, que o histórico não respondeu."
           },
           {
             "name": "marca",
@@ -9070,16 +9081,26 @@ export const ENDPOINTS: Endpoint[] = [
             "description": "O pedido como se compara: os dígitos no SH/#n (1607929) e o GC inteiro, com a sigla, no pedido da Gocreators (GC107465BB). Até a v24 eram sempre os dígitos."
           },
           {
+            "name": "tipo",
+            "type": "string",
+            "required": true,
+            "description": "O tipo consultado: o do parâmetro, em maiúsculas, ou REENVIO sem ele.",
+            "enum": [
+              "REENVIO",
+              "REEMBOLSO"
+            ]
+          },
+          {
             "name": "bloqueiaNovo",
             "type": "boolean",
             "required": true,
-            "description": "true quando um reenvio novo deste pedido seria recusado agora com DUPLICATE_RESEND: há um reenvio da mesma marca e do mesmo pedido nas últimas 24 h, não cancelado, na fila ou na raw."
+            "description": "true quando uma solicitação nova do tipo seria recusada agora: DUPLICATE_RESEND no reenvio, DUPLICATE_REFUND no reembolso. Há uma do mesmo tipo, da mesma marca e do mesmo pedido nas últimas 24 h, não cancelada, na fila ou na raw. É a mesma função do dedup do POST. Só vale as 24 h: para saber se o pedido já tem reembolso de qualquer data, leia solicitacoes."
           },
           {
             "name": "bloqueadoPor",
             "type": "object | null",
             "required": true,
-            "description": "O reenvio que barra, ou null quando bloqueiaNovo é false."
+            "description": "A solicitação que barra, ou null quando bloqueiaNovo é false."
           },
           {
             "name": "bloqueadoPor.idSolicitacao",
@@ -9091,7 +9112,7 @@ export const ENDPOINTS: Endpoint[] = [
             "name": "bloqueadoPor.responsavel",
             "type": "string | null",
             "required": true,
-            "description": "Quem registrou o reenvio."
+            "description": "Quem registrou a solicitação."
           },
           {
             "name": "bloqueadoPor.solicitadoEm",
@@ -9100,59 +9121,59 @@ export const ENDPOINTS: Endpoint[] = [
             "description": "ISO 8601 em UTC: quando a fila recebeu o caso ou, para o caso já na raw, quando o lote o levou."
           },
           {
-            "name": "reenvios",
+            "name": "solicitacoes",
             "type": "array",
             "required": true,
-            "description": "Os reenvios do pedido, o mais recente primeiro (o id desempata): o registro do CX Hub e o histórico juntos. O caso que a DAG recusou não entra, porque nunca virou reenvio. Até 100 do CX Hub e 50 do histórico."
+            "description": "As solicitações do tipo para o pedido, a mais recente primeiro (o id desempata): o registro do CX Hub e o histórico juntos. O caso que a DAG recusou não entra, porque nunca virou reenvio nem reembolso. Até 100 do CX Hub e 50 do histórico."
           },
           {
-            "name": "reenvios[].fonte",
+            "name": "solicitacoes[].fonte",
             "type": "string",
             "required": true,
-            "description": "cxhub: registrado pelo CX Hub (raw ou fila); historico: a gold, de antes do CX Hub (em 24/11/2026, as linhas do Supabase de 11/2025 a 28/10/2026, só nas 6 marcas do Cosmos).",
+            "description": "cxhub: registrado pelo CX Hub (raw ou fila); historico: a gold, de antes do CX Hub (as linhas do Supabase de 11/2025 a 10/2026, só nas 6 marcas do Cosmos, no reenvio e no reembolso).",
             "enum": [
               "cxhub",
               "historico"
             ]
           },
           {
-            "name": "reenvios[].id",
+            "name": "solicitacoes[].id",
             "type": "string",
             "required": true,
             "description": "O id_solicitacao do caso no CX Hub, ou a chave_unica da linha no histórico."
           },
           {
-            "name": "reenvios[].numeroPedido",
+            "name": "solicitacoes[].numeroPedido",
             "type": "string",
             "required": true,
             "description": "O número do pedido como foi registrado (no histórico, o texto da planilha)."
           },
           {
-            "name": "reenvios[].dataSolicitacao",
+            "name": "solicitacoes[].dataSolicitacao",
             "type": "string",
             "required": true,
             "description": "aaaa-mm-ddThh:mm:ss em hora de São Paulo, sem fuso."
           },
           {
-            "name": "reenvios[].motivo",
+            "name": "solicitacoes[].motivo",
             "type": "string | null",
             "required": true,
             "description": "O motivo registrado."
           },
           {
-            "name": "reenvios[].statusExecucao",
+            "name": "solicitacoes[].statusExecucao",
             "type": "string | null",
             "required": true,
-            "description": "No CX Hub, Realizado, Cancelado ou Pendente, já com a atualização mais recente da fila por cima; no histórico, o texto que a planilha tinha (No Prazo, Em atraso, Realizado…). null sem execução."
+            "description": "No CX Hub, o status da última atualização, já com a mais recente da fila por cima: Realizado, Cancelado ou Pendente (no reenvio, a raw também tem Realizado Com Pendência e No Prazo). null sem execução: no reembolso, é o registrado que ainda não foi pago. No histórico, o texto que a planilha tinha (no reenvio, No Prazo, Em atraso, Realizado…; no reembolso, Realizado, Cancelado, Pendente, Não Realizado, Enviado financeiro…)."
           },
           {
-            "name": "reenvios[].responsavel",
+            "name": "solicitacoes[].responsavel",
             "type": "string | null",
             "required": true,
             "description": "Quem registrou a solicitação."
           },
           {
-            "name": "reenvios[].situacaoNaFila",
+            "name": "solicitacoes[].situacaoNaFila",
             "type": "string | null",
             "required": true,
             "description": "Só no CX Hub: pendente (na fila) ou enviado (num lote em andamento). null no caso já gravado e no histórico.",
@@ -9160,6 +9181,12 @@ export const ENDPOINTS: Endpoint[] = [
               "pendente",
               "enviado"
             ]
+          },
+          {
+            "name": "reenvios",
+            "type": "array",
+            "required": "condicional",
+            "description": "Só no REENVIO: a mesma lista de solicitacoes, com os mesmos campos. É o nome de antes do tipo, mantido para quem já chama (a trava de reenvio da Central de Tickets). No REEMBOLSO não vem."
           },
           {
             "name": "historicoLido",
@@ -9173,12 +9200,35 @@ export const ENDPOINTS: Endpoint[] = [
           "message": "Um reenvio novo seria barrado: já existe um reenvio para o pedido feito por Ana em 24/11/2026 10:02:00.",
           "marca": "apice",
           "pedido": "1607929",
+          "tipo": "REENVIO",
           "bloqueiaNovo": true,
           "bloqueadoPor": {
             "idSolicitacao": "3f9a2c1e-7b4d-4e8a-9c21-5d6e7f8a9b0c",
             "responsavel": "Ana",
             "solicitadoEm": "2026-11-24T13:02:00.000Z"
           },
+          "solicitacoes": [
+            {
+              "fonte": "cxhub",
+              "id": "3f9a2c1e-7b4d-4e8a-9c21-5d6e7f8a9b0c",
+              "numeroPedido": "SH1607929AP",
+              "dataSolicitacao": "2026-11-24T10:02:00",
+              "motivo": "Extravio",
+              "statusExecucao": null,
+              "responsavel": "Ana",
+              "situacaoNaFila": "pendente"
+            },
+            {
+              "fonte": "cxhub",
+              "id": "6f1c0e2a-1111-4222-8333-444455556666",
+              "numeroPedido": "SH1607929AP",
+              "dataSolicitacao": "2026-11-12T15:40:11",
+              "motivo": "Avaria",
+              "statusExecucao": "Cancelado",
+              "responsavel": "Bia",
+              "situacaoNaFila": null
+            }
+          ],
           "reenvios": [
             {
               "fonte": "cxhub",
@@ -9205,8 +9255,48 @@ export const ENDPOINTS: Endpoint[] = [
         }
       },
       {
+        "status": 200,
+        "description": "O mesmo, com tipo=REEMBOLSO: o reembolso registrado há pouco, ainda na fila, já barra um novo e aparece na lista. Sem o campo reenvios.",
+        "example": {
+          "code": "SUCCESS",
+          "message": "Um reembolso novo seria barrado: já existe um reembolso para o pedido feito por Bia em 18/12/2026 09:15:00.",
+          "marca": "lescent",
+          "pedido": "716185",
+          "tipo": "REEMBOLSO",
+          "bloqueiaNovo": true,
+          "bloqueadoPor": {
+            "idSolicitacao": "9d2e4b1a-3c5f-4a7e-8b6d-1f2a3b4c5d6e",
+            "responsavel": "Bia",
+            "solicitadoEm": "2026-12-18T12:15:00.000Z"
+          },
+          "solicitacoes": [
+            {
+              "fonte": "cxhub",
+              "id": "9d2e4b1a-3c5f-4a7e-8b6d-1f2a3b4c5d6e",
+              "numeroPedido": "SH716185LC",
+              "dataSolicitacao": "2026-12-18T09:15:00",
+              "motivo": "Devolução",
+              "statusExecucao": null,
+              "responsavel": "Bia",
+              "situacaoNaFila": "pendente"
+            },
+            {
+              "fonte": "historico",
+              "id": "fonte_lescent_reembolso|1234",
+              "numeroPedido": "716185",
+              "dataSolicitacao": "2026-05-10T11:00:00",
+              "motivo": "Avaria",
+              "statusExecucao": "Realizado",
+              "responsavel": "Carla",
+              "situacaoNaFila": null
+            }
+          ],
+          "historicoLido": true
+        }
+      },
+      {
         "status": 400,
-        "description": "Parâmetro inválido, antes de qualquer leitura. Outras mensagens: \"Marca inválida: <marca>.\", \"Informe o número do pedido: letras, dígitos, # e -, com ao menos um dígito (o da Gocreators, como GC107465BB).\" (também para um GC fora do formato).",
+        "description": "Parâmetro inválido, antes de qualquer leitura. Outras mensagens: \"Marca inválida: <marca>.\", \"Informe o número do pedido: letras, dígitos, # e -, com ao menos um dígito (o da Gocreators, como GC107465BB).\" (também para um GC fora do formato), \"Tipo inválido: <tipo>. Use REENVIO ou REEMBOLSO.\" (com tipo= vazio, \"Tipo inválido: (vazio). …\").",
         "example": {
           "code": "INVALID_REQUEST",
           "message": "Informe a marca."
@@ -9214,7 +9304,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 502,
-        "description": "A fila do app ou o Metabase falharam ao ler o registro do CX Hub. Outra mensagem: \"Não foi possível ler o registro de reenvios.\".",
+        "description": "A fila do app ou o Metabase falharam ao ler o registro do CX Hub. Outra mensagem: \"Não foi possível ler o registro de reenvios.\" (no reembolso, \"… de reembolsos.\").",
         "example": {
           "code": "UNKNOWN_ERROR",
           "message": "Não foi possível ler a fila do registro."
@@ -9239,10 +9329,11 @@ export const ENDPOINTS: Endpoint[] = [
     ],
     "notes": [
       "Sem header da rota: basta a gdk_ do app cx-hub no Authorization (ou a sessão do navegador). Não pede o token do Cosmos.",
-      "O bloqueiaNovo usa a mesma função do POST de reenvio, então os dois nunca discordam. Cancelar o reenvio libera o pedido na hora, mesmo com o cancelamento ainda na fila.",
+      "O bloqueiaNovo usa a mesma função do dedup do POST do tipo (solicitacaoRecenteNoRegistro, com REENVIO ou REEMBOLSO), então os dois nunca discordam. Cancelar a solicitação libera o pedido na hora, mesmo com o cancelamento ainda na fila.",
+      "O tipo de antes (sem o parâmetro) é o REENVIO, com a resposta de sempre mais os campos tipo e solicitacoes. CANCELAMENTO não é aceito: ele não tem dedup nem lista.",
       "Nas marcas do Cosmos, o reenvio já criado no Cosmos (-R-n) se confere no GET /api/cosmos/resends. Esta rota diz o que foi registrado; ela não pergunta ao Cosmos.",
-      "Não vê reenvio feito fora do CX Hub (uma linha digitada direto na planilha, um pedido criado à mão na loja): em 24/11/2026, o histórico da gold ia só até 28/10/2026.",
-      "Em 24/11/2026, o histórico só existia nas 6 marcas do Cosmos. Nas outras, a gold tem só os casos do CX Hub, que esta rota já lê da raw e da fila, mais frescos.",
+      "Não vê solicitação feita fora do CX Hub (uma linha digitada direto na planilha, um pedido criado à mão na loja, um reembolso pago sem registro): o histórico da gold vai só até o fim de 10/2026.",
+      "O histórico só existe nas 6 marcas do Cosmos, no reenvio e no reembolso. Nas outras, a gold tem só os casos do CX Hub, que esta rota já lê da raw e da fila, mais frescos.",
       "No pedido, o # precisa ir codificado na URL (%23), senão vira fragmento e não chega ao servidor.",
       "Ordem das conferências: parâmetros (400), configuração do Metabase (503), leitura do registro (502/503/504). A gold que falha não muda o status.",
       "Prazos internos: Metabase 5 s por consulta, fila 8 s por leitura (com uma nova tentativa). As três leituras correm juntas.",

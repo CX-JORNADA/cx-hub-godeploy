@@ -5,24 +5,26 @@ import { listarSolicitacoesNoRegistro, solicitacaoRecenteNoRegistro } from '../.
 import { formatarCarimboSP } from '../../../shared/lib/format';
 import { consultarDataMart, literalSql } from '../../../shared/lib/metabase/index';
 import { lerNumeroDaLoja, sqlDoMesmoPedido, textoDoPedido } from '../../../shared/lib/pedido/numeroDaLoja';
-import type { SolicitacaoListada } from '../../../shared/lib/solicitacoes/types';
+import type { SolicitacaoListada, TipoSolicitacaoListada } from '../../../shared/lib/solicitacoes/types';
 
 /**
- * Os reenvios que um pedido já tem, para quem quer saber antes de pedir outro: `GET /api/reenvio/existente`
- * (2026-11-24, decisão deste app). Vale para as 10 marcas e, na Ápice, na Yenzah, na Denavita e na Gobeaute, é a única
- * consulta que existe: elas não têm ERP, e o reenvio é feito pela operação a partir do registro. Nas marcas do Cosmos,
- * o reenvio já criado lá (`-R-n`) se confere no `GET /api/cosmos/resends`.
+ * Os reenvios ou os reembolsos que um pedido já tem, para quem quer saber antes de pedir outro:
+ * `GET /api/reenvio/existente` (2026-11-24, decisão deste app; o reembolso com `tipo=REEMBOLSO` desde 2026-12-18). Vale
+ * para as 10 marcas e, no reenvio da Ápice, da Yenzah, da Denavita e da Gobeaute, é a única consulta que existe: elas
+ * não têm ERP, e o reenvio é feito pela operação a partir do registro. Nas marcas do Cosmos, o reenvio já criado lá
+ * (`-R-n`) se confere no `GET /api/cosmos/resends`.
  *
- * Três leituras em paralelo:
- * - **o bloqueio**: o `solicitacaoRecenteNoRegistro`, a mesma função do dedup do `processResend` (o reenvio das últimas
- *   24 h não cancelado, na fila ou na raw). Por isso o GET nunca discorda do POST: o `bloqueiaNovo` é o
- *   `DUPLICATE_RESEND` que um reenvio novo levaria agora;
+ * O arquivo guarda o nome de quando só havia o reenvio. Três leituras em paralelo, todas do mesmo tipo:
+ * - **o bloqueio**: o `solicitacaoRecenteNoRegistro`, a mesma função do dedup do `processResend` e do `processRefund`
+ *   (a solicitação das últimas 24 h não cancelada, na fila ou na raw). Por isso o GET nunca discorda do POST: o
+ *   `bloqueiaNovo` é o `DUPLICATE_RESEND` (ou o `DUPLICATE_REFUND`) que uma solicitação nova levaria agora;
  * - **o registro do CX Hub**: a raw e a fila (`listarSolicitacoesNoRegistro`; com o pedido, todo o histórico dele). O caso
- *   que a DAG recusou fica de fora, como no dedup: ele nunca virou reenvio;
+ *   que a DAG recusou fica de fora, como no dedup: ele nunca virou reenvio nem reembolso;
  * - **o histórico**: as linhas da gold que não são do CX Hub (a `chave_unica` sem `cxhub|`), as do Supabase, de antes do
- *   CX Hub. As do CX Hub a gold copia da raw de hora em hora, então o registro já as tem, e mais novas. Em 24/11 só as 6
- *   marcas do Cosmos tinham histórico (de 11/2025 a 28/10/2026); nas outras a gold é só do CX Hub, e a consulta volta
- *   vazia. Ela é feita assim mesmo: custa 25 ms, e um histórico que a DAG trouxer depois aparece sem mudar nada aqui.
+ *   CX Hub. As do CX Hub a gold copia da raw de hora em hora, então o registro já as tem, e mais novas. Em 24/11 (e em
+ *   18/12, no reembolso) só as 6 marcas do Cosmos tinham histórico (de 11/2025 a 10/2026); nas outras a gold é só do CX
+ *   Hub, e a consulta volta vazia. Ela é feita assim mesmo: custa 25 ms, e um histórico que a DAG trouxer depois aparece
+ *   sem mudar nada aqui.
  *
  * O bloqueio e o registro são o que a resposta promete: se um deles falha, a função lança (`MetabaseError` ou
  * `FilaError`), e a rota responde o erro. O histórico é complemento: sem ele, a resposta sai com `historicoLido: false`.
@@ -37,7 +39,7 @@ const MAX_PAGINAS_DO_REGISTRO = 5;
 /** Até quantas linhas do histórico. Em 24/11, o pedido com mais reenvios no histórico tinha 22. */
 export const LIMITE_DO_HISTORICO = 50;
 
-export interface ReenvioDoPedido {
+export interface SolicitacaoDoPedido {
     /** `cxhub`: o registro do CX Hub (a raw e a fila); `historico`: a gold, de antes do CX Hub (o Supabase). */
     fonte: 'cxhub' | 'historico';
     /** O `id_solicitacao` do caso no CX Hub, ou a `chave_unica` da linha no histórico. */
@@ -47,7 +49,11 @@ export interface ReenvioDoPedido {
     /** `aaaa-mm-ddThh:mm:ss`, em hora de São Paulo, sem fuso. */
     dataSolicitacao: string;
     motivo: string | null;
-    /** No CX Hub, `Realizado`, `Cancelado` ou `Pendente`; no histórico, o texto que a planilha tinha. `null` sem execução. */
+    /**
+     * No CX Hub, o status da última atualização com a primeira letra de cada palavra maiúscula: `Realizado`,
+     * `Cancelado` ou `Pendente` (no reenvio, a raw também tem `Realizado Com Pendência` e `No Prazo`). No histórico, o
+     * texto que a planilha tinha. `null` sem execução: no reembolso, é o que ainda não foi pago.
+     */
     statusExecucao: string | null;
     /** Quem registrou a solicitação. */
     responsavel: string | null;
@@ -55,26 +61,27 @@ export interface ReenvioDoPedido {
     situacaoNaFila: 'pendente' | 'enviado' | null;
 }
 
-/** O reenvio que faria o POST de um reenvio novo responder `DUPLICATE_RESEND`. */
-export interface BloqueioDoReenvio {
+/** A solicitação que faria o POST de uma nova responder `DUPLICATE_RESEND` (ou `DUPLICATE_REFUND`). */
+export interface BloqueioDoPedido {
     idSolicitacao: string;
     responsavel: string | null;
     /** ISO 8601, em UTC: quando a fila recebeu o caso, ou quando o lote o levou à raw. */
     solicitadoEm: string;
 }
 
-export interface ReenviosDoPedido {
+export interface SolicitacoesDoPedido {
+    tipo: TipoSolicitacaoListada;
     bloqueiaNovo: boolean;
-    bloqueadoPor: BloqueioDoReenvio | null;
+    bloqueadoPor: BloqueioDoPedido | null;
     /** O registro do CX Hub e o histórico juntos, o mais recente primeiro. */
-    reenvios: ReenvioDoPedido[];
+    solicitacoes: SolicitacaoDoPedido[];
     /** `false` quando a gold não respondeu: a lista tem só o registro do CX Hub. */
     historicoLido: boolean;
 }
 
 export type ReenvioExistenteCode = 'SUCCESS' | 'INVALID_REQUEST' | 'UNAVAILABLE' | 'API_TIMEOUT' | 'UNKNOWN_ERROR';
 
-export interface ReenvioExistenteResponse extends Partial<ReenviosDoPedido> {
+export interface ReenvioExistenteResponse extends Partial<SolicitacoesDoPedido> {
     code: ReenvioExistenteCode;
     message: string;
     marca?: MarcaCxHub;
@@ -83,16 +90,21 @@ export interface ReenvioExistenteResponse extends Partial<ReenviosDoPedido> {
      * (`GC107465BB`), que só casa com GC (decisão deste app em 2026-11-27).
      */
     pedido?: string;
+    /**
+     * Só no REENVIO, o mesmo que `solicitacoes`: o nome de antes do `tipo` (2026-12-18), que a trava da Central de
+     * Tickets lê. No REEMBOLSO não vem: um `reenvios: []` diria "nenhum reenvio" a quem lesse o campo errado.
+     */
+    reenvios?: SolicitacaoDoPedido[];
 }
 
-export interface DepsDosReenviosDoPedido {
-    solicitacaoRecente: (marca: MarcaCxHub, pedido: string) => Promise<SolicitacaoRecente | null>;
+export interface DepsDoPedido {
+    solicitacaoRecente: (tipo: TipoSolicitacaoListada, marca: MarcaCxHub, pedido: string) => Promise<SolicitacaoRecente | null>;
     listarRegistro: typeof listarSolicitacoesNoRegistro;
     consultar: (sql: string) => Promise<unknown[][]>;
 }
 
-const PADRAO: DepsDosReenviosDoPedido = {
-    solicitacaoRecente: (marca, pedido) => solicitacaoRecenteNoRegistro('REENVIO', marca, pedido),
+const PADRAO: DepsDoPedido = {
+    solicitacaoRecente: (tipo, marca, pedido) => solicitacaoRecenteNoRegistro(tipo, marca, pedido),
     listarRegistro: listarSolicitacoesNoRegistro,
     consultar: (sql) => consultarDataMart(sql),
 };
@@ -111,16 +123,17 @@ const texto = (valor: unknown): string | null => {
 /**
  * As linhas do histórico do pedido na gold: as do tipo, da sigla da marca e do pedido que não vieram do CX Hub. O
  * `numero_pedido` do Supabase tem de tudo (`716185`, `#716185`, `716185 Concluído`, `SH716185KS`), e os dígitos o
- * comparam, com o lado (GC ou não): o `GC107465BB` não casa o `#107465`, nem o contrário. A data sai como texto, sem passar pelo fuso do Metabase: a coluna já é hora de São Paulo.
+ * comparam, com o lado (GC ou não): o `GC107465BB` não casa o `#107465`, nem o contrário. A data sai como texto, sem
+ * passar pelo fuso do Metabase: a coluna já é hora de São Paulo.
  */
-export function sqlDoHistoricoDeReenvios(marca: MarcaCxHub, pedido: string): string {
+export function sqlDoHistorico(tipo: TipoSolicitacaoListada, marca: MarcaCxHub, pedido: string): string {
     return `select chave_unica, numero_pedido,
        to_char(data_solicitacao, 'YYYY-MM-DD"T"HH24:MI:SS') as data_solicitacao,
        nullif(btrim(motivo), '') as motivo,
        nullif(btrim(status_execucao), '') as status_execucao,
        nullif(btrim(responsavel_atendimento), '') as responsavel
 from ${TABELA_GOLD}
-where tipo = 'REENVIO'
+where tipo = ${literalSql(tipo)}
   and sigla = ${literalSql(SIGLA_DA_MARCA[marca])}
   and chave_unica not like 'cxhub|%'
   and ${sqlDoMesmoPedido('numero_pedido', lerNumeroDaLoja(pedido, marca))}
@@ -128,7 +141,7 @@ order by data_solicitacao desc, chave_unica desc
 limit ${LIMITE_DO_HISTORICO}`;
 }
 
-function doRegistro(s: SolicitacaoListada): ReenvioDoPedido {
+function doRegistro(s: SolicitacaoListada): SolicitacaoDoPedido {
     return {
         fonte: 'cxhub',
         id: s.idSolicitacao,
@@ -141,19 +154,29 @@ function doRegistro(s: SolicitacaoListada): ReenvioDoPedido {
     };
 }
 
-async function lerRegistro(marca: MarcaCxHub, pedido: string, listar: DepsDosReenviosDoPedido['listarRegistro']) {
+async function lerRegistro(
+    tipo: TipoSolicitacaoListada,
+    marca: MarcaCxHub,
+    pedido: string,
+    listar: DepsDoPedido['listarRegistro'],
+) {
     const lidas: SolicitacaoListada[] = [];
     for (let pagina = 1; pagina <= MAX_PAGINAS_DO_REGISTRO; pagina++) {
-        const { solicitacoes, paginacao } = await listar({ tipo: 'REENVIO', marca, pedido }, pagina);
+        const { solicitacoes, paginacao } = await listar({ tipo, marca, pedido }, pagina);
         lidas.push(...solicitacoes);
         if (pagina >= paginacao.totalPaginas) break;
     }
     return lidas.filter((s) => s.situacaoNaFila !== 'recusado').map(doRegistro);
 }
 
-async function lerHistorico(marca: MarcaCxHub, pedido: string, consultar: DepsDosReenviosDoPedido['consultar']) {
-    const linhas = await consultar(sqlDoHistoricoDeReenvios(marca, pedido));
-    return linhas.flatMap(([chave, numero, data, motivo, status, responsavel]): ReenvioDoPedido[] =>
+async function lerHistorico(
+    tipo: TipoSolicitacaoListada,
+    marca: MarcaCxHub,
+    pedido: string,
+    consultar: DepsDoPedido['consultar'],
+) {
+    const linhas = await consultar(sqlDoHistorico(tipo, marca, pedido));
+    return linhas.flatMap(([chave, numero, data, motivo, status, responsavel]): SolicitacaoDoPedido[] =>
         typeof chave === 'string' && chave && typeof data === 'string' && data
             ? [{
                 fonte: 'historico',
@@ -169,35 +192,37 @@ async function lerHistorico(marca: MarcaCxHub, pedido: string, consultar: DepsDo
 }
 
 /** O mais recente primeiro; o id desempata. As duas fontes trazem a data no mesmo formato, então o texto ordena. */
-function maisRecentePrimeiro(a: ReenvioDoPedido, b: ReenvioDoPedido): number {
+function maisRecentePrimeiro(a: SolicitacaoDoPedido, b: SolicitacaoDoPedido): number {
     if (a.dataSolicitacao !== b.dataSolicitacao) return a.dataSolicitacao < b.dataSolicitacao ? 1 : -1;
     return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
 }
 
-export async function reenviosDoPedido(
+export async function solicitacoesDoPedido(
+    tipo: TipoSolicitacaoListada,
     marca: MarcaCxHub,
     pedido: string,
-    deps: DepsDosReenviosDoPedido = PADRAO,
-): Promise<ReenviosDoPedido> {
+    deps: DepsDoPedido = PADRAO,
+): Promise<SolicitacoesDoPedido> {
     const [bloqueio, registro, historico] = await Promise.allSettled([
-        deps.solicitacaoRecente(marca, pedido),
-        lerRegistro(marca, pedido, deps.listarRegistro),
-        lerHistorico(marca, pedido, deps.consultar),
+        deps.solicitacaoRecente(tipo, marca, pedido),
+        lerRegistro(tipo, marca, pedido, deps.listarRegistro),
+        lerHistorico(tipo, marca, pedido, deps.consultar),
     ]);
     if (bloqueio.status === 'rejected') throw bloqueio.reason;
     if (registro.status === 'rejected') throw registro.reason;
     if (historico.status === 'rejected') {
         const motivo = historico.reason instanceof Error ? historico.reason.message : String(historico.reason);
-        console.warn(`${LOG} ${marca} ${noLog(marca, pedido)}: o histórico da gold não respondeu — ${motivo.slice(0, 200)}`);
+        console.warn(`${LOG} ${tipo} ${marca} ${noLog(marca, pedido)}: o histórico da gold não respondeu — ${motivo.slice(0, 200)}`);
     }
 
     const recente = bloqueio.value;
     return {
+        tipo,
         bloqueiaNovo: recente !== null,
         bloqueadoPor: recente
             ? { idSolicitacao: recente.idSolicitacao, responsavel: texto(recente.responsavel), solicitadoEm: recente.solicitadoEm }
             : null,
-        reenvios: [...registro.value, ...(historico.status === 'fulfilled' ? historico.value : [])].sort(maisRecentePrimeiro),
+        solicitacoes: [...registro.value, ...(historico.status === 'fulfilled' ? historico.value : [])].sort(maisRecentePrimeiro),
         historicoLido: historico.status === 'fulfilled',
     };
 }
@@ -207,18 +232,24 @@ function carimbo(iso: string): string {
     return Number.isNaN(Date.parse(iso)) ? iso : formatarCarimboSP(new Date(iso));
 }
 
-/** A frase da resposta: o que um reenvio novo encontraria, e se o histórico ficou de fora. */
-export function mensagemDosReenvios(r: ReenviosDoPedido): string {
+const NOME_DO_TIPO: Record<TipoSolicitacaoListada, { um: string; varios: string }> = {
+    REENVIO: { um: 'reenvio', varios: 'reenvios' },
+    REEMBOLSO: { um: 'reembolso', varios: 'reembolsos' },
+};
+
+/** A frase da resposta, no tipo consultado: o que uma solicitação nova encontraria, e se o histórico ficou de fora. */
+export function mensagemDoPedido(r: SolicitacoesDoPedido): string {
+    const { um, varios } = NOME_DO_TIPO[r.tipo];
     const partes: string[] = [];
     if (r.bloqueadoPor) {
         const quem = r.bloqueadoPor.responsavel ? ` feito por ${r.bloqueadoPor.responsavel}` : '';
-        partes.push(`Um reenvio novo seria barrado: já existe um reenvio para o pedido${quem} em ${carimbo(r.bloqueadoPor.solicitadoEm)}.`);
-    } else if (r.reenvios.length === 0) {
-        partes.push('Nenhum reenvio registrado para o pedido.');
+        partes.push(`Um ${um} novo seria barrado: já existe um ${um} para o pedido${quem} em ${carimbo(r.bloqueadoPor.solicitadoEm)}.`);
+    } else if (r.solicitacoes.length === 0) {
+        partes.push(`Nenhum ${um} registrado para o pedido.`);
     } else {
-        const n = r.reenvios.length;
-        partes.push(`O pedido tem ${n} ${n === 1 ? 'reenvio registrado' : 'reenvios registrados'}, e nenhum barra um novo: `
-            + 'só barra o reenvio das últimas 24 h que não foi cancelado.');
+        const n = r.solicitacoes.length;
+        partes.push(`O pedido tem ${n} ${n === 1 ? `${um} registrado` : `${varios} registrados`}, e nenhum barra um novo: `
+            + `só barra o ${um} das últimas 24 h que não foi cancelado.`);
     }
     if (!r.historicoLido) partes.push('O histórico de antes do CX Hub (a gold) não respondeu: a lista tem só o registro do CX Hub.');
     return partes.join(' ');
