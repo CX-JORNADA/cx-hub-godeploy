@@ -1,7 +1,7 @@
 // As rotas de leitura da tela: quem sou eu, a página da lista, um caso e o diagnóstico.
 
 import { JANELA_EDICAO_DIAS, TAMANHO_PAGINA, TIPOS, nomeDoEmail, type Tipo } from "../shared/campos";
-import { SIGLAS } from "../shared/marcas";
+import { siglaDoFiltro } from "../shared/marcas";
 import { FILTROS_STATUS, type Eu, type FiltroStatus, type Pagina } from "../shared/tipos";
 import { papelDe } from "./acesso";
 import type { ConfigMetabase } from "./config";
@@ -24,8 +24,10 @@ export async function listar(c: Contexto, m: ConfigMetabase): Promise<Response> 
   const p = c.url.searchParams;
   const tipo = (p.get("tipo") || "").trim().toUpperCase() as Tipo;
   if (!TIPOS.includes(tipo)) return erro(400, "INVALID_REQUEST", "tipo precisa ser REENVIO ou REEMBOLSO.");
-  const sigla = (p.get("marca") || "").trim().toUpperCase();
-  if (sigla && !SIGLAS.has(sigla)) return erro(400, "INVALID_REQUEST", `Marca desconhecida: ${sigla}.`);
+  // A sigla da gold (DV) ou o final do pedido da loja (DN): os dois filtram a mesma marca.
+  const marca = (p.get("marca") || "").trim().toUpperCase();
+  const sigla = marca ? siglaDoFiltro(marca) : null;
+  if (marca && !sigla) return erro(400, "INVALID_REQUEST", `Marca desconhecida: ${marca}.`);
   const status = (p.get("status") || "").trim();
   if (status && !(FILTROS_STATUS as readonly string[]).includes(status)) return erro(400, "INVALID_REQUEST", `Status desconhecido: ${status}.`);
   const busca = (p.get("busca") || "").trim();

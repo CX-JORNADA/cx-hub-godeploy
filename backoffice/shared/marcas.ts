@@ -18,3 +18,15 @@ export const MARCAS = [
 export type Sigla = (typeof MARCAS)[number]["sigla"];
 
 export const SIGLAS: ReadonlySet<string> = new Set(MARCAS.map(m => m.sigla));
+
+// O final do número do pedido nas lojas em que ele não é a sigla da gold (SH433192DN, SH1885632KS, SH5001LC): quem
+// filtra a partir do pedido manda esse final, e ele levava "Marca desconhecida: DN" (21/12/2026). Os finais são os do
+// SIGLA_DO_GC_NA_LOJA (servidor/pedido.ts); nas outras marcas, o final já é a sigla.
+const SIGLA_DO_FINAL_DO_PEDIDO: Readonly<Record<string, Sigla>> = { DN: "DV", KS: "KO", LC: "LE" };
+
+/** A sigla da gold para o filtro: a própria sigla ou o final do pedido da loja. Fora disso, `null`. */
+export function siglaDoFiltro(valor: string): Sigla | null {
+  const v = valor.trim().toUpperCase();
+  if (SIGLAS.has(v)) return v as Sigla;
+  return SIGLA_DO_FINAL_DO_PEDIDO[v] ?? null;
+}

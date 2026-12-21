@@ -11191,7 +11191,7 @@ export const ENDPOINTS: Endpoint[] = [
         "in": "query",
         "type": "string",
         "required": false,
-        "description": "A sigla da marca na gold: LE Lescent, KO Kokeshi, BS By Samia, AU Auá, BB Barbour's, RT Rituária, AP Ápice, YE Yenzah, DV Denavita, GB Gobeaute.",
+        "description": "A sigla da marca na gold: LE Lescent, KO Kokeshi, BS By Samia, AU Auá, BB Barbour's, RT Rituária, AP Ápice, YE Yenzah, DV Denavita, GB Gobeaute. Maiúsculas não importam, e o final do número do pedido da loja vale pela sigla: DN (Denavita, SH433192DN) é DV, KS (Kokeshi) é KO e LC (Lescent) é LE.",
         "enum": [
           "LE",
           "KO",
@@ -11202,7 +11202,10 @@ export const ENDPOINTS: Endpoint[] = [
           "AP",
           "YE",
           "DV",
-          "GB"
+          "GB",
+          "DN",
+          "KS",
+          "LC"
         ]
       },
       {

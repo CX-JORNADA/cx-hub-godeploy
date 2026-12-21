@@ -975,7 +975,7 @@ em `backoffice/ORIGEM.md`; as regras de negócio, no `CLAUDE.md` deste repositó
 | Método | Caminho | O que faz |
 |---|---|---|
 | GET | `/api/backoffice/eu` | Quem chama, a janela de edição (30 dias) e o tamanho da página (50) |
-| GET | `/api/backoffice/solicitacoes?tipo=REENVIO\|REEMBOLSO[&marca=<sigla>][&status=][&busca=][&cursor=][&contar=1]` | Uma página da gold + raw, com os casos ainda na fila, por cursor (`proximo` leva à seguinte; `contar=1` traz o `total`) |
+| GET | `/api/backoffice/solicitacoes?tipo=REENVIO\|REEMBOLSO[&marca=<sigla>][&status=][&busca=][&cursor=][&contar=1]` | Uma página da gold + raw, com os casos ainda na fila, por cursor (`proximo` leva à seguinte; `contar=1` traz o `total`). A `marca` é a sigla da gold ou o final do pedido da loja (DN = DV, KS = KO, LC = LE; v59) |
 | GET | `/api/backoffice/solicitacoes/{chave}` | A linha com o que a fila guarda por cima, as edições (e as atualizações do CX Hub ainda na fila), os dados do cliente e, se ela se edita, os motivos, o pedido e o catálogo do mimo |
 | POST | `/api/backoffice/solicitacoes/{chave}/edicoes` | `{ campos?, cliente?, itens? }`: põe a edição na fila (vai à DAG no próximo lote) e/ou guarda os dados do cliente |
 | DELETE | `/api/backoffice/edicoes/{id}` | Desfaz uma edição pendente ou dispensa uma recusada (a enviada não volta: 409; a do CX Hub: 403) |

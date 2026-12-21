@@ -73,6 +73,26 @@ describe("lista", () => {
     expect((await lista(a, `tipo=REENVIO&busca=${"x".repeat(101)}`)).status).toBe(400);
   });
 
+  it("a marca aceita o final do pedido da loja (DN, KS, LC) como a sigla da gold", async () => {
+    const a = await criarAmbiente();
+    await a.datamart.inserir(
+      linhaGold({ chave_unica: "cxhub|dv", tipo: "REENVIO", sigla: "DV", marca: "Denavita", numero_pedido: "SH433192DN" }),
+      linhaGold({ chave_unica: "cxhub|ko", tipo: "REENVIO", sigla: "KO", marca: "Kokeshi", numero_pedido: "SH1885632KS" }),
+      linhaGold({ chave_unica: "cxhub|le", tipo: "REENVIO", sigla: "LE", numero_pedido: "SH5001LC" }),
+    );
+    const chaves = async (q: string) => {
+      const r = await lista(a, q);
+      expect(r.status).toBe(200);
+      return r.json.itens.map((x: { chave_unica: string }) => x.chave_unica);
+    };
+    expect(await chaves("tipo=REENVIO&marca=DN")).toEqual(["cxhub|dv"]);
+    expect(await chaves("tipo=REENVIO&marca=dv")).toEqual(["cxhub|dv"]);
+    expect(await chaves("tipo=REENVIO&marca=KS")).toEqual(["cxhub|ko"]);
+    expect(await chaves("tipo=REENVIO&marca=%20lc%20")).toEqual(["cxhub|le"]);
+    const recusa = await lista(a, "tipo=REENVIO&marca=XX");
+    expect(recusa.json.message).toBe("Marca desconhecida: XX.");
+  });
+
   it("o caso do CX Hub de até 30 dias se edita; o antigo, só no COD NFD (e ainda se cancela); o histórico, nada", async () => {
     const a = await criarAmbiente();
     await a.datamart.inserir(

@@ -109,6 +109,11 @@ As regras de negócio estão no `CLAUDE.md` e no `README.md` de lá, e continuam
   dbt tira do `-R-n` o status e a data; o Cancelado fica). O editor segue só com o COD NFD, e o `cancelavel` segue falso
   no Cosmos. O `porQueNao` perdeu o caso do Cosmos, que não acontece mais (o editor tem `bloqueio` nele). A tela de lá
   lê os `campos` da resposta, então não muda. Teste em `testes/api.test.ts`.
+- **A marca da lista aceita o final do pedido** (`shared/marcas.ts`, `servidor/rotas.ts`, v59, 2026-12-21, pedido do
+  usuário). Lá o `marca` da lista só aceitava a sigla da gold, e `marca=DN` (o final de SH433192DN, da Denavita, que na
+  gold é DV) levava "Marca desconhecida: DN". Aqui o `siglaDoFiltro` aceita também DN, KS e LC, os finais de pedido que
+  não são a sigla (Denavita DV, Kokeshi KO, Lescent LE), sem diferenciar maiúsculas. O que não é nenhum dos dois segue
+  com o 400. Teste em `testes/api.test.ts`.
 
 ## Testes
 
