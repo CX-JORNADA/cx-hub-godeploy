@@ -146,14 +146,16 @@ describe('processResend — reenvio no Bling', () => {
         expect(comentariosDaLinha()).toBe(`${NOTA_DO_PENDENTE_NO_BLING} | Cliente pediu urgência`);
     });
 
-    it('manual: registrado como antes, sem execução na fila, com a nota "faça à mão"', async () => {
+    it('manual: Pendente na fila, sem responsável, com a nota "faça à mão" e o motivo (v60, 2026-12-21)', async () => {
         bling.mockResolvedValue({ tipo: 'manual', motivo: 'o reenvio: HTTP 422 (SKU fora do pedido)' });
 
         const { body } = await processResend(BASE);
 
         expect(body.code).toBe('SUCCESS_SHEETS_ONLY');
         expect(body.message).toBe('Reenvio registrado, mas não foi criado no Bling (o reenvio: HTTP 422 (SKU fora do pedido)): a operação faz à mão.');
-        expect(atualizar).not.toHaveBeenCalled();
+        expect(enfileirar.mock.calls[0][0][0].automacao).toBe(false);
+        // Até a v59 ia sem execução, e o caso saía do filtro de pendentes da operação.
+        expect(atualizar).toHaveBeenCalledWith(expect.any(String), { status_execucao: 'Pendente', responsavel_execucao: '' }, expect.any(Number));
         expect(comentariosDaLinha()).toContain('[CXHub] Reenvio não criado no Bling (o reenvio: HTTP 422 (SKU fora do pedido)): faça à mão.');
     });
 

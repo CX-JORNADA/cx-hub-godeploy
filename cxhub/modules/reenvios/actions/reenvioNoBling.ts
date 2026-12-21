@@ -470,10 +470,17 @@ export function mensagemDoRegistroNoBling(r: ResultadoNoBling | null, sucesso: s
     return sucesso;
 }
 
-/** A execução que vai à fila junto do caso: o reenvio feito, o que o CX Hub ainda cria ou nada (a operação faz). */
+/**
+ * A execução que vai à fila junto do caso: o reenvio feito, o que o CX Hub ainda cria ou o que a operação faz à mão.
+ * O manual vai Pendente, sem responsável (decisão do usuário em 2026-12-21): até a v59 ia sem status, e o caso sumia do
+ * filtro de pendentes da operação (o SH433192DN, recusado pelo SKU KLAR03 em 11/12, ficou 10 dias parado). É o mesmo
+ * que o cron grava quando o pendente vira manual depois de 24 h (`api/reenviosNoBling.ts`). O motivo vai na nota das
+ * observações (`notaDoManualNoBling`) e no "Comentários Gerais" da planilha.
+ */
 export function execucaoDoBling(r: ResultadoNoBling | null, hoje: string): { status_execucao: 'Realizado' | 'Pendente'; data_execucao?: string; responsavel_execucao: string } | null {
     if (criadoNoBling(r)) return { status_execucao: 'Realizado', data_execucao: hoje, responsavel_execucao: 'Automação' };
     if (r?.tipo === 'pendente') return { status_execucao: 'Pendente', responsavel_execucao: 'Automação' };
+    if (r?.tipo === 'manual') return { status_execucao: 'Pendente', responsavel_execucao: '' };
     return null;
 }
 

@@ -427,7 +427,10 @@ describe('o que vai à linha, à fila e à resposta', () => {
             status_execucao: 'Realizado', data_execucao: '08/12/2026', responsavel_execucao: 'Automação',
         });
         expect(execucaoDoBling({ tipo: 'pendente', motivo: 'x' }, '08/12/2026')).toEqual({ status_execucao: 'Pendente', responsavel_execucao: 'Automação' });
-        expect(execucaoDoBling({ tipo: 'manual', motivo: 'x' }, '08/12/2026')).toBeNull();
+        // O manual vai à operação como Pendente, sem responsável (2026-12-21), como o cron faz depois de 24 h.
+        expect(execucaoDoBling({ tipo: 'manual', motivo: 'SKU "KLAR03" não encontrado na Shopify.' }, '08/12/2026'))
+            .toEqual({ status_execucao: 'Pendente', responsavel_execucao: '' });
+        expect(execucaoDoBling(null, '08/12/2026')).toBeNull();
         expect(mensagemDoRegistroNoBling({ tipo: 'pendente', motivo: 'a NFD ainda não foi autorizada' }, 'ok')).toContain('Não crie à mão.');
         expect(mensagemDoRegistroNoBling({ tipo: 'manual', motivo: 'SKU recusado' }, 'ok')).toBe(
             'Reenvio registrado, mas não foi criado no Bling (SKU recusado): a operação faz à mão.',

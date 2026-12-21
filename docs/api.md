@@ -740,7 +740,10 @@ quer dizer "registrado, não repita", e o chamador depende disso.
       bling-resender confirmou a NFD; sem a confirmação, o comentário e a resposta dizem "a NFD de devolução foi pedida
       ao Bling uma vez, sem confirmação: confira no Bling";
     - o caso vai à fila Realizado. O pendente vai Pendente com "Automação", com a nota "NÃO crie à mão";
-    - o que não sai leva a nota "faça à mão" e fica para a operação. O 409 da emissão da NFD vai com o texto do
+    - o que não sai leva a nota "faça à mão" e fica para a operação: vai à fila Pendente, sem responsável (v60,
+      2026-12-21; até a v59 ia sem status e saía do filtro de pendentes), com o motivo na nota das observações e nos
+      Comentários Gerais. O SKU renomeado na Shopify (o KLAR03 da Denavita) é um desses motivos: a troca de SKU antigo
+      do Cosmos não vale aqui, por decisão do usuário. O 409 da emissão da NFD vai com o texto do
       bling-resender, porque desde a v43 dele (2026-12-10) quer dizer o pedido com mais de um pedido no Bling **ou** a
       NFD que já existe; sem texto, o motivo diz os dois. O 409 da busca e do reenvio continua "o pedido da Shopify tem
       mais de um pedido no Bling";

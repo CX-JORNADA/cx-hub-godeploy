@@ -542,6 +542,10 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
     - a etapa 2b, depois do dedup e do ensaio e antes da fila;
     - o reenvio criado vale como executado (`automacao` do caso, `sentToAPI`, `SUCCESS`) e vai à fila com a execução
       (Realizado, ou Pendente com "Automação" no pendente);
+    - o que não sai no Bling (o `manual`) vai à fila Pendente, sem responsável (v60, 2026-12-21, decisão do usuário: a
+      operação faz à mão, com o motivo na nota das observações). Até a v59 ia sem status, e o SH433192DN, recusado pelo
+      SKU KLAR03 em 11/12, ficou 10 dias fora do filtro de pendentes. O usuário decidiu também **não** levar a troca de
+      SKU antigo (`skuAtual.ts`) ao caminho do Bling;
     - na Denavita, as colunas da operação entram na linha nova pelo `valoresDaOperacao`;
     - outra solicitação do pedido no Bling agora ⇒ `DUPLICATE_RESEND`, sem registro;
     - a fila que recusa o caso pendente encerra a pendência;
