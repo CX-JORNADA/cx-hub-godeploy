@@ -10,6 +10,7 @@ import { configuracaoQueFalta, prazoDaRequisicao } from '../../../shared/lib/bac
 import { NOTA_DO_CHARGEBACK_NAO_CONFERIDO, travaDoChargeback } from '../../../shared/lib/datamart/chargebackServer';
 import { conferirPedidoNoDataMart, prazoDaConferencia } from '../../../shared/lib/datamart/conferenciaServer';
 import { nfAusente, nfDoPedidoDoCosmos } from '../../../shared/lib/datamart/nfDaIntelipostServer';
+import { execucaoPadrao, valoresDaExecucaoPadrao } from '../../../shared/lib/execucaoPadrao';
 import {
     atualizacaoDoCaso,
     enfileirarAtualizacao,
@@ -452,15 +453,20 @@ export async function processResend(input: ProcessResendInput): Promise<{ body: 
     const executado = executar || criadoNoBling(bling);
     const textoDaExecucao = criadoNoBling(bling) ? textoDaExecucaoNoBling(bling) : noCosmos;
     const hoje = formatarDataSP(agora);
+    // O responsável padrão (2026-12-22, `execucaoPadrao.ts`): na Ápice, o caso novo nasce Pendente com o "Grok Bot", para a
+    // automação da Ivna o tratar logo depois. Só onde nenhuma outra execução vale (nem o reenvio feito, nem a nova tentativa,
+    // nem o Bling).
+    const padrao = (executado || anterior || bling) ? null : execucaoPadrao(brand);
 
     // ─── 3. Fila do Metabase ──────────────────────────────────────────────────────────────────────
     // O caso sai da marca de sem execução: Pendente, com "Automação" de responsável quando o Cosmos tem o reenvio, como o
     // dbt faz com o caso que nasce com automação (o `automacao` do caso não muda numa atualização). O reenvio do Bling vai
-    // com a execução dele: Realizado com a data de hoje, ou Pendente com "Automação" enquanto o cron o cria.
+    // com a execução dele: Realizado com a data de hoje, ou Pendente com "Automação" enquanto o cron o cria. Na Ápice, o
+    // responsável padrão.
     const caso = casoDoReenvio({ brand, data: dados, automacao: executado, idSolicitacao: id, criadoEm });
     const fila = await entregarAFila(
         caso,
-        anterior ? { status_execucao: 'Pendente', responsavel_execucao: executar ? 'Automação' : '' } : execucaoDoBling(bling, hoje),
+        anterior ? { status_execucao: 'Pendente', responsavel_execucao: executar ? 'Automação' : '' } : (execucaoDoBling(bling, hoje) ?? padrao),
         anterior,
         input.prazoFila ?? prazoDaFila(),
     );
@@ -491,11 +497,13 @@ export async function processResend(input: ProcessResendInput): Promise<{ body: 
 
     // ─── 4. Linha na planilha ─────────────────────────────────────────────────────────────────────
     // Na Ápice e na Yenzah o valor da NF de reenvio é coluna da operação: vai na linha nova junto com as fórmulas (ADR-018).
-    // Na Denavita com o Bling, também o reenvio feito (o checkbox, a data, o executor) ou o comentário da operação.
+    // Na Denavita com o Bling, também o reenvio feito (o checkbox, a data, o executor) ou o comentário da operação. Na
+    // Ápice, o "Pendente" e o "Grok Bot" do responsável padrão, no Status do Reenvio e no Responsável Reenvio.
     const colunaDoValor = valorNaOperacao === null ? null : colunaDoCabecalho('reenvio', brand, 'Valor da NF de reenvio (R$)');
     const valoresDaOperacao = {
         ...(colunaDoValor ? { [colunaDoValor]: valorNaOperacao } : {}),
         ...(bling ? valoresDaOperacaoNoBling(brand, bling, hoje) : {}),
+        ...(padrao ? valoresDaExecucaoPadrao('reenvio', brand) : {}),
     };
     const planilha = await gravarNasPlanilhas(
         [{

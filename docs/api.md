@@ -759,6 +759,33 @@ quer dizer "registrado, não repita", e o chamador depende disso.
     - A chamada que caiu no meio (`em_andamento` há 10 min) vira manual, com o pedido no log.
   - **Código:** `cxhub/shared/lib/bling/blingResender.ts` (o cliente), `cxhub/modules/reenvios/actions/reenvioNoBling.ts`
     (o plano, `levarAoBling`, a chamada e os textos), `api/reenviosNoBling.ts` (a guarda e o cron) e `api/quemChama.ts`.
+- **O responsável padrão da Ápice (decisão do usuário de 2026-12-22, `RESPONSAVEL_PADRAO`, ligado por padrão).**
+  - **O que muda:** o reenvio e o reembolso da Ápice nascem Pendente, com o "Grok Bot" de responsável da execução.
+    O Grok Bot é a automação que trata os casos da Ápice logo depois do registro: ele marca "Pendente" com o nome dele
+    quando pega a linha e "Realizado" quando termina. Até a v60, o caso nascia sem status nem responsável da execução.
+    O "Grok Bot" está na lista de responsáveis da rota dados.
+  - **Onde vale:** no `/api/sheets/append`, no bot (que registra pelo `processResend`) e no `/api/refund/submit`,
+    também no reembolso do Bot. O caso CANCELAMENTO que acompanha o reembolso do Bot não muda, nem as outras marcas.
+    A Ápice nunca executa no Cosmos nem no Bling e não tem a nova tentativa da falha da tela, então o padrão vale para
+    todo registro dela.
+  - **Na fila:** o caso entra como sempre, e logo depois entra uma atualização da execução (`status_execucao`
+    Pendente, `responsavel_execucao` "Grok Bot"), como a do reenvio no Bling. O lote leva a criação antes da
+    atualização. Ela só vai quando a fila aceitou o caso: com a fila incerta, não vai, e com a recusa nada é gravado.
+    A falha da atualização vai ao log ("o caso entrou na fila sem a atualização da execução" no reenvio, "o reembolso
+    entrou na fila sem o responsável padrão" no reembolso) e não muda a resposta.
+  - **Na planilha (só com `PLANILHAS=on`):** a linha sai com "Pendente" e "Grok Bot" nas colunas da operação: no
+    reenvio, o Status do Reenvio (AF) e o Responsável Reenvio (AG); no reembolso, o Reembolso Feito (AF) e o
+    Responsável Reembolso (AG). As letras saem do cabeçalho esperado (`colunaDoCabecalho`). Os dois valores vão no
+    mesmo `values:batchUpdate` das fórmulas, sem leitura a mais (a leitura é o que leva o 429 da cota do Google). A
+    linha que falhou e vai ao cron (`LINHAS_PENDENTES`) leva os dois junto. A linha que entrou sem as fórmulas também
+    fica sem eles (a fila os tem).
+  - **O que não muda:** o "Responsável :" de quem pediu (o `data.responsavel` do reenvio, o `data.handledBy` do
+    reembolso) e as respostas.
+  - **O risco:** o Grok Bot usa o "Pendente" com o nome dele como a marca de que pegou a linha. Se as outras
+    instâncias ("Grok Bot 2", "Grok Bot RJ") pularem a linha que já nasce assim, só o "Grok Bot" a trata. Se a
+    automação não tratar a linha, `RESPONSAVEL_PADRAO=off` volta ao de antes sem deploy.
+  - **Código:** `cxhub/shared/lib/execucaoPadrao.ts` (a marca, o nome e as colunas), `processResend.ts` e
+    `processRefund.ts`.
 - O `COSMOS_RESEND_SIMULADO` não vale aqui: este app é a produção. Para ensaiar, use o `testMode`.
 - Não existe `maxDuration`. O bot continua calculando o orçamento dele para 150 s, então quem chama precisa esperar
   pelo menos isso.

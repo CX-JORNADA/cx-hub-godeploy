@@ -150,6 +150,14 @@ O contrato é o da Vercel: os mesmos caminhos, métodos, corpos e respostas de s
   vazia inclusive, e a nota `[SEM NF DE VENDA: PEDIDO NÃO FATURADO]` (`NOTA_DO_PEDIDO_SEM_NF`). Não volte a recusar
   por falta de NF: o `422` "não tem NF de venda" e o `ORDER_NOT_INVOICED` saíram. Ficam o reembolso com a NF "0" do
   pedido cancelado antes de faturar e as recusas por fraude e por chargeback, que não são trava de NF.
+- **O responsável padrão da Ápice (`RESPONSAVEL_PADRAO`, decisão do usuário de 2026-12-22):** o reenvio e o reembolso da
+  Ápice nascem Pendente com o "Grok Bot" (a automação da Ivna, que os trata logo depois do registro) de responsável da
+  execução: na fila, numa atualização logo depois do caso (só com o caso aceito), e, com `PLANILHAS=on`, no Status do
+  Reenvio e no Responsável Reenvio, ou no Reembolso Feito e no Responsável Reembolso (AF e AG, no mesmo `batchUpdate`
+  das fórmulas). O "Responsável :" de quem pediu e o CANCELAMENTO do reembolso do Bot não mudam. A marca, o nome e as
+  colunas moram em `cxhub/shared/lib/execucaoPadrao.ts`. O Grok Bot usa o "Pendente" com o nome dele para marcar a
+  linha que pegou; se a automação não tratar a linha que já nasce assim, `RESPONSAVEL_PADRAO=off` volta ao de antes
+  sem deploy.
 - **Nenhuma chave da Shopify (decisão de 2026-11-17):** o app não usa token de loja. No `/api/shopify/orders`, o pedido
   de **toda** marca, inclusive as 6 do Cosmos, vem pelo gateway da Shopify, com o nome da marca na URL, e o Data Mart de
   reserva para o que passa de 60 dias. Não volte a pôr `SHOPIFY_TOKEN_*` nem chamada a `*.myshopify.com`. No Cosmos e no

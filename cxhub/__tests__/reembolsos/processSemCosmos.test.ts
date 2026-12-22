@@ -21,7 +21,7 @@ vi.mock('@shared/lib/datamart/conferenciaServer', async (importOriginal) => ({
     conferirPedidoNoDataMart: vi.fn(),
 }));
 
-import { problemaNoCaso } from '@shared/lib/airflow';
+import { problemaNaAtualizacao, problemaNoCaso } from '@shared/lib/airflow';
 import { conferirPedidoNoDataMart } from '@shared/lib/datamart/conferenciaServer';
 import type { ContextoDoPedido } from '@shared/lib/datamart/pedidoTipos';
 import { enfileirarAtualizacao, enfileirarCasos, prazoDaFila, solicitacaoRecenteNoRegistro, tentativaSemExecucao } from '@shared/lib/fila';
@@ -272,7 +272,8 @@ describe('processResend — a conferência do pedido no Data Mart (ADR-018)', ()
         expect(body).not.toHaveProperty('reason');
         const [caso] = enfileirar.mock.calls[0][0];
         expect(caso).toMatchObject({ nf: '10157988', observacoes: '[SEM NF DE VENDA: PEDIDO NÃO FATURADO] | Cliente pediu urgência' });
-        expect(atualizar).not.toHaveBeenCalled();
+        // A única execução é a do responsável padrão da Ápice (2026-12-22): nenhuma marca de sem execução.
+        expect(atualizar.mock.calls.map(([, execucao]) => execucao)).toEqual([{ status_execucao: 'Pendente', responsavel_execucao: 'Grok Bot' }]);
         expect(JSON.stringify(planilhas.mock.calls[0][0][0].linha)).toContain('[SEM NF DE VENDA: PEDIDO NÃO FATURADO]');
         expect(vi.mocked(console.log).mock.calls.flat().join(' ')).toContain('não tem NF de venda — registrado assim mesmo');
     });
@@ -289,7 +290,8 @@ describe('processResend — a conferência do pedido no Data Mart (ADR-018)', ()
         // 37,20 + o frete proporcional (2,04): o caso SH1731559AP
         expect(caso).toMatchObject({ nf: '10157987', cd_origem: 'CD RJ', valor: '39,24' });
         const [linha] = planilhas.mock.calls[0][0];
-        expect(linha.valoresDaOperacao).toEqual({ AC: 39.24 });
+        // Com o "Pendente" e o "Grok Bot" do responsável padrão da Ápice (2026-12-22) no AF e no AG.
+        expect(linha.valoresDaOperacao).toEqual({ AC: 39.24, AF: 'Pendente', AG: 'Grok Bot' });
         expect(linha.linha).toContain('10157987');
         expect(linha.linha).toContain('CD RJ');
         expect(linha.linha).not.toContain('10157988');
@@ -329,7 +331,8 @@ describe('processResend — a conferência do pedido no Data Mart (ADR-018)', ()
 
         const [caso] = enfileirar.mock.calls[0][0];
         expect(caso.valor).toBe('');
-        expect(planilhas.mock.calls[0][0][0].valoresDaOperacao).toBeUndefined();
+        // Sem o AC: só o responsável padrão da Ápice (2026-12-22).
+        expect(planilhas.mock.calls[0][0][0].valoresDaOperacao).toEqual({ AF: 'Pendente', AG: 'Grok Bot' });
     });
 
     it('o Data Mart sem resposta não impede o registro: vale o que veio, com a nota na frente das observações', async () => {
@@ -341,7 +344,8 @@ describe('processResend — a conferência do pedido no Data Mart (ADR-018)', ()
         const [caso] = enfileirar.mock.calls[0][0];
         expect(caso).toMatchObject({ nf: '10157988', cd_origem: 'CD ES', valor: '35,36' });
         const [linha] = planilhas.mock.calls[0][0];
-        expect(linha.valoresDaOperacao).toBeUndefined();
+        // Sem o AC (o valor não foi calculado): só o responsável padrão da Ápice (2026-12-22).
+        expect(linha.valoresDaOperacao).toEqual({ AF: 'Pendente', AG: 'Grok Bot' });
         expect(linha.linha).toContain('[CD/NF/VALOR NÃO CONFERIDOS: DATA MART SEM RESPOSTA] | Cliente pediu urgência');
     });
 
@@ -637,6 +641,126 @@ describe('processRefund — o reembolso da tela sem execução (REGISTRAR_FALHA_
 
         expect(body).not.toHaveProperty('reason');
         expect(enfileirar).not.toHaveBeenCalled();
+        expect(planilhas).not.toHaveBeenCalled();
+    });
+});
+
+// 2026-12-22, decisão do usuário: na Ápice, o reenvio e o reembolso nascem Pendente com o "Grok Bot" (a automação da
+// Ivna), na fila e na planilha, para ele os tratar logo depois do registro (`shared/lib/execucaoPadrao.ts`).
+describe('o responsável padrão da Ápice: o caso nasce Pendente, com o "Grok Bot"', () => {
+    const PADRAO = { status_execucao: 'Pendente', responsavel_execucao: 'Grok Bot' };
+    const NA_LINHA = { AF: 'Pendente', AG: 'Grok Bot' };
+    const REENVIO_APICE = { ...RESEND_DATA, numeroPedido: 'SH1731559AP', cdOrigem: 'CD ES', cosmosId: '' };
+
+    it('reenvio: o caso vai à fila e, logo depois, a atualização com o mesmo id; a linha leva o Status e o Responsável Reenvio', async () => {
+        const { body, status } = await processResend({ brand: 'apice', data: REENVIO_APICE, agora: AGORA });
+
+        expect(status).toBe(200);
+        expect(body).toMatchObject({ code: 'SUCCESS_SHEETS_ONLY', sentToAPI: false });
+        const [caso] = enfileirar.mock.calls[0][0];
+        // Quem pediu continua sendo a agente: o "Grok Bot" é o responsável da execução.
+        expect(caso).toMatchObject({ marca: 'apice', responsavel: 'RESP', automacao: false });
+        expect(atualizar).toHaveBeenCalledTimes(1);
+        const [id, execucao] = atualizar.mock.calls[0];
+        expect(id).toBe(caso.id_solicitacao);
+        expect(body.idSolicitacao).toBe(caso.id_solicitacao);
+        expect(execucao).toEqual(PADRAO);
+        expect(problemaNaAtualizacao(id, execucao)).toBeNull();
+        // A criação antes da atualização: é a ordem em que o lote as leva à DAG.
+        expect(enfileirar.mock.invocationCallOrder[0]).toBeLessThan(atualizar.mock.invocationCallOrder[0]);
+        expect(planilhas.mock.calls[0][0][0]).toMatchObject({ fluxo: 'reenvio', marca: 'apice', valoresDaOperacao: NA_LINHA });
+    });
+
+    it('reembolso: o mesmo, no Reembolso Feito e no Responsável Reembolso', async () => {
+        const { body } = await processRefund('apice', REEMBOLSO, { agora: AGORA });
+
+        expect(body).toMatchObject({ code: 'SUCCESS' });
+        const [caso] = enfileirar.mock.calls[0][0];
+        expect(caso).toMatchObject({ tipo: 'REEMBOLSO', responsavel: 'Ana', id_solicitacao: body.idSolicitacao });
+        expect(atualizar.mock.calls).toEqual([[body.idSolicitacao, PADRAO, 1_900_000_000_000]]);
+        expect(enfileirar.mock.invocationCallOrder[0]).toBeLessThan(atualizar.mock.invocationCallOrder[0]);
+        expect(planilhas.mock.calls[0][0][0]).toMatchObject({ fluxo: 'reembolso', marca: 'apice', valoresDaOperacao: NA_LINHA });
+    });
+
+    it('o reembolso do Bot: só o reembolso ganha o responsável padrão, não o cancelamento que vai junto à fila', async () => {
+        const { body } = await processRefund('apice', { ...REEMBOLSO, handledBy: 'Bot' }, { agora: AGORA });
+
+        const casos = enfileirar.mock.calls[0][0];
+        expect(casos.map((c) => c.tipo)).toEqual(['REEMBOLSO', 'CANCELAMENTO']);
+        expect(casos[0].id_solicitacao).toBe(body.idSolicitacao);
+        expect(atualizar.mock.calls.map(([id]) => id)).toEqual([body.idSolicitacao]);
+    });
+
+    it('com as planilhas desligadas, a fila recebe a atualização do mesmo jeito', async () => {
+        vi.stubEnv('PLANILHAS', '');
+
+        await processResend({ brand: 'apice', data: REENVIO_APICE, agora: AGORA });
+        await processRefund('apice', REEMBOLSO, { agora: AGORA });
+
+        expect(atualizar.mock.calls.map(([, execucao]) => execucao)).toEqual([PADRAO, PADRAO]);
+        expect(planilhas).not.toHaveBeenCalled();
+    });
+
+    it('a Yenzah e a Denavita seguem sem status nem responsável da execução', async () => {
+        await processResend({ brand: 'yenzah', data: { ...REENVIO_APICE, numeroPedido: 'SH1629891YE' }, agora: AGORA });
+        await processRefund('denavita', { ...REEMBOLSO, brand: 'denavita' }, { agora: AGORA });
+
+        expect(enfileirar).toHaveBeenCalledTimes(2);
+        expect(atualizar).not.toHaveBeenCalled();
+        for (const [[linha]] of planilhas.mock.calls) expect(Object.values(linha.valoresDaOperacao ?? {})).not.toContain('Grok Bot');
+    });
+
+    it('RESPONSAVEL_PADRAO=off volta ao de antes sem deploy: nem a atualização, nem as duas células', async () => {
+        vi.stubEnv('RESPONSAVEL_PADRAO', 'off');
+
+        await processResend({ brand: 'apice', data: REENVIO_APICE, agora: AGORA });
+        await processRefund('apice', REEMBOLSO, { agora: AGORA });
+
+        expect(enfileirar).toHaveBeenCalledTimes(2);
+        expect(atualizar).not.toHaveBeenCalled();
+        for (const [[linha]] of planilhas.mock.calls) expect(linha.valoresDaOperacao ?? {}).not.toHaveProperty('AF');
+    });
+
+    it('a fila que não confirma o caso não recebe a atualização (ele pode não estar lá); a linha vai com as duas células', async () => {
+        enfileirar.mockResolvedValue({ status: 'incerto', motivo: 'a fila não respondeu' });
+
+        await processResend({ brand: 'apice', data: REENVIO_APICE, agora: AGORA });
+        await processRefund('apice', REEMBOLSO, { agora: AGORA });
+
+        expect(atualizar).not.toHaveBeenCalled();
+        expect(planilhas.mock.calls.map(([[linha]]) => linha.valoresDaOperacao)).toEqual([NA_LINHA, NA_LINHA]);
+    });
+
+    it('a fila que recusa o caso: nem atualização nem linha (o agente pode repetir)', async () => {
+        enfileirar.mockResolvedValue({ status: 'recusado', motivo: 'fora do contrato' });
+
+        await processResend({ brand: 'apice', data: REENVIO_APICE, agora: AGORA });
+        await processRefund('apice', REEMBOLSO, { agora: AGORA });
+
+        expect(atualizar).not.toHaveBeenCalled();
+        expect(planilhas).not.toHaveBeenCalled();
+    });
+
+    it('a atualização que a fila não aceita vai ao log, e o registro segue com a linha', async () => {
+        atualizar.mockResolvedValue({ status: 'incerto', motivo: 'a fila não respondeu' });
+
+        const reenvio = await processResend({ brand: 'apice', data: REENVIO_APICE, agora: AGORA });
+        const reembolso = await processRefund('apice', REEMBOLSO, { agora: AGORA });
+
+        expect(reenvio.body.code).toBe('SUCCESS_SHEETS_ONLY');
+        expect(reembolso.body.code).toBe('SUCCESS');
+        const erros = vi.mocked(console.error).mock.calls.flat().join(' ');
+        expect(erros).toContain('o caso entrou na fila sem a atualização da execução');
+        expect(erros).toContain('o reembolso entrou na fila sem o responsável padrão (a fila não respondeu)');
+        expect(planilhas).toHaveBeenCalledTimes(2);
+    });
+
+    it('o modo de teste não grava nada', async () => {
+        const { body } = await processResend({ brand: 'apice', data: REENVIO_APICE, agora: AGORA, testMode: true });
+
+        expect(body.code).toBe('SUCCESS_TEST_MODE');
+        expect(enfileirar).not.toHaveBeenCalled();
+        expect(atualizar).not.toHaveBeenCalled();
         expect(planilhas).not.toHaveBeenCalled();
     });
 });

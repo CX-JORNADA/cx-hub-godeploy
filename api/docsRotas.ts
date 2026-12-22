@@ -2991,7 +2991,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 200,
-        "description": "SUCCESS_SHEETS_ONLY (o nome ficou do tempo da planilha; desde 2026-12-11 o registro é só a fila, ou também a planilha com PLANILHAS=on): registrado sem executar no Cosmos (data.automacao vazia ou marca sem Cosmos); não repita. Na denavita e na gobeaute com REENVIO_NO_BLING=on, é também o reenvio que ficou pendente no Bling (a mensagem diz que o CX Hub tenta sozinho por até 24 h e pede para não criar à mão) e o que não foi criado no Bling (a mensagem diz o motivo e que a operação faz à mão).",
+        "description": "SUCCESS_SHEETS_ONLY (o nome ficou do tempo da planilha; desde 2026-12-11 o registro é só a fila, ou também a planilha com PLANILHAS=on): registrado sem executar no Cosmos (data.automacao vazia ou marca sem Cosmos); não repita. Na denavita e na gobeaute com REENVIO_NO_BLING=on, é também o reenvio que ficou pendente no Bling (a mensagem diz que o CX Hub tenta sozinho por até 24 h e pede para não criar à mão) e o que não foi criado no Bling (a mensagem diz o motivo e que a operação faz à mão). Na apice, o caso nasce Pendente, com o \"Grok Bot\" de responsável da execução (2026-12-22; veja as notas).",
         "fields": [
           {
             "name": "code",
@@ -3652,6 +3652,7 @@ export const ENDPOINTS: Endpoint[] = [
       "O dedup procura o mesmo tipo (REENVIO), marca e data.numeroPedido nas últimas 24 h, na fila e na raw; um reenvio cancelado libera o pedido.",
       "O POST /resend no Cosmos não é retentado; o prazo dele é a env TIMEOUT (10 s sem ela), contado do início da requisição, e a consulta do reenvio anterior gasta desse mesmo prazo.",
       "Marcas sem Cosmos (apice, yenzah, denavita, gobeaute) nunca executam no Cosmos, mesmo com data.automacao preenchida; o registro termina na fila, como em toda marca desde 2026-12-11 (com PLANILHAS=on, a gobeaute continua sem planilha).",
+      "O responsável padrão da apice (decisão do usuário de 2026-12-22): o reenvio da apice nasce Pendente, com o \"Grok Bot\" de responsável da execução: é a automação que trata os casos da apice logo depois do registro. Na fila, isso vai numa atualização da execução (status_execucao Pendente, responsavel_execucao \"Grok Bot\") logo depois do caso. Com PLANILHAS=on, a linha sai com \"Pendente\" no Status do Reenvio e \"Grok Bot\" no Responsável Reenvio. O data.responsavel (quem pediu) não muda. Com a fila incerta (API_TIMEOUT), a atualização não vai, e a linha sai com os dois valores. Com a fila que recusa, nada é gravado, como antes. A falha ao enfileirar a atualização vai ao log e não muda a resposta. A yenzah, a denavita e as outras marcas não mudam. A env RESPONSAVEL_PADRAO=off volta ao de antes sem deploy: o caso sai sem status nem responsável da execução.",
       "Reenvio no Bling (denavita e gobeaute, REENVIO_NO_BLING=on, 2026-12-08). Fora do modo de teste, depois do dedup e da trava do chargeback e antes da fila, o CX Hub reserva o pedido no env.DB, para duas solicitações do mesmo pedido nunca irem juntas. Depois lê o id do pedido na Shopify (gateway ou Data Mart) e chama o bling-resender (BLING_RESENDER_URL e BLING_RESENDER_API_KEY, com o X-On-Behalf-Of do e-mail de quem pediu). Primeiro a busca: a NFD que já existe e quantos reenvios o pedido tem. Depois a NFD de devolução, se faltar, pedida uma vez só por solicitação (2026-12-09): o pedido fica anotado no env.DB antes de sair, e nem a nova tentativa nem o cron pedem outra, mesmo quando a busca não mostra a NFD (o bling-resender que respondeu 502 com o 429 do Bling depois de criar a nota não a enxerga). Por fim, logo em seguida, o reenvio, também quando o pedido da NFD ficou sem resposta, com os SKUs do produto a reenviar (o substituto e o mimo também; o bling-resender não recebe quantidade) e a transportadora do reenvio só quando a agente trocou a do pedido.",
       "O que vai para a operação no Bling: o pedido que já tem reenvio no Bling antes da primeira tentativa, a NFD cancelada, rejeitada ou denegada, a recusa do bling-resender (4xx; com 401 ou 403, também um aviso no Slack; o 409 da emissão da NFD vai com o texto do bling-resender, porque quer dizer mais de um pedido no Bling ou a NFD que já existe) e a solicitação sem e-mail de quem pediu. Na denavita, o reenvio criado sai com o Reenvio Feito marcado, a Data de Execução, o Executor e o Responsável Reenvio \"Automação\" e o comentário nos Comentários Gerais, e o caso vai à fila Realizado. A Data NFD só é preenchida quando o bling-resender confirmou a NFD; sem a confirmação, o comentário pede para conferir a NFD no Bling. O COD NFD fica vazio: o bling-resender devolve o id da NF no Bling, não o número.",
       "O pendente no Bling vai à fila Pendente, com \"Automação\" de responsável, com a nota \"NÃO crie à mão\" nas observações (e na planilha, com PLANILHAS=on). O cron do lote (a cada 10 min, depois da resposta) tenta de novo e, quando sai, marca o caso como no reenvio criado (e a linha, com PLANILHAS=on). Ele para sem escrever nada se alguém já cuidou: outra execução na fila (ou, com PLANILHAS=on, o Reenvio Feito marcado ou o Status do Reenvio cancelado na planilha). Depois de 24 h, devolve à operação, com aviso no Slack.",
@@ -3681,6 +3682,7 @@ export const ENDPOINTS: Endpoint[] = [
       "cxhub/shared/lib/fila/client.ts",
       "cxhub/shared/lib/sheets/gravarLinha.ts",
       "cxhub/shared/lib/backendDireto.ts",
+      "cxhub/shared/lib/execucaoPadrao.ts",
       "api/roteador.ts",
       "cxhub/__tests__/integration/api-sheets-append.test.ts",
       "cxhub/__tests__/reenvios/processResend.test.ts",
@@ -4052,7 +4054,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 200,
-        "description": "SUCCESS_SHEETS_ONLY sem reason: marca sem Cosmos (apice, yenzah, denavita, gobeaute) com o pedido achado na Shopify; a solicitação só é registrada (na fila; com PLANILHAS=on, também na planilha, menos a gobeaute), que é o caminho normal dessas marcas; não repita. Na denavita e na gobeaute com REENVIO_NO_BLING=on, é o reenvio que ficou pendente no Bling (o CX Hub tenta sozinho por até 24 h) ou que não foi criado lá (a operação faz à mão); o message diz qual.",
+        "description": "SUCCESS_SHEETS_ONLY sem reason: marca sem Cosmos (apice, yenzah, denavita, gobeaute) com o pedido achado na Shopify; a solicitação só é registrada (na fila; com PLANILHAS=on, também na planilha, menos a gobeaute), que é o caminho normal dessas marcas; não repita. Na denavita e na gobeaute com REENVIO_NO_BLING=on, é o reenvio que ficou pendente no Bling (o CX Hub tenta sozinho por até 24 h) ou que não foi criado lá (a operação faz à mão); o message diz qual. Na apice, o caso nasce Pendente, com o \"Grok Bot\" de responsável da execução (2026-12-22; veja as notas).",
         "fields": [
           {
             "name": "code",
@@ -5110,6 +5112,7 @@ export const ENDPOINTS: Endpoint[] = [
       "O 503 da porta fechada não traz reason: GATE_CLOSED só aparece no aviso ao time.",
       "Avisos ao time vão ao Slack só nos reasons que são do time; dado da cliente ou do pedido (ORDER_NOT_FOUND, NEW_ADDRESS_*, NOT_ELIGIBLE, AUTOMATION_OFF, INVALID_ITEMS, CARRIER_NO_COVERAGE, CARRIER_DISABLED) não gera aviso.",
       "Na apice, na yenzah e na denavita, o registro confere o pedido no Data Mart (ADR-018, o mesmo do /api/sheets/append): a NF, o CD e o valor da NF de reenvio do Data Mart entram no lugar dos que o bot mandou (sem a NF no Data Mart, vale a do metacampo da Shopify ou a da Intelipost ao vivo), e o pedido que o Data Mart prova não faturado, com essas fontes sem NF, é registrado com a nota [SEM NF DE VENDA: PEDIDO NÃO FATURADO] (até 2026-12-17 voltava 422 ORDER_NOT_INVOICED, que não sai mais). O /api/datamart/order-context mostra o mesmo antes de pedir.",
+      "O responsável padrão da apice (decisão do usuário de 2026-12-22): o reenvio da apice registrado por esta rota nasce Pendente, com o \"Grok Bot\" de responsável da execução, como no /api/sheets/append. Na fila, isso vai numa atualização da execução logo depois do caso. Com PLANILHAS=on, a linha sai com \"Pendente\" no Status do Reenvio e \"Grok Bot\" no Responsável Reenvio. A env RESPONSAVEL_PADRAO=off volta ao de antes sem deploy.",
       "Tempo: o orçamento é de 150 s (a fase de busca do pedido recebe 150 s menos 2×TIMEOUT, 5 s da rota dados, 16 s da fila, 25 s da planilha, 2,5 s do aviso e 5 s de folga, com piso de 8 s, e cada postagem tem teto de min(TIMEOUT, 44,25 s)); o GoDeploy não impõe maxDuration, então configure o Typebot para esperar pelo menos 150 s.",
       "Não confirmado: o que acontece com o registro se quem chama desistir da conexão antes da resposta (se o Worker segue até gravar).",
       "Não confirmado: o comportamento do dedup e da busca no modo de teste sem order.ecommerceOrderId (pelo código, o pedido não é achado e a resposta degrada com ORDER_NOT_FOUND).",
@@ -5145,6 +5148,7 @@ export const ENDPOINTS: Endpoint[] = [
       "cxhub/shared/lib/fila/estado.ts",
       "cxhub/shared/lib/fila/client.ts",
       "cxhub/shared/lib/sheets/gravarLinha.ts",
+      "cxhub/shared/lib/execucaoPadrao.ts",
       "api/roteador.ts",
       "docs/api.md",
       "cxhub/__tests__/integration/api-reenvio-bot.test.ts",
@@ -5396,7 +5400,7 @@ export const ENDPOINTS: Endpoint[] = [
     "responses": [
       {
         "status": 200,
-        "description": "SUCCESS: o caso entrou na fila (com PLANILHAS=on, também a linha na planilha, menos na Gobeaute). Não repita.",
+        "description": "SUCCESS: o caso entrou na fila (com PLANILHAS=on, também a linha na planilha, menos na Gobeaute). Na apice, ele nasce Pendente, com o \"Grok Bot\" de responsável da execução (2026-12-22; veja as notas). Não repita.",
         "fields": [
           {
             "name": "code",
@@ -5893,6 +5897,7 @@ export const ENDPOINTS: Endpoint[] = [
       "Pedido da Gocreators (decisão de 2026-11-27): o ecommerceOrderId vai inteiro (GC104306BB) e é gravado como veio; a NF é procurada pelo GC (a Intelipost pelo sales_order_number, o metacampo pelo nome), nunca pelos dígitos, que achariam a NF do #n antigo. Sem NF, o reembolso é registrado com a NF que veio (até 2026-12-17 era recusado com 422).",
       "Guarde o idSolicitacao: é o id que /api/refund/complete e /api/refund/sync pedem.",
       "handledBy = \"Bot\": entrega também um caso CANCELAMENTO (tratativa Reembolso) à fila e, com PLANILHAS=on, nas 6 marcas do Cosmos, grava a linha na planilha de cancelamento.",
+      "O responsável padrão da apice (decisão do usuário de 2026-12-22): o reembolso da apice nasce Pendente, com o \"Grok Bot\" de responsável da execução: é a automação que trata os casos da apice logo depois do registro. Na fila, isso vai numa atualização da execução (status_execucao Pendente, responsavel_execucao \"Grok Bot\") logo depois do caso, só quando a fila aceitou o caso. Com PLANILHAS=on, a linha sai com \"Pendente\" no Reembolso Feito e \"Grok Bot\" no Responsável Reembolso. O data.handledBy (quem pediu) não muda, nem o caso CANCELAMENTO do handledBy \"Bot\". A falha ao enfileirar a atualização vai ao log e não muda a resposta. A yenzah, a denavita e as outras marcas não mudam. A env RESPONSAVEL_PADRAO=off volta ao de antes sem deploy: o caso sai sem status nem responsável da execução.",
       "Planilhas das marcas (desde 2026-12-11): desligadas por padrão, porque as agentes deixaram de usá-las. O registro termina na fila, nenhuma planilha é lida nem gravada, e as respostas e os avisos de planilha (SHEET_WRITE_FAILED) não acontecem. Os códigos de contrato ficam: SHEETS_ERROR sem reason é a fila que recusou, e API_TIMEOUT é a fila incerta. A env PLANILHAS=on religa tudo sem deploy, e as regras de planilha desta rota voltam a valer.",
       "Com PLANILHAS=on, toda marca com planilha grava a pixKey na planilha; em toda marca, ela vai cifrada à fila (dado sensível: nunca vai em claro à fila nem ao log; a gobeaute não a lê e não a manda); na kokeshi ela vai no fim das Observações da linha, porque a planilha dela está deslocada. A planilha da apice, yenzah e denavita recebe fórmulas de prazo e SLA, e é daí que vem a variante \"sem as fórmulas\" do SHEET_WRITE_FAILED.",
       "Ordem nas sem Cosmos com planilha (ADR-018): chave Pix obrigatória que faltou (422) → configuração → dedup de 24 h, com a conferência no Data Mart junto (teto de 12 s; sem a NF no Data Mart, o metacampo da Shopify e a Intelipost ao vivo no mesmo teto) → com travaChargeback true, o chargeback do pedido (CHARGEBACK_EXISTS, em todas as 9 marcas Gobeaute) → pedido cancelado antes de faturar por fraude ou com chargeback (422) → pedido sem NF de venda, com a prova do Data Mart e as fontes de fora sem NF: registrado com a nota [SEM NF DE VENDA: PEDIDO NÃO FATURADO] (até 2026-12-17, 422; o pago e cancelado na Shopify sem remessa segue com a NF \"0\") → fila → planilha (só com PLANILHAS=on). A conferência nunca impede o registro: o que não deu para conferir fica com o valor que veio, e a nota com o motivo vai nas observações. As 6 marcas do Cosmos e a gobeaute não passam por ela.",
@@ -5917,6 +5922,7 @@ export const ENDPOINTS: Endpoint[] = [
       "cxhub/shared/lib/airflow/contrato.ts",
       "cxhub/shared/lib/sheets/gravarLinha.ts",
       "cxhub/shared/lib/sheets/formulas.ts",
+      "cxhub/shared/lib/execucaoPadrao.ts",
       "api/roteador.ts",
       "cxhub/__tests__/integration/api-refund-submit.test.ts",
       "cxhub/__tests__/integration/api-checagem-cruzada.test.ts",

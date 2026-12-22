@@ -904,6 +904,23 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
   - **O que mudou em `app/api/reenvio/existente/route.ts`:** lê o `tipo` e responde com `tipo` e `solicitacoes`; o
     `reenvios` de antes só no REENVIO (a trava de reenvio da Central de Tickets o lê).
   - Nenhum arquivo vindo do CX Hub mudou.
+- **O responsável padrão da Ápice (2026-12-22, decisão do usuário: "td que for gerado como reenvio/reembolso na apice,
+  planilha e metabase deve criar como responsável padrão o "Grok Bot" e status para ainda ser feito"):** a automação
+  da Ivna (o Grok Bot) trata os casos da Ápice logo depois do registro. O reenvio e o reembolso da Ápice nascem
+  Pendente com o "Grok Bot" de responsável da execução: na fila, numa atualização logo depois do caso, e, com
+  `PLANILHAS=on`, nas duas colunas da operação da linha. O "Responsável :" de quem pediu não muda, nem o caso
+  CANCELAMENTO do reembolso do Bot. `RESPONSAVEL_PADRAO=off` volta ao de antes sem deploy. As regras estão em
+  `docs/api.md` ("O responsável padrão da Ápice").
+  - **Novo `shared/lib/execucaoPadrao.ts`:** a marca, o nome e as colunas de cada fluxo (o Status do Reenvio e o
+    Responsável Reenvio; o Reembolso Feito, que é o status do reembolso da Ápice, e o Responsável Reembolso). O
+    `execucaoPadrao` devolve a atualização da fila, e o `valoresDaExecucaoPadrao` os valores por letra, tiradas do
+    `CABECALHO_ESPERADO`. Marca nova com padrão entra no `EXECUCAO_PADRAO`.
+  - **O que mudou em `modules/reenvios/actions/processResend.ts`:** o padrão é a execução que a fila leva quando nada
+    executou (nem o Cosmos, nem a nova tentativa da falha da tela, nem o Bling), pelo mesmo `entregarAFila`, e os
+    valores vão nos `valoresDaOperacao` da linha.
+  - **O que mudou em `modules/reembolsos/actions/processRefund.ts`:** o reembolso não mandava atualização da execução.
+    Agora, com o caso aceito pela fila (`enfileirado`) e fora da nova tentativa, o `enfileirarAtualizacao` leva o
+    padrão; a falha vai ao log e não muda a resposta. A linha ganha os `valoresDaOperacao`.
 
 ## Testes
 
@@ -1015,6 +1032,14 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
     primeiro caso confere o `tipo` e o `reenvios` igual ao `solicitacoes`; 3 casos novos do reembolso (o da fila que
     barra, sem o reenvio do mesmo pedido nem o campo `reenvios`; o cancelado na fila que não barra; maiúsculas e
     espaços) e 3 mensagens novas no caso dos 400 (o `CANCELAMENTO`, outro texto e o `tipo=` vazio).
+- O responsável padrão da Ápice (2026-12-22):
+  - novo `shared/execucaoPadrao.test.ts` (5 casos): a Ápice com Pendente e "Grok Bot", aceita pelo contrato da fila;
+    nenhuma outra marca com padrão; o `RESPONSAVEL_PADRAO=off` (com maiúsculas e espaços) e o `on`; as letras AF e AG
+    do reenvio e do reembolso;
+  - `reembolsos/processSemCosmos.test.ts`: 10 casos novos (o reenvio e o reembolso com o caso antes da atualização e
+    o mesmo id, o reembolso do Bot, as planilhas desligadas, a Yenzah e a Denavita sem padrão, a chave em `off`, a fila
+    incerta, a fila que recusa, a atualização que falha e o modo de teste), e 4 ajustados (o reembolso da Ápice agora
+    manda a atualização e leva AF e AG na linha).
 
 ## Atualizar para um commit novo do CX Hub
 

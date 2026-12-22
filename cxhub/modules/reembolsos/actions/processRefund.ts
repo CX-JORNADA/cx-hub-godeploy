@@ -14,6 +14,7 @@ import type { CancellationPayload } from '../../../shared/lib/cancellation/types
 import { NOTA_DO_CHARGEBACK_NAO_CONFERIDO, travaDoChargeback } from '../../../shared/lib/datamart/chargebackServer';
 import { conferirPedidoNoDataMart, prazoDaConferencia } from '../../../shared/lib/datamart/conferenciaServer';
 import { nfAusente, nfDoPedidoDoCosmos } from '../../../shared/lib/datamart/nfDaIntelipostServer';
+import { execucaoPadrao, valoresDaExecucaoPadrao } from '../../../shared/lib/execucaoPadrao';
 import {
     atualizacaoDoCaso,
     enfileirarAtualizacao,
@@ -261,6 +262,14 @@ export async function processRefund(
     const fila = anterior
         ? await enfileirarAtualizacao(anterior.idSolicitacao, atualizacaoDoCaso(casos[0], { status_execucao: 'Pendente', responsavel_execucao: '' }), prazoFila)
         : await enfileirarCasos(casos, prazoFila);
+    // O responsável padrão (2026-12-22, `execucaoPadrao.ts`): na Ápice, o reembolso novo nasce Pendente com o "Grok Bot",
+    // para a automação da Ivna o tratar logo depois. A atualização vai logo depois do caso, e o lote a leva depois dele.
+    const padrao = anterior ? null : execucaoPadrao(brand);
+    if (padrao && fila.status === 'enfileirado') {
+        const marcado = await enfileirarAtualizacao(idReembolso, padrao, prazoFila);
+        // O caso entrou sem o status: a linha leva o responsável padrão, e o log da fila, a atualização.
+        if (marcado.status !== 'enfileirado') console.error(`${LOG} ${idReembolso}: o reembolso entrou na fila sem o responsável padrão (${marcado.motivo})`);
+    }
     // Fila recusou: com certeza nada foi guardado, e a planilha também fica de fora (o agente pode repetir). Com a trava,
     // a linha vai assim mesmo e é o único registro (a resposta diz para não repetir, como na fila incerta).
     if (fila.status === 'recusado' && (!registrarFalha || !comPlanilha)) {
@@ -301,6 +310,8 @@ export async function processRefund(
             ...linhaDoReembolso(brand, dados, idReembolso, criadoEm),
             // A nova tentativa reescreve a linha da anterior e limpa o status de sem execução.
             ...(anterior ? { sobrescrever: true, valoresPorCabecalho: statusNaPlanilha(brand, '') } : {}),
+            // Na Ápice, o "Pendente" e o "Grok Bot" no Reembolso Feito e no Responsável Reembolso, junto com as fórmulas.
+            ...(padrao ? { valoresDaOperacao: valoresDaExecucaoPadrao('reembolso', brand) } : {}),
         },
     ];
     const carimbo = formatarCarimboSP(agora);

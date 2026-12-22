@@ -431,6 +431,12 @@ const GUIA_HTML = `
         sai, a resposta é <code>SUCCESS</code> com <code>sentToAPI: true</code>. O reenvio que o Bling ainda não aceita,
         porque a NFD não foi autorizada, fica pendente (<code>SUCCESS_SHEETS_ONLY</code>, com a mensagem pedindo para não
         criar à mão), e o cron termina o reenvio em até 24 h, sem pedir outra NFD. Outra solicitação do mesmo pedido enquanto o Bling trabalha volta <code>DUPLICATE_RESEND</code>.</td></tr>
+      <tr><td>Reenvio e reembolso da Ápice (<code>/api/sheets/append</code>, <code>/api/refund/submit</code> e o bot,
+        desde 22/12/2026)</td><td>O caso nasce <strong>Pendente</strong>, com o <strong>Grok Bot</strong> de responsável
+        da execução: é a automação que trata os casos da Ápice logo depois do registro. Na fila, isso vai numa
+        atualização logo depois do caso; com <code>PLANILHAS=on</code>, a linha sai com os dois valores (o Status do
+        Reenvio e o Responsável Reenvio; o Reembolso Feito e o Responsável Reembolso). O responsável de quem pediu não
+        muda, e as respostas também não. <code>RESPONSAVEL_PADRAO=off</code> volta ao de antes, sem deploy.</td></tr>
       <tr><td>Reenvio e reembolso da Ápice, Yenzah e Denavita (<code>/api/sheets/append</code>, <code>/api/refund/submit</code>
         e o bot)</td><td>O servidor confere o pedido no <strong>Data Mart</strong> (ADR-018). A NF de venda, o CD de origem e
         o valor da NF de reenvio vêm de lá, no lugar dos que vieram. O Data Mart recebe a NF cerca de 1 h depois da
