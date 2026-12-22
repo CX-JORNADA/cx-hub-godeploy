@@ -713,15 +713,10 @@ describe('POST /api/reenvio/bot — execução do reenvio no Cosmos', () => {
     // duas janelas entram na reserva, senão o pior caso passaria do `maxDuration` — que a plataforma cobra matando o
     // handler, justamente no trecho que garante a linha.
 
-    it('34. o prazo da fila é agora + JANELA_FILA_MS: as duas tentativas da entrega', async () => {
-        const antes = Date.now();
-
+    it('34. a rota não fixa o prazo da fila: ele conta de quando a entrega começa, depois do Cosmos (2026-12-22)', async () => {
         await post(REAL_BODY);
 
-        const { prazoFila } = postado() as unknown as { prazoFila?: number };
-        expect(typeof prazoFila, 'a rota não passou o prazo da fila ao transporte').toBe('number');
-        expect(prazoFila as number).toBeGreaterThanOrEqual(antes + JANELA_FILA_MS);
-        expect(prazoFila as number).toBeLessThanOrEqual(Date.now() + JANELA_FILA_MS);
+        expect(postado()).not.toHaveProperty('prazoFila');
     });
 
     it('35. a fila e a planilha entram nas duas contas do bot: com TIMEOUT enorme, o transporte recebe exatamente o teto derivado (44 250 ms)', async () => {

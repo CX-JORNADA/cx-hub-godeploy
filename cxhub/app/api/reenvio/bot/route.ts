@@ -24,7 +24,7 @@ import { postResendWebhook } from '../../../../modules/reenvios/actions/postRese
 import { JANELA_ROTA_DADOS_MS, marcasDoBot } from '../../../../modules/reenvios/actions/marcasDoBot';
 import { buildBotResendData, stripAutomation } from '../../../../modules/reenvios/actions/buildBotResendData';
 import { resolvePartialReshipment } from '../../../../modules/reenvios/actions/resolvePartialReshipment';
-import { JANELA_FILA_MS, prazoDaFila } from '../../../../shared/lib/fila/index';
+import { JANELA_FILA_MS } from '../../../../shared/lib/fila/index';
 import { FOLGA_HANDLER_MS } from '../../../../shared/lib/backendDireto';
 import { JANELA_PLANILHA_MS } from '../../../../shared/lib/sheets/gravarLinha';
 import { getCosmosServiceToken, fetchNormalizedCosmosOrder } from '../../../../shared/lib/cosmos/server';
@@ -105,6 +105,9 @@ async function avisar(ctx: AlertContext): Promise<void> {
  * A postagem entrega o caso à fila do Metabase (até `JANELA_FILA_MS`, ADR-012) e depois grava a linha na planilha
  * (ADR-010); o orçamento abaixo desconta as duas janelas, e a consulta à rota dados que vem antes de tudo
  * (`JANELA_ROTA_DADOS_MS`, ADR-015).
+ *
+ * O prazo da fila começa quando a entrega começa (o padrão do `processResend`), nunca aqui (2026-12-22): fixado antes da
+ * postagem, os 16 s venciam enquanto o Bling criava o reenvio, e o caso ficava sem registro.
  */
 export const maxDuration = 150;
 
@@ -381,7 +384,6 @@ async function postarSemAutomacao(input: {
         timeoutMs: tetoWebhookBot(),
         // O `requestId` é o id do caso: casa o caso da fila com o card do Chat e o log da Vercel.
         idSolicitacao: requestId,
-        prazoFila: prazoDaFila(),
         // Na Denavita e na Gobeaute, o registro sem automação também não vai ao Bling (INV-05): a operação faz.
         foraDoBling: 'o bot não confirmou o pedido na Shopify',
     });
@@ -666,7 +668,6 @@ async function registrarMarcaSemCosmos(input: {
         travaChargeback,
         timeoutMs: tetoWebhookBot(),
         idSolicitacao: requestId,
-        prazoFila: prazoDaFila(),
         emNomeDe: input.emNomeDe,
         shopifyOrderId: idDaShopify(busca.pedido.id),
         prazoDoBling: Date.now() + 2 * tetoWebhookBot(),
@@ -969,7 +970,6 @@ export async function POST(request: NextRequest): Promise<NextResponse<SheetsApp
             esperaDeSaldo: pedeEsperaDeSaldo(body),
             timeoutMs: tetoWebhookBot(),
             idSolicitacao: requestId,
-            prazoFila: prazoDaFila(),
         });
         // O pedido com chargeback (a trava, 2026-12-04): nada foi gravado, e a resposta é só ela (sem itens nem prévia).
         if (result.code === 'CHARGEBACK_EXISTS') return NextResponse.json(result, { status });

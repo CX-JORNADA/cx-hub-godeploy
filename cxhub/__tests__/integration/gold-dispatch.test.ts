@@ -144,7 +144,7 @@ describe('nada é agendado para depois da resposta', () => {
         expect(processResend).toHaveBeenCalledTimes(1);
         const entrada = vi.mocked(processResend).mock.calls[0][0];
         expect(entrada.idSolicitacao).toMatch(UUID);
-        expect(typeof entrada.prazoFila).toBe('number');
+        expect(entrada.prazoFila).toBeUndefined();
         expect(after).not.toHaveBeenCalled();
         expect(global.fetch).not.toHaveBeenCalled();
     });

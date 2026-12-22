@@ -49,8 +49,8 @@ export interface PostResendWebhookInput {
     confirmarNoCosmosMs?: number;
     /**
      * O id do caso e o instante-limite da entrega à fila do Metabase (ADR-012). O bot passa o `requestId` (que casa
-     * com o card do Chat e o log) e um prazo que cabe no `maxDuration` dele; a tela não passa nada (id gerado,
-     * `prazoDaFila()`).
+     * com o card do Chat e o log); a tela, nada (id gerado). O prazo nenhum dos dois passa desde 2026-12-22: ele conta de
+     * quando a entrega começa (`prazoDaFila()` no `processResend`), depois do Cosmos ou do Bling.
      */
     idSolicitacao?: string;
     prazoFila?: number;

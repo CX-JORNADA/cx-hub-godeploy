@@ -936,6 +936,13 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
     (`chargebackServer.ts`, só o comentário mudou) roda para ela.
   - **O que mudou em `shared/lib/shopify/cd-utils.ts`:** o CD de origem da BN Cachos é sempre ES (todos os envios dela
     na Intelipost saem de Serra, ES).
+- **O prazo da fila do bot começa na entrega (2026-12-22):** a rota do bot fixava o `prazoFila` (16 s) antes da postagem,
+  e a etapa do Bling (de 14 a 30 s) o consumia inteiro. O reenvio saía e o caso ficava sem registro, com
+  `RECORD_UNAVAILABLE` "sem tempo para entregar à fila". Foram 4 da Denavita: SH436675DN, SH440951DN, SH445041DN e
+  SH426881DN.
+  - **O que mudou em `app/api/reenvio/bot/route.ts`:** nenhuma das três postagens passa o `prazoFila`. Vale o padrão do
+    `processResend`, contado de quando a entrega começa. O orçamento não muda: a `JANELA_FILA_MS` já estava na reserva.
+  - Em `modules/reenvios/actions/postResendWebhook.ts`, só o comentário.
 
 ## Testes
 
@@ -1062,6 +1069,9 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
     `reenvios/marcasDoBot.test.ts` (11) e `shared/cdUtils.test.ts` (sempre ES);
   - fora do `cxhub/`: `testes/fila.test.ts` (a fila aceita `bncachos` e recusa `bn_cachos`) e
     `backoffice/testes/api.test.ts` (o filtro `BN`).
+- O prazo da fila do bot (2026-12-22): um caso novo em `reenvios/processResendNoBling.test.ts` (o prazo começa depois do
+  Bling), e 3 ajustados, que agora exigem a rota sem o `prazoFila` (`integration/api-reenvio-bot-cosmos.test.ts`,
+  `integration/api-reenvio-bot-sem-cosmos.test.ts` e `integration/gold-dispatch.test.ts`).
 
 ## Atualizar para um commit novo do CX Hub
 

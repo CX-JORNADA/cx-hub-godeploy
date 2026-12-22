@@ -110,6 +110,15 @@ describe('processResend — reenvio no Bling', () => {
         expect(bling).not.toHaveBeenCalled();
     });
 
+    it('o prazo da fila só começa depois do Bling: a etapa lenta não consome o tempo do registro (2026-12-22)', async () => {
+        await processResend(BASE);
+
+        const [fimDoBling] = bling.mock.invocationCallOrder;
+        const [inicioDoPrazo] = vi.mocked(prazoDaFila).mock.invocationCallOrder;
+        expect(inicioDoPrazo).toBeGreaterThan(fimDoBling);
+        expect(enfileirar.mock.calls[0][1]).toBe(1_900_000_000_000);
+    });
+
     it('criado: SUCCESS executado, o caso com automação e Realizado, a linha com o checkbox e a nota', async () => {
         const { body, status } = await processResend({ ...BASE, prazoDoBling: 123, shopifyOrderId: '42' });
 

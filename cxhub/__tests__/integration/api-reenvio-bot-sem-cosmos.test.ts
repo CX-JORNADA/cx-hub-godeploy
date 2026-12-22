@@ -230,6 +230,8 @@ describe('POST /api/reenvio/bot — marca sem Cosmos', () => {
         expect(enviado.foraDoBling).toBeUndefined();
         // A segunda postagem que o orçamento reserva nunca acontece na marca sem Cosmos: o Bling usa esse tempo.
         expect(enviado.prazoDoBling).toBeGreaterThanOrEqual(antes + 2 * (enviado.timeoutMs as number));
+        // O prazo da fila fixado aqui vencia durante o Bling, e o reenvio saía sem registro (2026-12-22, SH426881DN).
+        expect(enviado).not.toHaveProperty('prazoFila');
     });
 
     it('o registro que degradou (pedido não achado) não vai ao Bling', async () => {

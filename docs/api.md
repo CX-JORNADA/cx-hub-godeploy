@@ -720,6 +720,8 @@ quer dizer "registrado, não repita", e o chamador depende disso.
       Depois disso, a solicitação é registrada pendente, e o cron do lote termina o reenvio;
     - vale para a tela e para o bot. O `X-On-Behalf-Of` é o `x-usuario-email` ou, sem ele, o
       `x-godeploy-user-email` do gateway (no bot, o dono da `gdk_`).
+  - **O registro depois do Bling (2026-12-22):** os 16 s da entrega à fila contam de quando ela começa. Até a v62, o bot
+    os contava desde antes do Bling, e a etapa com mais de ~15 s deixava o reenvio criado e sem registro.
   - **Na dúvida, não cria:**
     - a busca vem sempre antes. Ela diz se a NFD já existe (e não emite outra) e quantos reenvios o pedido tem;
     - **a NFD é pedida uma vez só por solicitação (decisão do usuário, 2026-12-09):** o pedido fica anotado no `env.DB`
