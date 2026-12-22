@@ -408,6 +408,29 @@ describe("gobeaute, o site multimarca", () => {
   });
 });
 
+// A BN Cachos entrou como a Gobeaute em 2026-12-22: sem Cosmos, sem planilha, pedido SH{n}BN, só registra.
+describe("bncachos, a BN Cachos", () => {
+  it.each(["REENVIO", "REEMBOLSO"])("%s: POST /casos aceita, lê pela marca e vai ao conf como veio", async tipo => {
+    const a = await criarAmbiente();
+    const c1 = caso({ tipo, marca: "bncachos", numero_pedido: "SH40133BN" });
+    const r = await a.fila("POST", "/api/v1/casos", { casos: [c1] });
+    expect(r.status).toBe(200);
+    expect(r.json).toEqual({ code: "ENFILEIRADO", ids: [c1.id_solicitacao] });
+
+    const lidos = await a.fila("GET", `/api/v1/casos?tipo=${tipo}&marca=bncachos&pedido=40133`);
+    expect(lidos.json.casos.map((x: { id_solicitacao: string }) => x.id_solicitacao)).toEqual([c1.id_solicitacao]);
+
+    await a.lote();
+    expect(a.airflow.ultimo()[1].conf.casos).toEqual([c1]);
+  });
+
+  it("a grafia do Data Mart (bn_cachos) não é a marca: a fila recusa", async () => {
+    const a = await criarAmbiente();
+    const r = await a.fila("POST", "/api/v1/casos", { casos: [caso({ tipo: "REENVIO", marca: "bn_cachos", numero_pedido: "SH40133BN" })] });
+    expect(r.status).toBe(400);
+  });
+});
+
 // A etapa extra da rodada é a parte do backoffice (fila única: backoffice/ORIGEM.md). Aqui, um falso no lugar dela; o
 // ciclo inteiro com a de verdade está em backoffice/testes/lote.test.ts.
 describe("a etapa extra da rodada (posRodada: no app, a do backoffice)", () => {

@@ -1,6 +1,7 @@
 // As marcas do CX Hub e a sigla de cada uma na gold.fct_reenvio_reembolso_gobeaute. O filtro é pela sigla: a coluna
 // `marca` tem acento e apóstrofo ("Barbour's", "Auá"). As siglas são as do SIGLA_DA_MARCA do CX Hub
-// (shared/lib/airflow/gold.ts): Denavita é DV (a sigla da base consolidada, embora o pedido seja ...DN) e Gobeaute, GB.
+// (shared/lib/airflow/gold.ts): Denavita é DV (a sigla da base consolidada, embora o pedido seja ...DN), Gobeaute, GB, e
+// BN Cachos, BN (2026-12-22).
 
 export const MARCAS = [
   { sigla: "LE", nome: "Lescent" },
@@ -13,6 +14,7 @@ export const MARCAS = [
   { sigla: "YE", nome: "Yenzah" },
   { sigla: "DV", nome: "Denavita" },
   { sigla: "GB", nome: "Gobeaute" },
+  { sigla: "BN", nome: "BN Cachos" },
 ] as const;
 
 export type Sigla = (typeof MARCAS)[number]["sigla"];

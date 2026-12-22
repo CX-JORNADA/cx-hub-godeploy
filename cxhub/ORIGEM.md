@@ -921,6 +921,21 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
   - **O que mudou em `modules/reembolsos/actions/processRefund.ts`:** o reembolso não mandava atualização da execução.
     Agora, com o caso aceito pela fila (`enfileirado`) e fora da nova tentativa, o `enfileirarAtualizacao` leva o
     padrão; a falha vai ao log e não muda a resposta. A linha ganha os `valoresDaOperacao`.
+- **A BN Cachos, a 11ª marca (2026-12-22, decisão do usuário):** entra como a Gobeaute (sem Cosmos, sem planilha, sem a
+  conferência no Data Mart, sem reenvio no Bling): o reenvio e o reembolso são só registrados, e a operação executa. O
+  pedido é `SH{n}BN`, do gateway da Shopify (loja `bncachos`) e do Data Mart (`bn_cachos`). As regras e o que foi
+  conferido estão em `docs/api.md` ("A BN Cachos").
+  - **O que mudou em `shared/lib/constants.ts`:** `bncachos` em `MarcaSemCosmos`, `MARCAS_SEM_COSMOS`,
+    `MarcaSemPlanilha`, `MARCAS_SEM_PLANILHA`, `SUFIXO_DO_PEDIDO` (`BN`) e nos dois mapas do nome ("BN Cachos"). Por
+    tabela, ela entra na `VALID_RESEND_BRANDS`, na `MarcaNoGateway` e no `ehMarcaCxHub`, e fica fora da
+    `MarcaSemCosmosComPlanilha` (conferência, Pix, layout) e da `MARCAS_NO_BLING`.
+  - **O que mudou em `shared/lib/airflow/contrato.ts` e `gold.ts`:** a marca no contrato da DAG e a sigla `BN` da gold.
+  - **O que mudou em `shared/lib/pedido/numeroDaLoja.ts`:** a sigla `BN` do pedido na loja.
+  - **O que mudou em `shared/lib/datamart/pedidoDaShopifyServer.ts`:** `bncachos` → `bn_cachos` no
+    `MARCA_NO_DATA_MART`. Com isso, o pedido de mais de 60 dias vem do Data Mart, e a trava do chargeback
+    (`chargebackServer.ts`, só o comentário mudou) roda para ela.
+  - **O que mudou em `shared/lib/shopify/cd-utils.ts`:** o CD de origem da BN Cachos é sempre ES (todos os envios dela
+    na Intelipost saem de Serra, ES).
 
 ## Testes
 
@@ -1040,6 +1055,13 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
     o mesmo id, o reembolso do Bot, as planilhas desligadas, a Yenzah e a Denavita sem padrão, a chave em `off`, a fila
     incerta, a fila que recusa, a atualização que falha e o modo de teste), e 4 ajustados (o reembolso da Ápice agora
     manda a atualização e leva AF e AG na linha).
+- A BN Cachos (2026-12-22):
+  - `shared/brandToOrgId.test.ts`: as 5 sem Cosmos, o nome "BN Cachos", o sufixo `BN`, e um caso novo (sem Cosmos, sem
+    planilha, sem a conferência);
+  - `integration/api-marcas-sem-cosmos.test.ts` (as 11 marcas, e o `/api/sheets/append` com `bncachos`),
+    `reenvios/marcasDoBot.test.ts` (11) e `shared/cdUtils.test.ts` (sempre ES);
+  - fora do `cxhub/`: `testes/fila.test.ts` (a fila aceita `bncachos` e recusa `bn_cachos`) e
+    `backoffice/testes/api.test.ts` (o filtro `BN`).
 
 ## Atualizar para um commit novo do CX Hub
 

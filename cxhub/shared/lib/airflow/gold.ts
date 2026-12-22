@@ -9,7 +9,8 @@ export const TABELA_GOLD = 'gold.fct_reenvio_reembolso_gobeaute';
  *
  * As marcas sem Cosmos (ADR-013) usam a sigla **da base consolidada**, que é como a DAG junta o histórico do Supabase:
  * a Denavita é `DV` na base, embora o sufixo do pedido seja `DN`. A Gobeaute (o site multimarca, ADR-014) é `GB`, a
- * sigla proposta para a DAG — a confirmar quando a DAG a aceitar.
+ * sigla proposta para a DAG — a confirmar quando a DAG a aceitar. A BN Cachos é `BN` (2026-12-22), a mesma do pedido
+ * (`SH{n}BN`), pedida à DAG e ao dbt junto com a marca.
  */
 export const SIGLA_DA_MARCA: Record<MarcaCxHub, string> = {
     lescent: 'LE',
@@ -22,4 +23,5 @@ export const SIGLA_DA_MARCA: Record<MarcaCxHub, string> = {
     yenzah: 'YE',
     denavita: 'DV',
     gobeaute: 'GB',
+    bncachos: 'BN',
 };

@@ -424,6 +424,12 @@ const GUIA_HTML = `
         enxerga os <strong>últimos 60 dias</strong>. O pedido que ele não acha, ou com ele fora do ar, vem do
         <strong>Data Mart</strong>, no mesmo formato. Na Vercel, o das sem Cosmos voltava como não encontrado. A Gobeaute
         não está no Data Mart e continua com o limite.</td></tr>
+      <tr><td>A BN Cachos (<code>bncachos</code>, desde 22/12/2026)</td><td>Entra como a Gobeaute: <strong>sem Cosmos,
+        sem planilha e sem conferência no Data Mart</strong>, e o reenvio e o reembolso são <strong>só registrados</strong>
+        na fila (a operação executa; nada vai ao Bling). O pedido é <code>SH{n}BN</code>, lido pelo gateway da Shopify e,
+        depois de 60 dias, pelo Data Mart. O CD de origem é sempre <strong>ES</strong>, e a sigla na gold é
+        <code>BN</code>. O bot só a aceita quando a rota dados a lista no reenvio. O
+        <code>travaChargeback</code> vale para ela, porque ela está no Data Mart.</td></tr>
       <tr><td>Reenvio da Denavita e da Gobeaute (<code>/api/sheets/append</code> e o bot)</td><td>Com
         <code>REENVIO_NO_BLING=on</code> (desligado por padrão), o reenvio é <strong>criado no Bling</strong> pelo app
         bling-resender: a NFD de devolução e o pedido de reenvio, em nome do <code>x-usuario-email</code>. A NFD é pedida
@@ -565,7 +571,7 @@ const GUIA_HTML = `
       <tr><td>Pedido com chargeback (<code>travaChargeback</code>, reenvio, bot e reembolso)</td><td>Com
         <code>"travaChargeback": true</code> no corpo, o pedido com chargeback aberto pela operadora do cartão não ganha reenvio
         nem reembolso: <code>CHARGEBACK_EXISTS</code> com <span class="status s2xx">200</span>, depois do dedup e sem gravar
-        nada (o dinheiro volta à cliente pela contestação). Só nas 9 marcas Gobeaute. Com o Data Mart fora ou lento, não barra:
+        nada (o dinheiro volta à cliente pela contestação). Só nas marcas do Data Mart (as 9 Gobeaute e a BN Cachos). Com o Data Mart fora ou lento, não barra:
         registra, com a nota <code>[CHARGEBACK NÃO CONFERIDO: DATA MART SEM RESPOSTA]</code>. Quem não manda a flag segue como
         antes.</td></tr>
       <tr><td>Listas do formulário (rota dados)</td><td>O <code>/api/resend/data</code> e as marcas do bot leem de uma cache no

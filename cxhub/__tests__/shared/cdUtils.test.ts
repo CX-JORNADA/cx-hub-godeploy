@@ -82,6 +82,12 @@ describe('resolveCdOrigem', () => {
         });
     });
 
+    describe('bncachos', () => {
+        it.each(['SP', 'RJ', 'DF', 'ES', ''])('%s → ES (tudo sai de Serra, ES)', (uf) => {
+            expect(resolveCdOrigem(uf, 'bncachos')).toBe('ES');
+        });
+    });
+
     describe('UF vazia', () => {
         it('string vazia → "-"', () => {
             expect(resolveCdOrigem('', 'lescent')).toBe('-');

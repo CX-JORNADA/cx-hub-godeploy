@@ -69,6 +69,6 @@ describe('marcasDoBot', () => {
         const { marcas } = await marcasDoBot();
         marcas.pop();
 
-        expect(VALID_RESEND_BRANDS).toHaveLength(10);
+        expect(VALID_RESEND_BRANDS).toHaveLength(11);
     });
 });

@@ -37,9 +37,9 @@ const PERMITIDOS_NA_ATUALIZACAO = new Set([...IDENTIDADE, ...CAMPOS_CASO, ...CAM
 const TIPOS = ['REENVIO', 'REEMBOLSO', 'CANCELAMENTO'];
 /**
  * As marcas sem Cosmos (ADR-013) e a Gobeaute (ADR-014) dependem de a DAG, a fila e o `rota-dados-cxhub` as aceitarem
- * antes do deploy.
+ * antes do deploy. A `bncachos` (2026-12-22) também: a versão do app que a aceita só sobe depois da DAG.
  */
-const MARCAS = ['lescent', 'kokeshi', 'bysamia', 'aua', 'barbours', 'rituaria', 'apice', 'yenzah', 'denavita', 'gobeaute'];
+const MARCAS = ['lescent', 'kokeshi', 'bysamia', 'aua', 'barbours', 'rituaria', 'apice', 'yenzah', 'denavita', 'gobeaute', 'bncachos'];
 /** A DAG compara sem maiúscula, acento e espaço a mais (`status_canonico` no extract.py). */
 const STATUS_EXECUCAO = ['realizado', 'cancelado', 'pendente', 'realizado com pendencia', 'no prazo'];
 const statusCanonico = (valor: unknown) =>

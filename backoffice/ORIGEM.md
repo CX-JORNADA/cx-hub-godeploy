@@ -114,6 +114,10 @@ As regras de negócio estão no `CLAUDE.md` e no `README.md` de lá, e continuam
   gold é DV) levava "Marca desconhecida: DN". Aqui o `siglaDoFiltro` aceita também DN, KS e LC, os finais de pedido que
   não são a sigla (Denavita DV, Kokeshi KO, Lescent LE), sem diferenciar maiúsculas. O que não é nenhum dos dois segue
   com o 400. Teste em `testes/api.test.ts`.
+- **A BN Cachos** (`shared/marcas.ts`, `servidor/raw.ts`, `servidor/pedido.ts`, 2026-12-22, decisão do usuário). A
+  11ª marca, como a Gobeaute: sigla `BN` na gold (é também o final do pedido, `SH{n}BN`), nome "BN Cachos" e ERP Bling
+  na raw remontada, as mesmas regras pedidas ao dbt junto com a DAG. Diferente da Gobeaute, ela está no Data Mart: o
+  pedido do drawer vem da loja `bn_cachos` (`LOJA_DA_SIGLA`). Teste em `testes/api.test.ts` (o filtro `BN`).
 
 ## Testes
 

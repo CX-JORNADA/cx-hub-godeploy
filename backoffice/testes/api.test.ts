@@ -79,12 +79,15 @@ describe("lista", () => {
       linhaGold({ chave_unica: "cxhub|dv", tipo: "REENVIO", sigla: "DV", marca: "Denavita", numero_pedido: "SH433192DN" }),
       linhaGold({ chave_unica: "cxhub|ko", tipo: "REENVIO", sigla: "KO", marca: "Kokeshi", numero_pedido: "SH1885632KS" }),
       linhaGold({ chave_unica: "cxhub|le", tipo: "REENVIO", sigla: "LE", numero_pedido: "SH5001LC" }),
+      linhaGold({ chave_unica: "cxhub|bn", tipo: "REENVIO", sigla: "BN", marca: "BN Cachos", numero_pedido: "SH40133BN" }),
     );
     const chaves = async (q: string) => {
       const r = await lista(a, q);
       expect(r.status).toBe(200);
       return r.json.itens.map((x: { chave_unica: string }) => x.chave_unica);
     };
+    // A BN Cachos (2026-12-22): a sigla da gold é o próprio final do pedido.
+    expect(await chaves("tipo=REENVIO&marca=BN")).toEqual(["cxhub|bn"]);
     expect(await chaves("tipo=REENVIO&marca=DN")).toEqual(["cxhub|dv"]);
     expect(await chaves("tipo=REENVIO&marca=dv")).toEqual(["cxhub|dv"]);
     expect(await chaves("tipo=REENVIO&marca=KS")).toEqual(["cxhub|ko"]);

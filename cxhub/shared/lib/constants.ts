@@ -32,19 +32,25 @@ export type SupportedBrand = 'lescent' | 'kokeshi' | 'bysamia' | 'aua' | 'barbou
  *
  * A `gobeaute` é o site multimarca (www.gobeaute.com.br): uma loja Shopify com produtos de várias marcas, registrada
  * como marca própria, **sem planilha** (ADR-014) — ver `MarcaComPlanilha`.
+ *
+ * A `bncachos` (BN Cachos, decisão deste app em 2026-12-22) entra como a Gobeaute: sem Cosmos, sem planilha, sem
+ * conferência no Data Mart e sem reenvio no Bling. O pedido (`SH{n}BN`, desde 26/11/2026) vem do gateway da Shopify
+ * (loja `bncachos`) e do Data Mart (`bn_cachos`), e o reenvio e o reembolso só são registrados na fila: a operação
+ * executa.
  */
-export type MarcaSemCosmos = 'apice' | 'yenzah' | 'denavita' | 'gobeaute';
+export type MarcaSemCosmos = 'apice' | 'yenzah' | 'denavita' | 'gobeaute' | 'bncachos';
 
 /** Toda marca que o CX Hub registra: as do Cosmos e as sem Cosmos. */
 export type MarcaCxHub = SupportedBrand | MarcaSemCosmos;
 
-export const MARCAS_SEM_COSMOS: readonly MarcaSemCosmos[] = ['apice', 'yenzah', 'denavita', 'gobeaute'];
+export const MARCAS_SEM_COSMOS: readonly MarcaSemCosmos[] = ['apice', 'yenzah', 'denavita', 'gobeaute', 'bncachos'];
 
 /**
  * As marcas **sem planilha** (ADR-014): o registro é só a fila do Metabase, e o acompanhamento é pela lista do CX Hub
- * e pelo Metabase. Exceção deliberada à regra de que a fila e a planilha andam juntas (ADR-010).
+ * e pelo Metabase. Exceção deliberada à regra de que a fila e a planilha andam juntas (ADR-010). A BN Cachos entrou
+ * assim em 2026-12-22.
  */
-export type MarcaSemPlanilha = 'gobeaute';
+export type MarcaSemPlanilha = 'gobeaute' | 'bncachos';
 
 /** As marcas cuja solicitação também vai para a planilha da marca (ADR-010): todas, menos as sem planilha. */
 export type MarcaComPlanilha = Exclude<MarcaCxHub, MarcaSemPlanilha>;
@@ -52,7 +58,7 @@ export type MarcaComPlanilha = Exclude<MarcaCxHub, MarcaSemPlanilha>;
 /** As marcas sem Cosmos que têm planilha (ADR-013): Ápice, Yenzah e Denavita, com layout, Pix e prazo próprios. */
 export type MarcaSemCosmosComPlanilha = Exclude<MarcaSemCosmos, MarcaSemPlanilha>;
 
-const MARCAS_SEM_PLANILHA: readonly MarcaSemPlanilha[] = ['gobeaute'];
+const MARCAS_SEM_PLANILHA: readonly MarcaSemPlanilha[] = ['gobeaute', 'bncachos'];
 
 /** Ápice, Yenzah e Denavita: as sem Cosmos com planilha, layout e chave Pix próprios (ADR-013). */
 export const MARCAS_SEM_COSMOS_COM_PLANILHA: readonly MarcaSemCosmosComPlanilha[] = ['apice', 'yenzah', 'denavita'];
@@ -88,13 +94,15 @@ export function temPlanilha(marca: string): marca is MarcaComPlanilha {
 /**
  * O sufixo do número do pedido na Shopify (`SH{n}{sufixo}`). A Ápice usa `SH{n}AP` desde 16/09/2026 e `#n` antes
  * disso; a Denavita tem histórico com `#n`. A Denavita é `DN` no pedido, mas `DV` na base consolidada (a sigla da
- * gold fica em `SIGLA_DA_MARCA`). A Gobeaute é `SH{n}GB` desde o primeiro pedido (`SH1001GB`, 2026-11).
+ * gold fica em `SIGLA_DA_MARCA`). A Gobeaute é `SH{n}GB` desde o primeiro pedido (`SH1001GB`, 2026-11). A BN Cachos é
+ * `SH{n}BN` (conferido no Data Mart em 2026-12-21: `SH40133BN`).
  */
 export const SUFIXO_DO_PEDIDO: Record<MarcaSemCosmos, string> = {
     apice: 'AP',
     yenzah: 'YE',
     denavita: 'DN',
     gobeaute: 'GB',
+    bncachos: 'BN',
 };
 
 /**
@@ -140,6 +148,7 @@ export const BRAND_DISPLAY_MAP: Record<string, MarcaCxHub> = {
     'Yenzah': 'yenzah',
     'Denavita': 'denavita',
     'Gobeaute': 'gobeaute',
+    'BN Cachos': 'bncachos',
 };
 
 /** UF abbreviation → full state name (payload da logística; o "Rio de Janeiro (RJ)" das planilhas das marcas sem Cosmos) */
@@ -185,4 +194,5 @@ export const BRAND_API_TO_DISPLAY: Record<string, string> = {
     'yenzah': 'Yenzah',
     'denavita': 'Denavita',
     'gobeaute': 'Gobeaute',
+    'bncachos': 'BN Cachos',
 };

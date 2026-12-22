@@ -38,13 +38,14 @@ afterEach(() => {
 });
 
 describe('portas de registro', () => {
-    it('as marcas de reenvio do código são as 6 do Cosmos e as 4 sem Cosmos (a tela e a reserva do bot)', () => {
+    it('as marcas de reenvio do código são as 6 do Cosmos e as 5 sem Cosmos (a tela e a reserva do bot)', () => {
         expect(VALID_RESEND_BRANDS).toEqual([
             'lescent', 'kokeshi', 'bysamia', 'aua', 'barbours', 'rituaria', 'apice', 'yenzah', 'denavita', 'gobeaute',
+            'bncachos',
         ]);
     });
 
-    it.each(['apice', 'yenzah', 'denavita', 'gobeaute'])('POST /api/sheets/append aceita %s e repassa ao processResend', async (brand) => {
+    it.each(['apice', 'yenzah', 'denavita', 'gobeaute', 'bncachos'])('POST /api/sheets/append aceita %s e repassa ao processResend', async (brand) => {
         const res = await postarReenvioDaTela(createRequest('http://localhost/api/sheets/append', {
             method: 'POST', body: { brand, data: RESEND_DATA, token: 'tk' },
         }));

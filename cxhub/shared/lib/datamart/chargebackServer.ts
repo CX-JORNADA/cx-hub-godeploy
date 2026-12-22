@@ -10,7 +10,8 @@ import { sqlDoChargebackDoPedido } from './pedidoServer';
  * contestação: reenviar ou reembolsar pagaria duas vezes. Vale para qualquer motivo e qualquer situação do chargeback.
  *
  * Só roda para quem pede, com `"travaChargeback": true` (`pedeTravaChargeback`, em `api/checagemCruzada.ts`), e só nas
- * 9 marcas Gobeaute do Data Mart: a `gobeaute` (o site multimarca) não está lá.
+ * marcas do Data Mart (`MARCA_NO_DATA_MART`: as 9 Gobeaute e, desde 2026-12-22, a BN Cachos): a `gobeaute` (o site
+ * multimarca) não está lá.
  *
  * ⚠️ Server-only (lê a `METABASE_API_KEY`). **Nunca lança, e nunca segura o envio:** o Data Mart fora, lento
  * (`TETO_DA_TRAVA_MS`) ou o número que não dá para ler não barram. Voltam `nao_conferido`, e a linha segue com a nota
@@ -35,7 +36,7 @@ const OPERADORA: Record<string, string> = {
 };
 
 export type ResultadoDaTrava =
-    /** Sem chargeback, ou marca fora das 9 (a trava não roda) */
+    /** Sem chargeback, ou marca fora do Data Mart (a trava não roda) */
     | { tipo: 'livre' }
     /** A rota responde 200 com `CHARGEBACK_EXISTS` e esta `message`, sem gravar nada */
     | { tipo: 'existe'; message: string }

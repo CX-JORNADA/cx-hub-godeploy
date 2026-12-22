@@ -41,6 +41,7 @@ export const SIGLA_DO_PEDIDO_NA_LOJA: Record<MarcaCxHub, string> = {
     yenzah: 'YE',
     denavita: 'DN',
     gobeaute: 'GB',
+    bncachos: 'BN',
 };
 
 /**

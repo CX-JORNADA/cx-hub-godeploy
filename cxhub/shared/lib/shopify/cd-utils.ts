@@ -8,6 +8,8 @@
  * - Ápice / Yenzah: ES, o CD de quase todos os pedidos delas (91% na Ápice). O local de atendimento diria o CD de
  *   verdade, mas o gateway da Shopify, por onde o pedido delas é lido, nega esse campo (ADR-013, a confirmar com a
  *   operação)
+ * - BN Cachos: sempre ES. Os 6.464 envios dela na Intelipost até 2026-12-22 saíram todos de Serra (ES), do mesmo
+ *   operador; com a regra padrão, o pedido de SP iria como CD SP
  * - Sem UF: '-'
  *
  * Retorna a sigla curta (ex: "SP") para uso interno (filtros, display).
@@ -15,7 +17,7 @@
  */
 export function resolveCdOrigem(uf: string, brand: string): string {
     if (brand === 'denavita') return 'MG';
-    if (brand === 'apice' || brand === 'yenzah') return 'ES';
+    if (brand === 'apice' || brand === 'yenzah' || brand === 'bncachos') return 'ES';
 
     if (!uf) return '-';
 

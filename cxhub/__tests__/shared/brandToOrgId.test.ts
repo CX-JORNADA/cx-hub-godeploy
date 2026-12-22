@@ -7,7 +7,9 @@ import {
     SUFIXO_DO_PEDIDO,
     ehMarcaCxHub,
     ehMarcaSemCosmos,
+    ehMarcaSemCosmosComPlanilha,
     temOrganizacaoNoCosmos,
+    temPlanilha,
 } from '@shared/lib/constants';
 
 /**
@@ -50,14 +52,23 @@ describe('BRAND_TO_ORG_ID', () => {
 });
 
 describe('marca do CX Hub × marca do Cosmos (ADR-013)', () => {
-    it('as 4 marcas sem Cosmos (a Gobeaute é o site multimarca, ADR-014), com o nome que a tela mostra', () => {
-        expect(MARCAS_SEM_COSMOS).toEqual(['apice', 'yenzah', 'denavita', 'gobeaute']);
-        expect(MARCAS_SEM_COSMOS.map((marca) => BRAND_API_TO_DISPLAY[marca])).toEqual(['Ápice', 'Yenzah', 'Denavita', 'Gobeaute']);
+    it('as 5 marcas sem Cosmos (a Gobeaute é o site multimarca, ADR-014; a BN Cachos, de 2026-12-22), com o nome que a tela mostra', () => {
+        expect(MARCAS_SEM_COSMOS).toEqual(['apice', 'yenzah', 'denavita', 'gobeaute', 'bncachos']);
+        expect(MARCAS_SEM_COSMOS.map((marca) => BRAND_API_TO_DISPLAY[marca]))
+            .toEqual(['Ápice', 'Yenzah', 'Denavita', 'Gobeaute', 'BN Cachos']);
         expect(BRAND_DISPLAY_MAP['Ápice']).toBe('apice');
+        expect(BRAND_DISPLAY_MAP['BN Cachos']).toBe('bncachos');
     });
 
     it('o sufixo do pedido é o da Shopify — DN na Denavita, embora a sigla da base seja DV', () => {
-        expect(SUFIXO_DO_PEDIDO).toEqual({ apice: 'AP', yenzah: 'YE', denavita: 'DN', gobeaute: 'GB' });
+        expect(SUFIXO_DO_PEDIDO).toEqual({ apice: 'AP', yenzah: 'YE', denavita: 'DN', gobeaute: 'GB', bncachos: 'BN' });
+    });
+
+    it('a BN Cachos é como a Gobeaute: sem Cosmos, sem planilha e sem a conferência no Data Mart', () => {
+        expect(ehMarcaCxHub('bncachos')).toBe(true);
+        expect(temOrganizacaoNoCosmos('bncachos')).toBe(false);
+        expect(temPlanilha('bncachos')).toBe(false);
+        expect(ehMarcaSemCosmosComPlanilha('bncachos')).toBe(false);
     });
 
     it.each([

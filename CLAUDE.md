@@ -59,8 +59,10 @@ publicado no GoDeploy.
 
 - **Tipos:** `REENVIO`, `REEMBOLSO` e `CANCELAMENTO`.
 - **Marcas:** a única lista é `MARCAS`, em `servidor/validacao.ts`. São as 6 do Cosmos (lescent, kokeshi, bysamia, aua,
-  barbours, rituaria), as 3 sem Cosmos (apice, yenzah, denavita: ADR-013 do CX Hub) e `gobeaute`, o site multimarca, que
-  é registrado como marca própria (ADR-014). Marca nova entra ali, ou a fila recusa o caso.
+  barbours, rituaria), as 3 sem Cosmos (apice, yenzah, denavita: ADR-013 do CX Hub), `gobeaute`, o site multimarca, que
+  é registrado como marca própria (ADR-014), e `bncachos`, a BN Cachos (2026-12-22, como a Gobeaute). Marca nova entra
+  ali, ou a fila recusa o caso; e entra antes na lista `MARCAS` da DAG e no dbt (a sigla da gold), porque um item com
+  marca fora do contrato da DAG falha o run inteiro sem retry.
 - **Entrada:** cada chamada aceita de 1 a 10 itens, e um item inválido recusa a chamada inteira. O `id_solicitacao`
   segue `^[A-Za-z0-9-]{1,64}$`. Na atualização, o `id_atualizacao` é um UUID e o `atualizado_em` precisa ter fuso.
 - **Observações e chave Pix só cifradas (decisão de 2026-12-09, PR #3262 do Airflow):** a fila recusa (400)
@@ -144,6 +146,11 @@ O contrato é o da Vercel: os mesmos caminhos, métodos, corpos e respostas de s
   "Automação" e os comentários caíam em colunas da operação): não volte à paridade com o n8n nelas.
 - **Marcas sem Cosmos:** Ápice, Yenzah e Denavita leem a Shopify pelo gateway, que só enxerga os últimos 60 dias. A
   Gobeaute registra só na fila. As marcas que o bot aceita vêm da rota dados (ADR-015).
+- **A BN Cachos (`bncachos`, decisão do usuário de 2026-12-22):** entra como a Gobeaute: sem Cosmos, sem planilha, sem
+  a conferência no Data Mart e sem o Bling, e o reenvio e o reembolso são só registrados (a operação executa). O pedido
+  é `SH{n}BN`, do gateway (loja `bncachos`) e do Data Mart (`bn_cachos`, com sublinhado: a fila recusa essa grafia). O
+  CD é sempre ES, o ERP é Bling e a sigla da gold é `BN`. Está no Data Mart, então a trava do chargeback vale para ela.
+  O bot só a aceita quando a rota dados a lista.
 - **A NF nunca impede o registro (decisão do usuário de 2026-12-17: "o banco de dados precisa ser a Shopify"):** o
   pedido existe porque está na Shopify. O reenvio e o reembolso sem NF de venda (a NF `ausente` da conferência no Data
   Mart, na Ápice, na Yenzah e na Denavita, e o reembolso GC sem NF em toda marca) são registrados com a NF que veio,

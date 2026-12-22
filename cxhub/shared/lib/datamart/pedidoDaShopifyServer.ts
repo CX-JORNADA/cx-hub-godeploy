@@ -22,7 +22,8 @@ const LOG = '[Pedido no Data Mart]';
 /**
  * A marca do CX Hub → o nome dela no Data Mart (`gold.fct_shopify_orders.brand`). Quase sempre o mesmo slug; a BySamia
  * é `by_samia` lá. A Gobeaute não está no Data Mart. Conferido em 2026-11-17: as 9 marcas, com o pedido de 90 dias
- * atrás na `api.vw_shopify_orders` e o nome (`SH592465LC`, `SH39996BS`…) com os mesmos dígitos do `order_number`.
+ * atrás na `api.vw_shopify_orders` e o nome (`SH592465LC`, `SH39996BS`…) com os mesmos dígitos do `order_number`. A
+ * BN Cachos é `bn_cachos` (conferido em 2026-12-21: pedidos desde 26/11, `SH40133BN`).
  */
 export const MARCA_NO_DATA_MART: ReadonlyMap<string, string> = new Map([
     ['lescent', 'lescent'],
@@ -34,6 +35,7 @@ export const MARCA_NO_DATA_MART: ReadonlyMap<string, string> = new Map([
     ['apice', 'apice'],
     ['yenzah', 'yenzah'],
     ['denavita', 'denavita'],
+    ['bncachos', 'bn_cachos'],
 ]);
 
 export type ResultadoDaBuscaNoDataMart =

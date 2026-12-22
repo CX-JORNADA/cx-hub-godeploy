@@ -307,7 +307,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 400,
-        "description": "Falta brand ou orderId. Marca sem Cosmos (apice, yenzah, denavita, gobeaute) também dá 400, com {\"error\": \"A marca apice não tem organização no Cosmos\"} (a marca como veio), sem chamar o Cosmos.",
+        "description": "Falta brand ou orderId. Marca sem Cosmos (apice, yenzah, denavita, gobeaute, bncachos) também dá 400, com {\"error\": \"A marca apice não tem organização no Cosmos\"} (a marca como veio), sem chamar o Cosmos.",
         "example": {
           "error": "Missing brand or orderId parameter"
         }
@@ -594,7 +594,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 400,
-        "description": "Falta brand. Marca sem Cosmos (apice, yenzah, denavita, gobeaute) também dá 400, com {\"error\": \"A marca apice não tem organização no Cosmos\"}, sem chamar o Cosmos.",
+        "description": "Falta brand. Marca sem Cosmos (apice, yenzah, denavita, gobeaute, bncachos) também dá 400, com {\"error\": \"A marca apice não tem organização no Cosmos\"}, sem chamar o Cosmos.",
         "example": {
           "error": "Missing brand parameter"
         }
@@ -758,7 +758,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 400,
-        "description": "Falta brand. Marca sem Cosmos (apice, yenzah, denavita, gobeaute) também dá 400, com {\"error\": \"A marca yenzah não tem organização no Cosmos\"}, sem chamar o Cosmos.",
+        "description": "Falta brand. Marca sem Cosmos (apice, yenzah, denavita, gobeaute, bncachos) também dá 400, com {\"error\": \"A marca yenzah não tem organização no Cosmos\"}, sem chamar o Cosmos.",
         "example": {
           "error": "Missing brand parameter"
         }
@@ -868,7 +868,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 400,
-        "description": "Falta brand. Marca sem Cosmos (apice, yenzah, denavita, gobeaute) dá {\"error\": \"A marca apice não tem organização no Cosmos\"}, sem chamar o Cosmos; id vazio daria {\"error\": \"Missing product ID parameter\"}, mas o roteador não chega aqui sem id.",
+        "description": "Falta brand. Marca sem Cosmos (apice, yenzah, denavita, gobeaute, bncachos) dá {\"error\": \"A marca apice não tem organização no Cosmos\"}, sem chamar o Cosmos; id vazio daria {\"error\": \"Missing product ID parameter\"}, mas o roteador não chega aqui sem id.",
         "example": {
           "error": "Missing brand parameter (required for Org ID)"
         }
@@ -1023,7 +1023,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 400,
-        "description": "Falta brand ou shopify_name. Marca sem Cosmos (apice, yenzah, denavita, gobeaute) dá {\"error\": \"A marca denavita não tem organização no Cosmos\"}, sem chamar o Cosmos.",
+        "description": "Falta brand ou shopify_name. Marca sem Cosmos (apice, yenzah, denavita, gobeaute, bncachos) dá {\"error\": \"A marca denavita não tem organização no Cosmos\"}, sem chamar o Cosmos.",
         "example": {
           "error": "Missing brand or shopify_name parameter"
         }
@@ -1728,7 +1728,8 @@ export const ENDPOINTS: Endpoint[] = [
           "apice",
           "yenzah",
           "denavita",
-          "gobeaute"
+          "gobeaute",
+          "bncachos"
         ]
       },
       {
@@ -1925,10 +1926,10 @@ export const ENDPOINTS: Endpoint[] = [
     "notes": [
       "Desde 2026-11-17 o app não usa token de loja da Shopify: Lescent, Kokeshi, BySamia, Auá e Barbours, que liam o REST orders.json da loja, passaram ao gateway. A resposta delas deixou de ser o objeto completo da Shopify (com mais de um pedido às vezes) e ficou como a das outras: 0 ou 1 pedido, com os campos acima.",
       "O gateway é o da SHOPIFY_GATEWAY_URL, com a SHOPIFY_GATEWAY_KEY (desde 23/11/2026; o integrations-gateway foi descontinuado), sem endereço padrão, e a loja vem do nome da marca: POST {SHOPIFY_GATEWAY_URL}/{marca}, com o GraphQL da Shopify direto (sem o /graphql do gateway antigo, que o GoAccess recusa com 400). A URL vale com ou sem o /shopify no fim: o app o acrescenta quando falta.",
-      "Pelo gateway, só os últimos 60 dias de pedidos aparecem. Nas sem Cosmos, procura SH{n}{sufixo} (AP, YE, DN, GB) e depois só os dígitos; nas 6 do Cosmos, só os dígitos. O pedido da Gocreators, em toda marca, só pelo nome inteiro (name:GC104306BB).",
+      "Pelo gateway, só os últimos 60 dias de pedidos aparecem. Nas sem Cosmos, procura SH{n}{sufixo} (AP, YE, DN, GB, BN) e depois só os dígitos; nas 6 do Cosmos, só os dígitos. O pedido da Gocreators, em toda marca, só pelo nome inteiro (name:GC104306BB).",
       "O nome do pedido achado é conferido: pelos dígitos no SH, e nunca um nome que comece com GC; pelo nome exato no GC. O reenvio do Cosmos (SH1452727BB-R-1, um pedido da loja), que o filtro da Shopify devolve junto, não é escolhido no lugar do original.",
       "No Data Mart, o GC é lido pelo order_name (o order_number dele é o interno da Shopify: 2901055 no GC104306BB), com a marca e o created_at desde 01/09/2026, porque o order_name não tem índice: de 0,5 a 2,6 s, medidos em 26/11/2026.",
-      "O pedido que o gateway não acha (mais de 60 dias) ou com o gateway fora do ar vem do Data Mart (api.vw_shopify_orders, pela chave do Metabase), no mesmo formato e com os mesmos campos. Vale para as 9 marcas além da Gobeaute, que não está no Data Mart. Não achado nos dois é 200 {\"orders\": []}; com o gateway com erro e o pedido fora do Data Mart, vale o erro do gateway.",
+      "O pedido que o gateway não acha (mais de 60 dias) ou com o gateway fora do ar vem do Data Mart (api.vw_shopify_orders, pela chave do Metabase), no mesmo formato e com os mesmos campos. Vale para as 10 marcas além da Gobeaute, que não está no Data Mart (a bncachos está, como bn_cachos). Não achado nos dois é 200 {\"orders\": []}; com o gateway com erro e o pedido fora do Data Mart, vale o erro do gateway.",
       "Ficam de fora tags, note e os atributos com CPF e endereço; de note_attributes só passa o nf_number, que é a NF do metacampo custom.nf_numero (2026-11-19: o atributo nf_number não existe em nenhum pedido consultado). O reenvio SH…-R-1, que vem junto no filtro com a NF dele, não é escolhido.",
       "Um 429 do gateway tem uma nova tentativa depois do Retry-After (até 3 s).",
       "Nas marcas do Cosmos, o gateway só substitui a busca na Shopify; nas rotas do Cosmos elas seguem como marcas do Cosmos.",
@@ -2523,7 +2524,8 @@ export const ENDPOINTS: Endpoint[] = [
             "apice",
             "yenzah",
             "denavita",
-            "gobeaute"
+            "gobeaute",
+            "bncachos"
           ]
         },
         {
@@ -2554,7 +2556,7 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "travaChargeback",
           "type": "boolean",
           "required": false,
-          "description": "Só true tem efeito (2026-12-04): pedido com chargeback não tem reenvio nem reembolso. Depois de o dedup (DUPLICATE_RESEND responde antes) e antes de qualquer gravação (fila, planilha, Cosmos), confere no Data Mart se a operadora do cartão abriu chargeback para o pedido (qualquer motivo e situação, na gold.cb_unificado_detalhe ou no dossiê (raw.cb_dossies), ligado pelo número do checkout nas tags do pedido, sem filtro de marca) e, com um, responde CHARGEBACK_EXISTS sem gravar nada, nem com a trava REGISTRAR_FALHA_DA_TELA. Vale também no modo de teste. Só nas 9 marcas Gobeaute (na gobeaute não roda). Com o Data Mart fora ou sem resposta em 3 s, não barra: registra, com a nota [CHARGEBACK NÃO CONFERIDO: DATA MART SEM RESPOSTA] nas observações. O chargeback do Pagar.me não é achado (o código dele não fica nas tags). Quem não manda segue como antes."
+          "description": "Só true tem efeito (2026-12-04): pedido com chargeback não tem reenvio nem reembolso. Depois de o dedup (DUPLICATE_RESEND responde antes) e antes de qualquer gravação (fila, planilha, Cosmos), confere no Data Mart se a operadora do cartão abriu chargeback para o pedido (qualquer motivo e situação, na gold.cb_unificado_detalhe ou no dossiê (raw.cb_dossies), ligado pelo número do checkout nas tags do pedido, sem filtro de marca) e, com um, responde CHARGEBACK_EXISTS sem gravar nada, nem com a trava REGISTRAR_FALHA_DA_TELA. Vale também no modo de teste. Só nas marcas que estão no Data Mart: as 9 Gobeaute e a bncachos (na gobeaute não roda). Com o Data Mart fora ou sem resposta em 3 s, não barra: registra, com a nota [CHARGEBACK NÃO CONFERIDO: DATA MART SEM RESPOSTA] nas observações. O chargeback do Pagar.me não é achado (o código dele não fica nas tags). Quem não manda segue como antes."
         },
         {
           "name": "esperaDeSaldo",
@@ -3651,7 +3653,7 @@ export const ENDPOINTS: Endpoint[] = [
       "Pedido da Gocreators (decisão de 2026-11-27): o GC vai inteiro (GC104306BB) e é tratado como o pedido inteiro em toda parte: no Cosmos (o external_id dele), no reenvio que o Cosmos cria (GC104306BB-R-n), na NF (Intelipost pelo sales_order_number) e no dedup, que compara os dígitos e o lado. O GC e o #n/SH de mesmos dígitos são pedidos diferentes: um nunca barra nem acha o outro.",
       "O dedup procura o mesmo tipo (REENVIO), marca e data.numeroPedido nas últimas 24 h, na fila e na raw; um reenvio cancelado libera o pedido.",
       "O POST /resend no Cosmos não é retentado; o prazo dele é a env TIMEOUT (10 s sem ela), contado do início da requisição, e a consulta do reenvio anterior gasta desse mesmo prazo.",
-      "Marcas sem Cosmos (apice, yenzah, denavita, gobeaute) nunca executam no Cosmos, mesmo com data.automacao preenchida; o registro termina na fila, como em toda marca desde 2026-12-11 (com PLANILHAS=on, a gobeaute continua sem planilha).",
+      "Marcas sem Cosmos (apice, yenzah, denavita, gobeaute, bncachos) nunca executam no Cosmos, mesmo com data.automacao preenchida; o registro termina na fila, como em toda marca desde 2026-12-11 (com PLANILHAS=on, a gobeaute e a bncachos continuam sem planilha).",
       "O responsável padrão da apice (decisão do usuário de 2026-12-22): o reenvio da apice nasce Pendente, com o \"Grok Bot\" de responsável da execução: é a automação que trata os casos da apice logo depois do registro. Na fila, isso vai numa atualização da execução (status_execucao Pendente, responsavel_execucao \"Grok Bot\") logo depois do caso. Com PLANILHAS=on, a linha sai com \"Pendente\" no Status do Reenvio e \"Grok Bot\" no Responsável Reenvio. O data.responsavel (quem pediu) não muda. Com a fila incerta (API_TIMEOUT), a atualização não vai, e a linha sai com os dois valores. Com a fila que recusa, nada é gravado, como antes. A falha ao enfileirar a atualização vai ao log e não muda a resposta. A yenzah, a denavita e as outras marcas não mudam. A env RESPONSAVEL_PADRAO=off volta ao de antes sem deploy: o caso sai sem status nem responsável da execução.",
       "Reenvio no Bling (denavita e gobeaute, REENVIO_NO_BLING=on, 2026-12-08). Fora do modo de teste, depois do dedup e da trava do chargeback e antes da fila, o CX Hub reserva o pedido no env.DB, para duas solicitações do mesmo pedido nunca irem juntas. Depois lê o id do pedido na Shopify (gateway ou Data Mart) e chama o bling-resender (BLING_RESENDER_URL e BLING_RESENDER_API_KEY, com o X-On-Behalf-Of do e-mail de quem pediu). Primeiro a busca: a NFD que já existe e quantos reenvios o pedido tem. Depois a NFD de devolução, se faltar, pedida uma vez só por solicitação (2026-12-09): o pedido fica anotado no env.DB antes de sair, e nem a nova tentativa nem o cron pedem outra, mesmo quando a busca não mostra a NFD (o bling-resender que respondeu 502 com o 429 do Bling depois de criar a nota não a enxerga). Por fim, logo em seguida, o reenvio, também quando o pedido da NFD ficou sem resposta, com os SKUs do produto a reenviar (o substituto e o mimo também; o bling-resender não recebe quantidade) e a transportadora do reenvio só quando a agente trocou a do pedido.",
       "O que vai para a operação no Bling: o pedido que já tem reenvio no Bling antes da primeira tentativa, a NFD cancelada, rejeitada ou denegada, a recusa do bling-resender (4xx; com 401 ou 403, também um aviso no Slack; o 409 da emissão da NFD vai com o texto do bling-resender, porque quer dizer mais de um pedido no Bling ou a NFD que já existe) e a solicitação sem e-mail de quem pediu. Na denavita, o reenvio criado sai com o Reenvio Feito marcado, a Data de Execução, o Executor e o Responsável Reenvio \"Automação\" e o comentário nos Comentários Gerais, e o caso vai à fila Realizado. A Data NFD só é preenchida quando o bling-resender confirmou a NFD; sem a confirmação, o comentário pede para conferir a NFD no Bling. O COD NFD fica vazio: o bling-resender devolve o id da NF no Bling, não o número.",
@@ -3698,7 +3700,7 @@ export const ENDPOINTS: Endpoint[] = [
     "path": "/api/reenvio/bot",
     "tag": "Reenvio",
     "summary": "Reenvio pedido pelo Typebot: busca o pedido, aplica as guardas e registra, executando no Cosmos quando tudo confere.",
-    "description": "Confere o x-bot-secret, busca o pedido real (no Cosmos para lescent, kokeshi, bysamia, aua, barbours e rituaria; na Shopify pelo gateway para apice, yenzah, denavita e gobeaute) e monta o reenvio do pedido inteiro ou dos itens de reshipment.items; se todas as guardas passam, executa POST /resend no Cosmos e registra na fila do Metabase (desde 2026-12-11 sem a planilha da marca; com PLANILHAS=on, também nela), e qualquer dúvida degrada para registro sem automação com o motivo em reason (recusa do Cosmos também: o registro é garantido por uma segunda postagem). Na apice, na yenzah e na denavita o registro confere o pedido no Data Mart (ADR-018): a NF, o CD e o valor da NF de reenvio vêm de lá, e o pedido sem NF de venda é registrado como os outros, com a nota [SEM NF DE VENDA: PEDIDO NÃO FATURADO] (até 2026-12-17 voltava 422 ORDER_NOT_INVOICED). Vale o dedup de 24 h por marca e pedido; testMode: true percorre o caminho inteiro sem chamar o Cosmos nem gravar nada e devolve apiPreview. O orçamento interno da rota é de 150 s. Com o secret COTACAO_NO_BOT (2026-12-08), a transportadora do reenvio é cotada para o CEP de entrega antes do Cosmos, na API de cotação do site da Gobeaute (a do checkout, desde 2026-12-10; antes, a Intelipost): em simular, a decisão só vai ao log (e à resposta no modo de teste); em ligado, a original dos Correios (Sedex ou PAC) fica sem cotar, a que o site não trouxe para o CEP é trocada pela opção de menor frete do site, nenhuma opção registra sem automação (CARRIER_NO_COVERAGE; com retryNoCoverage true, responde CARRIER_NO_COVERAGE sem gravar nada), e o site sem resposta volta 424 CARRIER_QUOTE_UNAVAILABLE sem gravar nada. Quando a cotação roda antes da resposta (ligado, ou o modo de teste), a decisão volta no campo cotacao. Na denavita e na gobeaute, com REENVIO_NO_BLING=on (desligado por padrão; 2026-12-08), o pedido achado na Shopify tem o reenvio criado no Bling pelo app bling-resender, como no /api/sheets/append, em nome do e-mail do dono da gdk_ (ou do x-usuario-email, se vier): a NFD de devolução (pedida uma vez só por solicitação, 2026-12-09) e, logo depois, o pedido de reenvio, com SUCCESS quando sai. O reenvio que espera a NFD ser autorizada (o 202) é tentado de novo por até 25 s, e depois o cron do lote o termina, sem pedir outra NFD. O registro que degradou (o pedido não achado ou a Shopify fora) não vai ao Bling.",
+    "description": "Confere o x-bot-secret, busca o pedido real (no Cosmos para lescent, kokeshi, bysamia, aua, barbours e rituaria; na Shopify pelo gateway para apice, yenzah, denavita, gobeaute e bncachos) e monta o reenvio do pedido inteiro ou dos itens de reshipment.items; se todas as guardas passam, executa POST /resend no Cosmos e registra na fila do Metabase (desde 2026-12-11 sem a planilha da marca; com PLANILHAS=on, também nela), e qualquer dúvida degrada para registro sem automação com o motivo em reason (recusa do Cosmos também: o registro é garantido por uma segunda postagem). Na apice, na yenzah e na denavita o registro confere o pedido no Data Mart (ADR-018): a NF, o CD e o valor da NF de reenvio vêm de lá, e o pedido sem NF de venda é registrado como os outros, com a nota [SEM NF DE VENDA: PEDIDO NÃO FATURADO] (até 2026-12-17 voltava 422 ORDER_NOT_INVOICED). Vale o dedup de 24 h por marca e pedido; testMode: true percorre o caminho inteiro sem chamar o Cosmos nem gravar nada e devolve apiPreview. O orçamento interno da rota é de 150 s. Com o secret COTACAO_NO_BOT (2026-12-08), a transportadora do reenvio é cotada para o CEP de entrega antes do Cosmos, na API de cotação do site da Gobeaute (a do checkout, desde 2026-12-10; antes, a Intelipost): em simular, a decisão só vai ao log (e à resposta no modo de teste); em ligado, a original dos Correios (Sedex ou PAC) fica sem cotar, a que o site não trouxe para o CEP é trocada pela opção de menor frete do site, nenhuma opção registra sem automação (CARRIER_NO_COVERAGE; com retryNoCoverage true, responde CARRIER_NO_COVERAGE sem gravar nada), e o site sem resposta volta 424 CARRIER_QUOTE_UNAVAILABLE sem gravar nada. Quando a cotação roda antes da resposta (ligado, ou o modo de teste), a decisão volta no campo cotacao. Na denavita e na gobeaute, com REENVIO_NO_BLING=on (desligado por padrão; 2026-12-08), o pedido achado na Shopify tem o reenvio criado no Bling pelo app bling-resender, como no /api/sheets/append, em nome do e-mail do dono da gdk_ (ou do x-usuario-email, se vier): a NFD de devolução (pedida uma vez só por solicitação, 2026-12-09) e, logo depois, o pedido de reenvio, com SUCCESS quando sai. O reenvio que espera a NFD ser autorizada (o 202) é tentado de novo por até 25 s, e depois o cron do lote o termina, sem pedir outra NFD. O registro que degradou (o pedido não achado ou a Shopify fora) não vai ao Bling.",
     "routeHeader": "x-bot-secret",
     "params": [
       {
@@ -3727,7 +3729,8 @@ export const ENDPOINTS: Endpoint[] = [
             "apice",
             "yenzah",
             "denavita",
-            "gobeaute"
+            "gobeaute",
+            "bncachos"
           ]
         },
         {
@@ -3752,7 +3755,7 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "travaChargeback",
           "type": "boolean",
           "required": false,
-          "description": "Só true tem efeito (2026-12-04): pedido com chargeback não tem reenvio nem reembolso. Depois de o crossDedup e do dedup do registro (REFUND_EXISTS e DUPLICATE_RESEND respondem antes), depois da busca do pedido, e antes de qualquer gravação (fila, planilha, Cosmos), confere no Data Mart se a operadora do cartão abriu chargeback para o pedido (qualquer motivo e situação, na gold.cb_unificado_detalhe ou no dossiê (raw.cb_dossies), ligado pelo número do checkout nas tags do pedido, sem filtro de marca) e, com um, responde CHARGEBACK_EXISTS sem gravar nada, nem com a trava REGISTRAR_FALHA_DA_TELA. Vale também no modo de teste. Só nas 9 marcas Gobeaute (na gobeaute não roda). Com o Data Mart fora ou sem resposta em 3 s, não barra: registra, com a nota [CHARGEBACK NÃO CONFERIDO: DATA MART SEM RESPOSTA] nas observações. O chargeback do Pagar.me não é achado (o código dele não fica nas tags). Quem não manda segue como antes."
+          "description": "Só true tem efeito (2026-12-04): pedido com chargeback não tem reenvio nem reembolso. Depois de o crossDedup e do dedup do registro (REFUND_EXISTS e DUPLICATE_RESEND respondem antes), depois da busca do pedido, e antes de qualquer gravação (fila, planilha, Cosmos), confere no Data Mart se a operadora do cartão abriu chargeback para o pedido (qualquer motivo e situação, na gold.cb_unificado_detalhe ou no dossiê (raw.cb_dossies), ligado pelo número do checkout nas tags do pedido, sem filtro de marca) e, com um, responde CHARGEBACK_EXISTS sem gravar nada, nem com a trava REGISTRAR_FALHA_DA_TELA. Vale também no modo de teste. Só nas marcas que estão no Data Mart: as 9 Gobeaute e a bncachos (na gobeaute não roda). Com o Data Mart fora ou sem resposta em 3 s, não barra: registra, com a nota [CHARGEBACK NÃO CONFERIDO: DATA MART SEM RESPOSTA] nas observações. O chargeback do Pagar.me não é achado (o código dele não fica nas tags). Quem não manda segue como antes."
         },
         {
           "name": "retryNoCoverage",
@@ -4054,7 +4057,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 200,
-        "description": "SUCCESS_SHEETS_ONLY sem reason: marca sem Cosmos (apice, yenzah, denavita, gobeaute) com o pedido achado na Shopify; a solicitação só é registrada (na fila; com PLANILHAS=on, também na planilha, menos a gobeaute), que é o caminho normal dessas marcas; não repita. Na denavita e na gobeaute com REENVIO_NO_BLING=on, é o reenvio que ficou pendente no Bling (o CX Hub tenta sozinho por até 24 h) ou que não foi criado lá (a operação faz à mão); o message diz qual. Na apice, o caso nasce Pendente, com o \"Grok Bot\" de responsável da execução (2026-12-22; veja as notas).",
+        "description": "SUCCESS_SHEETS_ONLY sem reason: marca sem Cosmos (apice, yenzah, denavita, gobeaute, bncachos) com o pedido achado na Shopify; a solicitação só é registrada (na fila; com PLANILHAS=on, também na planilha, menos a gobeaute e a bncachos), que é o caminho normal dessas marcas; não repita. Na denavita e na gobeaute com REENVIO_NO_BLING=on, é o reenvio que ficou pendente no Bling (o CX Hub tenta sozinho por até 24 h) ou que não foi criado lá (a operação faz à mão); o message diz qual. Na apice, o caso nasce Pendente, com o \"Grok Bot\" de responsável da execução (2026-12-22; veja as notas).",
         "fields": [
           {
             "name": "code",
@@ -5096,8 +5099,8 @@ export const ENDPOINTS: Endpoint[] = [
       "A decisão da cotação na resposta (cotacao, 2026-12-08, pedido do extravios-gobeaute): sempre que a cotação roda antes da resposta (COTACAO_NO_BOT ligado, ou o modo de teste), toda resposta que sai depois dela traz o campo cotacao (o sucesso, o registro sem automação, o DUPLICATE_RESEND, o CARRIER_NO_COVERAGE e o 424), menos o CHARGEBACK_EXISTS, que volta sozinho. Nunca leva o CEP nem a chave. Em simular fora do modo de teste não vem, e as marcas sem Cosmos não são cotadas.",
       "retryNoCoverage (2026-12-08, decisão deste app): é opcional porque o Typebot e a tela tratam o \"nenhuma atende\" pelo registro sem automação (reason CARRIER_NO_COVERAGE); quem manda é o extravios-gobeaute, que prefere tentar de novo a deixar uma linha para tratativa manual.",
       "crossDedup (2026-11-30, decisão deste app): reenvio e reembolso do mesmo pedido não andam juntos. É opcional porque a tela do CX Hub, o Typebot e o Portal não conhecem o REFUND_EXISTS; quem manda é o extravios-gobeaute. O espelho no /api/refund/submit é o RESEND_EXISTS.",
-      "As marcas aceitas vêm da rota dados (as mesmas do formulário de reenvio da tela); se ela não responder em 5 s, valem as 10 marcas do enum.",
-      "Busca do pedido: nas marcas com Cosmos usa só os dígitos de order.ecommerceOrderId e aceita o external_id SH<dígitos><2 letras> ou #SHOPIFY<dígitos>; nas marcas sem Cosmos procura SH<dígitos><sufixo da marca> (AP, YE, DN, GB) e depois só os dígitos na Shopify (últimos 60 dias) e, sem o pedido, no Data Mart (a Gobeaute só na Shopify). O pedido da Gocreators (GC<dígitos><sigla>) é buscado pelo nome inteiro em todas as fontes: no Cosmos, o external_id dele é o GC; na Shopify, name:GC…; no Data Mart, o order_name. Os valores do reason não mudam.",
+      "As marcas aceitas vêm da rota dados (as mesmas do formulário de reenvio da tela); se ela não responder em 5 s, valem as 11 marcas do enum.",
+      "Busca do pedido: nas marcas com Cosmos usa só os dígitos de order.ecommerceOrderId e aceita o external_id SH<dígitos><2 letras> ou #SHOPIFY<dígitos>; nas marcas sem Cosmos procura SH<dígitos><sufixo da marca> (AP, YE, DN, GB, BN) e depois só os dígitos na Shopify (últimos 60 dias) e, sem o pedido, no Data Mart (a Gobeaute só na Shopify). O pedido da Gocreators (GC<dígitos><sigla>) é buscado pelo nome inteiro em todas as fontes: no Cosmos, o external_id dele é o GC; na Shopify, name:GC…; no Data Mart, o order_name. Os valores do reason não mudam.",
       "Toda reprovação de guarda grava a solicitação sem automação, então corrigir o dado (endereço, CEP, número) e chamar de novo para o mesmo pedido em 24 h volta DUPLICATE_RESEND; não confirmado se há um caminho previsto para reenviar com a correção.",
       "OUT_OF_STOCK (a falta de saldo, sem esperaDeSaldo true: do Cosmos na hora ou do reenvio travado sem saldo no ERP) e WAITING_STOCK (com ele) são as únicas recusas do Cosmos que a rota não regrava como ERP_REFUSED (ela só reposta quando o code é API_ERROR), de propósito (2026-12-15), e nenhuma das duas tem reason nem aviso ao time. No OUT_OF_STOCK, a solicitação não fica registrada em lugar nenhum, nem na planilha nem no Metabase; no WAITING_STOCK com idSolicitacao, ela já foi registrada em espera, e o cron do lote cuida das novas tentativas.",
       "API_ERROR e API_TIMEOUT nunca chegam a quem chama esta rota: API_ERROR vira a repostagem com reason ERP_REFUSED, e API_TIMEOUT não é mais produzido.",
@@ -5191,7 +5194,8 @@ export const ENDPOINTS: Endpoint[] = [
             "apice",
             "yenzah",
             "denavita",
-            "gobeaute"
+            "gobeaute",
+            "bncachos"
           ]
         },
         {
@@ -5216,7 +5220,7 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "travaChargeback",
           "type": "boolean",
           "required": false,
-          "description": "Só true tem efeito (2026-12-04): pedido com chargeback não tem reenvio nem reembolso. Depois de o crossDedup e do dedup do reembolso (RESEND_EXISTS e DUPLICATE_REFUND respondem antes) e antes de qualquer gravação (fila, planilha, Cosmos), confere no Data Mart se a operadora do cartão abriu chargeback para o pedido (qualquer motivo e situação, na gold.cb_unificado_detalhe ou no dossiê (raw.cb_dossies), ligado pelo número do checkout nas tags do pedido, sem filtro de marca) e, com um, responde CHARGEBACK_EXISTS sem gravar nada, nem com a trava REGISTRAR_FALHA_DA_TELA. Vale também no modo de teste. Só nas 9 marcas Gobeaute (na gobeaute não roda). Com o Data Mart fora ou sem resposta em 3 s, não barra: registra, com a nota [CHARGEBACK NÃO CONFERIDO: DATA MART SEM RESPOSTA] nas observações. O chargeback do Pagar.me não é achado (o código dele não fica nas tags). Quem não manda segue como antes."
+          "description": "Só true tem efeito (2026-12-04): pedido com chargeback não tem reenvio nem reembolso. Depois de o crossDedup e do dedup do reembolso (RESEND_EXISTS e DUPLICATE_REFUND respondem antes) e antes de qualquer gravação (fila, planilha, Cosmos), confere no Data Mart se a operadora do cartão abriu chargeback para o pedido (qualquer motivo e situação, na gold.cb_unificado_detalhe ou no dossiê (raw.cb_dossies), ligado pelo número do checkout nas tags do pedido, sem filtro de marca) e, com um, responde CHARGEBACK_EXISTS sem gravar nada, nem com a trava REGISTRAR_FALHA_DA_TELA. Vale também no modo de teste. Só nas marcas que estão no Data Mart: as 9 Gobeaute e a bncachos (na gobeaute não roda). Com o Data Mart fora ou sem resposta em 3 s, não barra: registra, com a nota [CHARGEBACK NÃO CONFERIDO: DATA MART SEM RESPOSTA] nas observações. O chargeback do Pagar.me não é achado (o código dele não fica nas tags). Quem não manda segue como antes."
         },
         {
           "name": "data.brand",
@@ -5354,7 +5358,7 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "data.pixKey",
           "type": "string | null",
           "required": false,
-          "description": "Chave Pix da cliente, como a agente digitou. Vai à fila só cifrada (chave_pix_cifrada, AES-256-GCM com a CIFRA_CASO_KEY; sem a chave da cifra no app, fica fora da fila) e, com PLANILHAS=on, é gravada também na planilha, em toda marca com planilha (todas menos a gobeaute, que não a lê). Nunca vai ao log. Aceita qualquer texto: com trim() e sem recusa por formato. Só é normalizada quando vem o pixKeyType e a chave vale para ele (CPF e CNPJ só com dígitos, e-mail em minúsculas, celular +55…, aleatória em minúsculas com hífens). Com PLANILHAS=on, na lescent, bysamia, aua, barbours e rituaria vai para a coluna \"Recebimento - Chave Pix\"; na kokeshi, cuja planilha está deslocada, vai no fim da célula de Observações da linha (\"Chave Pix: …\"). Vazia passa, a não ser na apice, yenzah e denavita com a env CHAVE_PIX_OBRIGATORIA on (desligada neste app); nas 6 marcas do Cosmos é sempre opcional."
+          "description": "Chave Pix da cliente, como a agente digitou. Vai à fila só cifrada (chave_pix_cifrada, AES-256-GCM com a CIFRA_CASO_KEY; sem a chave da cifra no app, fica fora da fila) e, com PLANILHAS=on, é gravada também na planilha, em toda marca com planilha (todas menos a gobeaute e a bncachos, que não a leem). Nunca vai ao log. Aceita qualquer texto: com trim() e sem recusa por formato. Só é normalizada quando vem o pixKeyType e a chave vale para ele (CPF e CNPJ só com dígitos, e-mail em minúsculas, celular +55…, aleatória em minúsculas com hífens). Com PLANILHAS=on, na lescent, bysamia, aua, barbours e rituaria vai para a coluna \"Recebimento - Chave Pix\"; na kokeshi, cuja planilha está deslocada, vai no fim da célula de Observações da linha (\"Chave Pix: …\"). Vazia passa, a não ser na apice, yenzah e denavita com a env CHAVE_PIX_OBRIGATORIA on (desligada neste app); nas 6 marcas do Cosmos é sempre opcional."
         },
         {
           "name": "data.pixKeyType",
@@ -5900,7 +5904,7 @@ export const ENDPOINTS: Endpoint[] = [
       "O responsável padrão da apice (decisão do usuário de 2026-12-22): o reembolso da apice nasce Pendente, com o \"Grok Bot\" de responsável da execução: é a automação que trata os casos da apice logo depois do registro. Na fila, isso vai numa atualização da execução (status_execucao Pendente, responsavel_execucao \"Grok Bot\") logo depois do caso, só quando a fila aceitou o caso. Com PLANILHAS=on, a linha sai com \"Pendente\" no Reembolso Feito e \"Grok Bot\" no Responsável Reembolso. O data.handledBy (quem pediu) não muda, nem o caso CANCELAMENTO do handledBy \"Bot\". A falha ao enfileirar a atualização vai ao log e não muda a resposta. A yenzah, a denavita e as outras marcas não mudam. A env RESPONSAVEL_PADRAO=off volta ao de antes sem deploy: o caso sai sem status nem responsável da execução.",
       "Planilhas das marcas (desde 2026-12-11): desligadas por padrão, porque as agentes deixaram de usá-las. O registro termina na fila, nenhuma planilha é lida nem gravada, e as respostas e os avisos de planilha (SHEET_WRITE_FAILED) não acontecem. Os códigos de contrato ficam: SHEETS_ERROR sem reason é a fila que recusou, e API_TIMEOUT é a fila incerta. A env PLANILHAS=on religa tudo sem deploy, e as regras de planilha desta rota voltam a valer.",
       "Com PLANILHAS=on, toda marca com planilha grava a pixKey na planilha; em toda marca, ela vai cifrada à fila (dado sensível: nunca vai em claro à fila nem ao log; a gobeaute não a lê e não a manda); na kokeshi ela vai no fim das Observações da linha, porque a planilha dela está deslocada. A planilha da apice, yenzah e denavita recebe fórmulas de prazo e SLA, e é daí que vem a variante \"sem as fórmulas\" do SHEET_WRITE_FAILED.",
-      "Ordem nas sem Cosmos com planilha (ADR-018): chave Pix obrigatória que faltou (422) → configuração → dedup de 24 h, com a conferência no Data Mart junto (teto de 12 s; sem a NF no Data Mart, o metacampo da Shopify e a Intelipost ao vivo no mesmo teto) → com travaChargeback true, o chargeback do pedido (CHARGEBACK_EXISTS, em todas as 9 marcas Gobeaute) → pedido cancelado antes de faturar por fraude ou com chargeback (422) → pedido sem NF de venda, com a prova do Data Mart e as fontes de fora sem NF: registrado com a nota [SEM NF DE VENDA: PEDIDO NÃO FATURADO] (até 2026-12-17, 422; o pago e cancelado na Shopify sem remessa segue com a NF \"0\") → fila → planilha (só com PLANILHAS=on). A conferência nunca impede o registro: o que não deu para conferir fica com o valor que veio, e a nota com o motivo vai nas observações. As 6 marcas do Cosmos e a gobeaute não passam por ela.",
+      "Ordem nas sem Cosmos com planilha (ADR-018): chave Pix obrigatória que faltou (422) → configuração → dedup de 24 h, com a conferência no Data Mart junto (teto de 12 s; sem a NF no Data Mart, o metacampo da Shopify e a Intelipost ao vivo no mesmo teto) → com travaChargeback true, o chargeback do pedido (CHARGEBACK_EXISTS, nas 9 marcas Gobeaute e na bncachos) → pedido cancelado antes de faturar por fraude ou com chargeback (422) → pedido sem NF de venda, com a prova do Data Mart e as fontes de fora sem NF: registrado com a nota [SEM NF DE VENDA: PEDIDO NÃO FATURADO] (até 2026-12-17, 422; o pago e cancelado na Shopify sem remessa segue com a NF \"0\") → fila → planilha (só com PLANILHAS=on). A conferência nunca impede o registro: o que não deu para conferir fica com o valor que veio, e a nota com o motivo vai nas observações. As 6 marcas do Cosmos e a gobeaute não passam por ela.",
       "A chave Pix só é obrigatória (apice, yenzah e denavita) com a env CHAVE_PIX_OBRIGATORIA=on, desligada neste app até a Central de Tickets e o reembolso do Bot mandarem a chave. Nas 6 marcas do Cosmos é sempre opcional.",
       "Pior caso calculado no código ≈ 73 s (dedup + fila até 16 s + planilha até 25 s, esta só com PLANILHAS=on); a rota declara maxDuration de 120 s, então use um timeout de cliente de pelo menos 120 s.",
       "Método diferente de POST responde 405 {\"code\": \"METHOD_NOT_ALLOWED\", \"message\": \"Use POST nesta rota.\"} (roteador)."
@@ -6360,7 +6364,7 @@ export const ENDPOINTS: Endpoint[] = [
       "O token do Cosmos vai no x-cosmos-token, com ou sem \"Bearer \"; sem ele a rota responde 401 antes de ler o corpo.",
       "Ordem das conferências: x-cosmos-token, corpo, token no Cosmos (GET /organizations/{org da marca}/carriers?per_page=1, com o TIMEOUT do app, padrão 10 s), configuração, solicitação, travas, fila e planilha (só com PLANILHAS=on).",
       "Corpo estrito: campo fora de brand, ecommerceOrderId, handledBy e reason dá 400.",
-      "As marcas sem Cosmos (apice, yenzah, denavita, gobeaute) não são aceitas aqui: 400 \"Marca inválida\".",
+      "As marcas sem Cosmos (apice, yenzah, denavita, gobeaute, bncachos) não são aceitas aqui: 400 \"Marca inválida\".",
       "O alvo é o reembolso mais recente do pedido, achado pelos dígitos do número (e pelo lado: o GC104306BB nunca acha o caso do #104306, nem o contrário), na raw ou ainda na fila; um caso de agora pode ser cancelado antes de o lote rodar.",
       "Só com PLANILHAS=on (desde 2026-12-11 as planilhas estão desligadas), a planilha vence: se ela marca Realizado, nada é alterado (422); planilha fora do ar ou sem a linha não bloqueia o cancelamento.",
       "Pior caso calculado no código para a gestão ≈ 92,5 s; a rota declara maxDuration de 120 s.",
@@ -8593,7 +8597,8 @@ export const ENDPOINTS: Endpoint[] = [
           "apice",
           "yenzah",
           "denavita",
-          "gobeaute"
+          "gobeaute",
+          "bncachos"
         ]
       },
       {
@@ -8669,7 +8674,8 @@ export const ENDPOINTS: Endpoint[] = [
               "apice",
               "yenzah",
               "denavita",
-              "gobeaute"
+              "gobeaute",
+              "bncachos"
             ]
           },
           {
@@ -8847,7 +8853,7 @@ export const ENDPOINTS: Endpoint[] = [
     "notes": [
       "Sem o x-cosmos-token, a gdk_ do gateway é tirada do Authorization antes da rota, e ela responde 401 \"Header Authorization ausente.\".",
       "O x-cosmos-token é o credentials.token do POST /api/auth/login, com ou sem o prefixo Bearer.",
-      "O token é conferido no Cosmos na organização da marca filtrada; sem marca, ou com marca sem Cosmos (apice, yenzah, denavita, gobeaute), na da Lescent.",
+      "O token é conferido no Cosmos na organização da marca filtrada; sem marca, ou com marca sem Cosmos (apice, yenzah, denavita, gobeaute, bncachos), na da Lescent.",
       "Ordem das conferências: token presente (401), parâmetros (400), token no Cosmos (401/403/502/504), configuração do Metabase (503), leitura (502/503/504).",
       "No pedido, o # precisa ir codificado na URL (%23), senão vira fragmento e não chega ao servidor.",
       "A fila é complemento: se ela não responder, a lista sai só com a raw, sem aviso na resposta.",
@@ -9011,8 +9017,8 @@ export const ENDPOINTS: Endpoint[] = [
     "method": "GET",
     "path": "/api/reenvio/existente",
     "tag": "Consultas",
-    "summary": "Diz se o pedido já tem reenvio (ou, com tipo=REEMBOLSO, reembolso) e se um novo seria barrado, em qualquer das 10 marcas.",
-    "description": "Responde antes do envio o que o POST do tipo decidiria. No reenvio (o padrão), o `POST /api/sheets/append` e o `POST /api/reenvio/bot`; no reembolso (`tipo=REEMBOLSO`, desde 18/12/2026), o `POST /api/refund/submit`. `bloqueiaNovo` é o mesmo bloqueio de 24 h deles, pela mesma função do dedup (a solicitação do mesmo tipo, da mesma marca e do mesmo pedido, não cancelada, na fila ou na raw), que levaria a `DUPLICATE_RESEND` ou a `DUPLICATE_REFUND`. Junto vem a lista das solicitações do tipo para o pedido: o que o CX Hub registrou (raw e fila, todo o histórico, inclusive o caso que ainda não foi ao lote) e o histórico de antes do CX Hub (as linhas da gold que vieram do Supabase). Sem atraso de carga: o caso aparece assim que a fila o recebe. Nas marcas sem Cosmos (apice, yenzah, denavita, gobeaute) é a única consulta de reenvio que existe, porque não há ERP para perguntar. Rota nova, só no GoDeploy. Só leitura: não grava nada.",
+    "summary": "Diz se o pedido já tem reenvio (ou, com tipo=REEMBOLSO, reembolso) e se um novo seria barrado, em qualquer das 11 marcas.",
+    "description": "Responde antes do envio o que o POST do tipo decidiria. No reenvio (o padrão), o `POST /api/sheets/append` e o `POST /api/reenvio/bot`; no reembolso (`tipo=REEMBOLSO`, desde 18/12/2026), o `POST /api/refund/submit`. `bloqueiaNovo` é o mesmo bloqueio de 24 h deles, pela mesma função do dedup (a solicitação do mesmo tipo, da mesma marca e do mesmo pedido, não cancelada, na fila ou na raw), que levaria a `DUPLICATE_RESEND` ou a `DUPLICATE_REFUND`. Junto vem a lista das solicitações do tipo para o pedido: o que o CX Hub registrou (raw e fila, todo o histórico, inclusive o caso que ainda não foi ao lote) e o histórico de antes do CX Hub (as linhas da gold que vieram do Supabase). Sem atraso de carga: o caso aparece assim que a fila o recebe. Nas marcas sem Cosmos (apice, yenzah, denavita, gobeaute, bncachos) é a única consulta de reenvio que existe, porque não há ERP para perguntar. Rota nova, só no GoDeploy. Só leitura: não grava nada.",
     "routeHeader": null,
     "params": [
       {
@@ -9031,7 +9037,8 @@ export const ENDPOINTS: Endpoint[] = [
           "apice",
           "yenzah",
           "denavita",
-          "gobeaute"
+          "gobeaute",
+          "bncachos"
         ]
       },
       {
@@ -9630,7 +9637,8 @@ export const ENDPOINTS: Endpoint[] = [
             "apice",
             "yenzah",
             "denavita",
-            "gobeaute"
+            "gobeaute",
+            "bncachos"
           ]
         },
         {
@@ -9802,7 +9810,8 @@ export const ENDPOINTS: Endpoint[] = [
           "apice",
           "yenzah",
           "denavita",
-          "gobeaute"
+          "gobeaute",
+          "bncachos"
         ]
       },
       {
@@ -9967,7 +9976,8 @@ export const ENDPOINTS: Endpoint[] = [
           "apice",
           "yenzah",
           "denavita",
-          "gobeaute"
+          "gobeaute",
+          "bncachos"
         ]
       },
       {
@@ -11197,7 +11207,7 @@ export const ENDPOINTS: Endpoint[] = [
         "in": "query",
         "type": "string",
         "required": false,
-        "description": "A sigla da marca na gold: LE Lescent, KO Kokeshi, BS By Samia, AU Auá, BB Barbour's, RT Rituária, AP Ápice, YE Yenzah, DV Denavita, GB Gobeaute. Maiúsculas não importam, e o final do número do pedido da loja vale pela sigla: DN (Denavita, SH433192DN) é DV, KS (Kokeshi) é KO e LC (Lescent) é LE.",
+        "description": "A sigla da marca na gold: LE Lescent, KO Kokeshi, BS By Samia, AU Auá, BB Barbour's, RT Rituária, AP Ápice, YE Yenzah, DV Denavita, GB Gobeaute, BN BN Cachos. Maiúsculas não importam, e o final do número do pedido da loja vale pela sigla: DN (Denavita, SH433192DN) é DV, KS (Kokeshi) é KO e LC (Lescent) é LE.",
         "enum": [
           "LE",
           "KO",
@@ -11209,6 +11219,7 @@ export const ENDPOINTS: Endpoint[] = [
           "YE",
           "DV",
           "GB",
+          "BN",
           "DN",
           "KS",
           "LC"

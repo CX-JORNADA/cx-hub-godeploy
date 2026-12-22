@@ -4,7 +4,7 @@
 //
 // O de-para é o mesmo que o dbt usa para a coorte (rr_brand_shopify e o número SH<n>XX → n): a loja pela sigla da marca
 // e o order_number pelos dígitos do pedido. O pedido da Gocreators (GC<n>XX) vai pelo nome (numeroDaLoja). A Gobeaute
-// não está na tabela (a loja dela não é ingerida): sem pedido.
+// não está na tabela (a loja dela não é ingerida): sem pedido. A BN Cachos está, como bn_cachos (2026-12-22).
 
 import type { CasoGold } from "../shared/tipos";
 import { montarPedido, type PedidoDoCaso } from "../shared/itens";
@@ -14,11 +14,13 @@ import { consultar, literalSql } from "./metabase";
 
 export const LOJA_DA_SIGLA: Readonly<Record<string, string>> = {
   LE: "lescent", KO: "kokeshi", BS: "by_samia", AU: "aua", BB: "barbours", RT: "rituaria", AP: "apice", YE: "yenzah", DV: "denavita",
+  BN: "bn_cachos",
 };
 
 // A sigla do pedido da Gocreators em cada loja (GC104306BB), para o GC registrado sem ela.
 const SIGLA_DO_GC_NA_LOJA: Readonly<Record<string, string>> = {
   lescent: "LC", kokeshi: "KS", by_samia: "BS", aua: "AU", barbours: "BB", rituaria: "RT", apice: "AP", yenzah: "YE", denavita: "DN",
+  bn_cachos: "BN",
 };
 
 // "SH2779726BB" → 2779726; "#1234" → 1234 (o número antigo); "GC104306BB" → "GC104306BB", o pedido da Gocreators, que

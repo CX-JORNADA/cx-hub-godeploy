@@ -95,14 +95,17 @@ const codigoMarca = (x: string) => `regexp_replace(${semAcento(x)}, '[^a-z]', ''
 const marca = (codigo: string) =>
   `(case ${codigo} when 'lescent' then 'Lescent' when 'kokeshi' then 'Kokeshi' when 'bysamia' then 'By Samia' when 'aua' then 'Auá' `
   + `when 'barbours' then 'Barbour''s' when 'rituaria' then 'Rituária' when 'apice' then 'Ápice' when 'yenzah' then 'Yenzah' `
-  + `when 'denavita' then 'Denavita' when 'gobeaute' then 'Gobeaute' end)`;
+  + `when 'denavita' then 'Denavita' when 'gobeaute' then 'Gobeaute' when 'bncachos' then 'BN Cachos' end)`;
 
 const sigla = (codigo: string) =>
   `(case ${codigo} when 'lescent' then 'LE' when 'kokeshi' then 'KO' when 'bysamia' then 'BS' when 'aua' then 'AU' when 'barbours' then 'BB' `
-  + `when 'rituaria' then 'RT' when 'apice' then 'AP' when 'yenzah' then 'YE' when 'denavita' then 'DV' when 'gobeaute' then 'GB' end)`;
+  + `when 'rituaria' then 'RT' when 'apice' then 'AP' when 'yenzah' then 'YE' when 'denavita' then 'DV' when 'gobeaute' then 'GB' `
+  + `when 'bncachos' then 'BN' end)`;
 
+// A BN Cachos (2026-12-22) é Bling: os envios dela na Intelipost são todos do Bling-ERP (conferido em 2026-12-22).
 const erpSemCosmos = (codigo: string) =>
-  `(case ${codigo} when 'apice' then 'Tiny' when 'yenzah' then 'Protheus' when 'denavita' then 'Protheus' when 'gobeaute' then 'Bling' end)`;
+  `(case ${codigo} when 'apice' then 'Tiny' when 'yenzah' then 'Protheus' when 'denavita' then 'Protheus' when 'gobeaute' then 'Bling' `
+  + `when 'bncachos' then 'Bling' end)`;
 
 const ehVendah = (x: string) => `(${semAcento(`coalesce(${x}, '')`)} ~ 'vend?ah')`;
 

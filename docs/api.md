@@ -75,7 +75,7 @@ não é `gdk_`.
 | POST | `/api/refund/sync` | Leva à fila o Realizado ou o Cancelado que o backoffice marcou na planilha. Com as planilhas desligadas (o padrão desde 2026-12-11), responde `NO_CHANGE` |
 | GET | `/api/solicitacoes?tipo=[&marca=][&pedido=][&pagina=]` | Uma página (20) das solicitações dos últimos 30 dias, raw e fila juntas |
 | GET | `/api/registro?ids=` | Onde estão até 20 casos: `gravado`, `aguardando` ou `recusado` |
-| GET | `/api/reenvio/existente?marca=&pedido=[&tipo=REENVIO\|REEMBOLSO]` | **Só deste app.** Se o pedido já tem reenvio (o padrão) ou reembolso, nas 10 marcas: `bloqueiaNovo` (o mesmo bloqueio de 24 h do `DUPLICATE_RESEND` ou do `DUPLICATE_REFUND`) e a lista do registro do CX Hub (raw + fila) com o histórico de antes dele (a gold, fora do `cxhub\|`). Veja abaixo |
+| GET | `/api/reenvio/existente?marca=&pedido=[&tipo=REENVIO\|REEMBOLSO]` | **Só deste app.** Se o pedido já tem reenvio (o padrão) ou reembolso, nas 11 marcas: `bloqueiaNovo` (o mesmo bloqueio de 24 h do `DUPLICATE_RESEND` ou do `DUPLICATE_REFUND`) e a lista do registro do CX Hub (raw + fila) com o histórico de antes dele (a gold, fora do `cxhub\|`). Veja abaixo |
 | POST | `/api/logistica/submit` | Abre o ticket de logística no worker `cx-ticketcreator` |
 | GET | `/api/planilha/linha?idSolicitacao=` | **Só deste app.** A linha da planilha que falhou na hora (`SHEET_WRITE_FAILED`) entrou depois? `estado`: `pendente`, `gravada` (com a hora e o número da linha), `desistiu`, `fora` ou `sem_registro`. Veja "A linha da planilha que falhou" |
 
@@ -131,7 +131,8 @@ quer dizer "registrado, não repita", e o chamador depende disso.
   Mart (`api.vw_shopify_orders`, pela chave do Metabase), no mesmo formato: no `/api/shopify/orders` (as 9 marcas com
   planilha; a BySamia é `by_samia` lá) e no bot (as sem Cosmos). Na Ápice, quando a Shopify não tem o telefone, vale o
   do Tiny. Na Vercel, o pedido de mais de 60 dias das sem Cosmos voltava como não encontrado e a agente não conseguia
-  pedir o reenvio (o #1607929 da Ápice, em 2026-11-12). A Gobeaute não está no Data Mart e continua com o limite.
+  pedir o reenvio (o #1607929 da Ápice, em 2026-11-12). A Gobeaute não está no Data Mart e continua com o limite; a BN
+  Cachos está (`bn_cachos`).
   Código: `cxhub/shared/lib/shopify/buscarPedidoNoGatewayOuNoDataMart.ts` e
   `cxhub/shared/lib/datamart/pedidoDaShopifyServer.ts`.
 - **ADR-018 (do `11cebff`, o último commit do repositório antigo do CX Hub, encerrado em 2026-11-13; a Vercel não a
@@ -523,8 +524,8 @@ quer dizer "registrado, não repita", e o chamador depende disso.
     código dele é alfanumérico e não fica nas tags.
   - **Quando roda:** dentro do registro (`processResend`, `processRefund`), começa junto do dedup e responde depois
     dele: o `DUPLICATE_*` e o `*_EXISTS` do `crossDedup` vêm antes. Vem antes de qualquer gravação (fila, planilha,
-    Cosmos, registro sem execução) e da recusa por falta de NF. Também no modo de teste. Só nas 9 marcas Gobeaute: a
-    `gobeaute` não está no Data Mart.
+    Cosmos, registro sem execução) e da recusa por falta de NF. Também no modo de teste. Só nas marcas do Data Mart (`MARCA_NO_DATA_MART`: as 9 Gobeaute e,
+    desde 2026-12-22, a BN Cachos): a `gobeaute` não está lá.
   - **Data Mart fora ou lento (teto de 3 s):** não barra, como na Central. O log diz `chargeback não conferido`, e a
     nota `[CHARGEBACK NÃO CONFERIDO: DATA MART SEM RESPOSTA]` vai na frente das observações da linha.
   - **Por que é opcional:** o mesmo motivo do `crossDedup`: a tela do CX Hub, o Typebot e o Portal não conhecem o
@@ -791,6 +792,27 @@ quer dizer "registrado, não repita", e o chamador depende disso.
   pelo menos isso.
 - Log: cada requisição às rotas deixa uma linha `MÉTODO caminho → status em N ms` (sem a query string) no
   `getAppLogs` do GoDeploy, além do que as rotas já logavam.
+
+## A BN Cachos (`bncachos`, 2026-12-22)
+
+A 11ª marca, decisão do usuário de 2026-12-22: entra **como a Gobeaute** (sem Cosmos, sem planilha, sem a
+conferência no Data Mart, sem reenvio no Bling). O reenvio e o reembolso são só registrados na fila, e a operação
+executa.
+
+- **O pedido:** `SH{n}BN` (desde 26/11/2026). Vem do gateway da Shopify (a loja `bncachos`) e, depois de 60 dias ou com
+  o gateway fora, do Data Mart, onde a marca é `bn_cachos` (`MARCA_NO_DATA_MART`). A grafia do Data Mart não é a marca:
+  a fila recusa `bn_cachos`.
+- **O que foi conferido no Data Mart (2026-12-21/22):** 6.364 pedidos na `gold.fct_shopify_orders`, nenhum no Cosmos, e
+  os 6.464 envios da Intelipost (`brand_code = bn_cachos`) saídos todos de Serra (ES), pelo Bling-ERP.
+- **O CD de origem** é sempre ES (`resolveCdOrigem`); o **ERP** que o dbt dá ao caso é Bling.
+- **A sigla na gold** é `BN`, a mesma do final do pedido (`SIGLA_DA_MARCA` e `backoffice/shared/marcas.ts`).
+- **A trava do chargeback** vale para ela, porque ela está no Data Mart.
+- **O bot** só a aceita quando a rota dados (`rota-dados-cxhub`) a lista no reenvio: é o interruptor, sem deploy.
+- **Dependências fora deste app:** a lista `MARCAS` e a sigla `BN` na DAG `gobeaute_reenvio_reembolso_etl` e no dbt
+  (`rr_brand_shopify`, nome "BN Cachos", ERP Bling). A versão do app que aceita a marca só sobe depois da DAG: um item
+  com marca fora do contrato da DAG falha o run inteiro sem retry.
+- **O que fica de fora:** a NF de venda não é procurada (vale a que veio, como na Gobeaute), a Intelipost não é
+  consultada, e o catálogo do mimo (`/api/datamart/products`) não a atende.
 
 ## O reenvio ou o reembolso que o pedido já tem (`GET /api/reenvio/existente`)
 
