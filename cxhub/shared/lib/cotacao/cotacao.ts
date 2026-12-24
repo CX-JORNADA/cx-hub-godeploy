@@ -180,7 +180,7 @@ function maisBarata(a: OpcaoDoSite, b: OpcaoDoSite): number {
  * nome ("DiasLog Standard"). O mesmo serviço nas duas modalidades fica uma vez, com o menor preço (no empate, o menor
  * prazo). O serviço desativado (`servicosDesativados.ts`, a DiasLog SP) fica de fora: ele nunca é escolhido.
  */
-export function leituraDaCotacao(status: number, corpo: unknown): CotacaoDoSite {
+export function leituraDaCotacao(status: number, corpo: unknown, marca?: string): CotacaoDoSite {
     if (status !== 200) return { ok: false, mensagem: mensagemDaCotacao(corpo) || `HTTP ${status}` };
     const quotes = (corpo as { quotes?: unknown } | null)?.quotes;
     if (!Array.isArray(quotes)) return { ok: false, mensagem: 'resposta sem quotes' };
@@ -189,7 +189,7 @@ export function leituraDaCotacao(status: number, corpo: unknown): CotacaoDoSite 
         if (!q || typeof q !== 'object') continue;
         const c = q as { service_code?: unknown; service?: unknown; name?: unknown; price?: unknown; days?: unknown; quote_id?: unknown };
         const candidatos = [servicoDoNome(String(c.service_code ?? '')), servicoDoNome(String(c.service ?? ''))].filter(Boolean);
-        if (!candidatos.length || candidatos.some(s => servicoDesativado(s))) continue;
+        if (!candidatos.length || candidatos.some(s => servicoDesativado(s, marca))) continue;
         const servico = candidatos.find(s => NOME_DO_SERVICO[s]) || candidatos[0];
         const opcao: OpcaoDoSite = {
             servico,

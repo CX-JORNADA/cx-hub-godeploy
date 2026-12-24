@@ -755,6 +755,15 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
     nos casos que não falam dela), `reenvios/processResend` (a porta), `reenvios/buildBotResendData` (os nomes e o
     pedido da Logan), `integration/api-reenvio-bot-cotacao` (a troca) e, fora do `cxhub/`, `testes/cacheDaCotacao` (a
     Logan guardada na memória).
+- **A Loggi desativada, e a cotação na Ápice (2026-12-23, pedido do usuário: "o cxhub já deveria estar bloqueando a loggi e
+  fazendo a troca pela api de cotação"):** o porquê e os números estão em `docs/api.md`.
+  - `shared/lib/servicosDesativados.ts`: a entrada `LOGGI_STANDARD`, e o `menosEm` (a Logan e a DiasLog seguem na Ápice), que o
+    `servicoDesativado` e o `desativadoPeloNome` aplicam quando recebem a marca;
+  - `shared/lib/cotacao/cotacao.ts` e `cotacaoServer.ts`: a leitura e a memória passam a marca, e a Ápice cota com 1 kg;
+  - `modules/reenvios/actions/cotacaoDoBot.ts` e `app/api/reenvio/bot/route.ts`: a troca na linha da Ápice, no
+    `registrarMarcaSemCosmos`. O `cotarNoBot` recebe o pedido montado por quem chama;
+  - **Testes:** `integration/api-reenvio-bot-sem-cosmos` (a Loggi na Ápice) e `reenvios/buildBotResendData` (a J&T no
+    lugar da Loggi como "outra transportadora" ativa).
 - **O reenvio travado no ERP do Cosmos (2026-12-15, pedido do usuário: "fazer o bloqueio … quando o cosmos retorna sem
   saldo, mostra que não foi realizado com o motivo do problema, ao invés de retornar 'Realizado' pelo cxhub"):** o
   SH1909662KS aparecia "Realizado (automação)" sem NF, romaneio nem rastreio. O Cosmos cria o `-R-n` no `POST /resend`

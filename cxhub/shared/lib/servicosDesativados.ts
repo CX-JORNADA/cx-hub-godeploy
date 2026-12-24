@@ -23,6 +23,8 @@ export interface ServicoDesativado {
      * Servem para o reenvio ir à cotação com a original desativada, em vez de cair como transportadora não reconhecida.
      */
     nomes: readonly string[];
+    /** As marcas em que o serviço segue valendo. */
+    menosEm?: readonly string[];
 }
 
 /**
@@ -34,9 +36,9 @@ export interface ServicoDesativado {
  *   segue coletando na Estoca, para a Ápice (CD ES, "AP COSMETICS" na Intelipost). As 6 marcas do Cosmos saem da Unilog
  *   ("LESCENT/KOKESHI ES" e "BEAUTY HUB VAREJO LTDA ES"), e lá as remessas pela Logan pararam entre 06 e 09/12
  *   (`gold.fct_intelipost_orders`); de 14/11 a 08/12, o Cosmos recebeu 570 reenvios por ela.
- *   A entrada vale para toda marca, e está certa só porque o app executa reenvio apenas nas 6 do Cosmos: a Ápice, sem
- *   Cosmos, não passa por nenhuma das barreiras e segue com a Logan. Se o app passar a executar reenvio da Ápice, esta
- *   entrada precisa de uma exceção para ela.
+ *   A Ápice segue com a Logan (`menosEm`).
+ * - LOGGI_STANDARD (a Loggi, 2026-12-23): não coleta mais na Estoca. Dos 65 envios da Ápice criados por ela desde 29/11,
+ *   nenhum foi despachado. Nas 6 marcas do Cosmos, o site já não a oferecia, e a cotação já a trocava.
  */
 export const SERVICOS_DESATIVADOS: readonly ServicoDesativado[] = [
     {
@@ -45,6 +47,8 @@ export const SERVICOS_DESATIVADOS: readonly ServicoDesativado[] = [
         resumo: 'DiasLog SP desativada (CD SP fechado em 03/2026)',
         motivo: 'DiasLog SP desativada (CD SP fechado em 03/2026): escolha outra transportadora',
         nomes: ['diaslog', 'diaslogsp'],
+        // Na Ápice, "DiasLog" é a Standard do ES, que está ativa.
+        menosEm: ['apice'],
     },
     {
         servico: 'LOGAN_EXPRESS',
@@ -52,6 +56,14 @@ export const SERVICOS_DESATIVADOS: readonly ServicoDesativado[] = [
         resumo: 'Logan desativada (não coleta mais na Unilog desde 14/12/2026)',
         motivo: 'Logan desativada (não coleta mais na Unilog desde 14/12/2026): escolha outra transportadora',
         nomes: ['logan', 'loganexpress'],
+        menosEm: ['apice'],
+    },
+    {
+        servico: 'LOGGI_STANDARD',
+        desde: '2026-12-23',
+        resumo: 'Loggi desativada (não coleta mais na Estoca)',
+        motivo: 'Loggi desativada (não coleta mais na Estoca): escolha outra transportadora',
+        nomes: ['loggi', 'loggistandard'],
     },
 ];
 
@@ -60,18 +72,18 @@ function semModalidade(serviceName: string | null | undefined): string {
     return String(serviceName ?? '').trim().toUpperCase().replace(/^(NORMAL|EXPRESSO)_/, '');
 }
 
-/** O serviço desativado de um `service_name` do Cosmos (com ou sem a modalidade), ou null. */
-export function servicoDesativado(serviceName: string | null | undefined): ServicoDesativado | null {
+/** O serviço desativado de um `service_name` do Cosmos (com ou sem a modalidade), ou null. `marca`: aplica o `menosEm`. */
+export function servicoDesativado(serviceName: string | null | undefined, marca?: string): ServicoDesativado | null {
     const servico = semModalidade(serviceName);
     if (!servico) return null;
-    return SERVICOS_DESATIVADOS.find(s => s.servico === servico) ?? null;
+    return SERVICOS_DESATIVADOS.find(s => s.servico === servico && !(marca && s.menosEm?.includes(marca))) ?? null;
 }
 
 /** O serviço desativado que o nome ('Diaslog', 'Dias Log', 'DiasLog SP') só pode querer dizer, ou null. */
-export function desativadoPeloNome(nome: string | null | undefined): ServicoDesativado | null {
+export function desativadoPeloNome(nome: string | null | undefined, marca?: string): ServicoDesativado | null {
     const compacto = String(nome ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
     if (!compacto) return null;
-    return SERVICOS_DESATIVADOS.find(s => s.nomes.includes(compacto)) ?? null;
+    return SERVICOS_DESATIVADOS.find(s => s.nomes.includes(compacto) && !(marca && s.menosEm?.includes(marca))) ?? null;
 }
 
 /**

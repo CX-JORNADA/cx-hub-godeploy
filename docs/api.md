@@ -681,8 +681,8 @@ quer dizer "registrado, não repita", e o chamador depende disso.
   - **Por que vale para toda marca:** a lista não tem marca nem CD, e o app só executa reenvio nas 6 marcas do Cosmos,
     que saem todas da Unilog. A Ápice não tem Cosmos e não passa por nenhuma das barreiras: a operação executa o
     reenvio dela, e a Logan segue valendo lá. A Yenzah também é executada pela operação. Na Denavita e na Gobeaute (o
-    Bling), não houve remessa pela Logan. Se o app passar a executar reenvio da Ápice, a entrada da Logan precisa de
-    uma exceção para ela.
+    Bling), não houve remessa pela Logan. Desde 23/12, a
+    exceção da Ápice está na própria entrada (`menosEm`), porque a cotação passou a rodar nela (a Loggi, abaixo).
   - **A memória da cotação:** a `leituraDaCotacao` tira os desativados só da resposta nova. A resposta guardada (3 dias)
     também perde o serviço desativado ao ser relida (`cotarReenvio`). Sem isso, uma resposta com a Logan, guardada
     antes do deploy, faria dela a troca, e a porta do Cosmos registraria o reenvio sem automação, em vez de ele ir à
@@ -690,6 +690,19 @@ quer dizer "registrado, não repita", e o chamador depende disso.
   - **A chave `'Logan'`** do `CARRIER_MAP` fica, como a `'Diaslog'`: sem ela, o pedido que foi pela Logan não teria a
     original para a cotação trocar.
   - **Os reenvios já criados pela Logan** antes do bloqueio não são tratados pelo app.
+- **A Loggi desativada, e a cotação na Ápice (2026-12-23).**
+  - **O problema:** a Loggi não coleta mais na Estoca, de onde sai a Ápice. Dos 65 envios da Ápice criados por ela desde
+    29/11, nenhum foi despachado. Dos 49 que a operação listou em 22/12, 22 tinham sido pedidos pelo bot com "Loggi",
+    porque o extravios-gobeaute manda a transportadora do pedido original. Nas 6 marcas do Cosmos isso não acontecia: o
+    site não oferece a Loggi, e a cotação a trocava. A Ápice, só registrada, não passava pela cotação.
+  - **A regra:** a Loggi (`LOGGI_STANDARD`) entrou em `SERVICOS_DESATIVADOS`. Na Ápice, o bot que a pede (ou que não manda
+    nome num pedido dela) vai à cotação do site, e a linha sai com a opção de menor frete, com a anotação nos comentários
+    e o `cotacao` na resposta (`decisao: troca`, `porque: desativada`).
+  - **A reserva:** sem opção do site, sem resposta, sem o pedido ou sem `COTACAO_NO_BOT=ligado`, a linha vai com
+    "Correios Sedex", que atende todo CEP. Não há 424 nem `CARRIER_NO_COVERAGE` na Ápice.
+  - **O que não muda:** a transportadora ativa segue como veio, sem cotar, e a tela não passa por aqui.
+  - **O que não resolve:** quem cria o reenvio da Ápice é o Grok Bot ou a operação, no Olist. Eles precisam usar a
+    `transportadora_reenvio` do caso; a cópia do pedido mantém a original.
 - **O dedup de 24 h com o Data Mart fora decide só pela fila (2026-12-01).**
   - **O problema:** o dedup lê a fila (o `env.DB`) e a raw (o Data Mart, pelo Metabase). Com a réplica do Data Mart
     saturada, a raw não respondia em 5 s, e o reenvio e o reembolso eram recusados: `503` na checagem cruzada, linha

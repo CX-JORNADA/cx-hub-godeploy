@@ -86,7 +86,7 @@ order by created_iso desc nulls last limit 1`;
 
 /** O pedido do reenvio, como a cotação precisa dele. */
 export interface PedidoParaCotar {
-    marca: SupportedBrand;
+    marca: SupportedBrand | 'apice';
     numeroPedido: string;
     /** A transportadora que o reenvio usaria: o `service_name` do Cosmos e o nome da coluna. */
     original: { serviceName: string; nome: string };
@@ -154,6 +154,8 @@ function passageira(r: RespostaDaChamada): boolean {
 async function remessaDoPedido(
     p: PedidoParaCotar, consultar: NonNullable<DepsDaCotacao['consultar']>, agora: () => number, notas: string[],
 ): Promise<Remessa | null> {
+    // Na Ápice, a Intelipost não traz o `shopify_order_number`, o índice desta leitura: fica 1 kg.
+    if (p.marca === 'apice') return null;
     const numero = numeroDasLeituras(p.numeroPedido, p.marca);
     const timeoutMs = Math.min(COTACAO_DATAMART_TIMEOUT_MS, p.prazo - agora() - COTACAO_TIMEOUT_MS);
     if (!numero || timeoutMs < 500) return null;
@@ -213,7 +215,7 @@ export async function cotarReenvio(
             // nova, e a memória vale 3 dias: a Logan guardada antes de entrar na lista seria escolhida, e a porta do Cosmos
             // registraria o reenvio sem automação, em vez de ele ir à próxima opção.
             if (guardada) {
-                const opcoes = guardada.opcoes.filter(o => !servicoDesativado(o.servico));
+                const opcoes = guardada.opcoes.filter(o => !servicoDesativado(o.servico, p.marca));
                 return decidida({ ok: true, opcoes }, 'memoria', false);
             }
         }
@@ -239,7 +241,7 @@ export async function cotarReenvio(
             if (pausa) await esperar(pausa);
         }
         if (!r) return semResposta('sem tempo para cotar');
-        const site = 'falha' in r ? { ok: false as const, mensagem: r.falha } : leituraDaCotacao(r.status, r.corpo);
+        const site = 'falha' in r ? { ok: false as const, mensagem: r.falha } : leituraDaCotacao(r.status, r.corpo, p.marca);
 
         if (site.ok && guarda) {
             await guarda.guardar(chaveGuardada, { opcoes: site.opcoes, em: agora() })

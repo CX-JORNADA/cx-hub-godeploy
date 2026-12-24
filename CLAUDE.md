@@ -211,9 +211,12 @@ O contrato é o da Vercel: os mesmos caminhos, métodos, corpos e respostas de s
   - cada reenvio barrado escreve no log `[Serviço desativado] <marca> <pedido>: <serviço> barrado → <destino>`, sem
     CEP. A chave `'Diaslog'` do `CARRIER_MAP` fica só para reconhecer o nome: tire-a quando a linha sumir do log;
   - **a Logan (`LOGAN_EXPRESS`, decisão de 2026-12-14)** entrou na lista pelas mesmas regras: não coleta mais na
-    Unilog, de onde saem as 6 marcas do Cosmos. A Ápice segue com ela, na Estoca (CD ES). A lista não tem marca nem
-    CD, e isso só está certo porque o app não executa reenvio da Ápice: se passar a executar, a Logan precisa de
-    exceção para ela. A chave `'Logan'` do mapa fica, como a `'Diaslog'`;
+    Unilog, de onde saem as 6 marcas do Cosmos. A Ápice segue com ela, na Estoca (CD ES): é o `menosEm` da
+    entrada. A chave `'Logan'` do mapa fica, como a `'Diaslog'`;
+  - **a Loggi (`LOGGI_STANDARD`, decisão de 2026-12-23)** não coleta mais na Estoca e vale para toda marca. **Na Ápice**,
+    que só é registrada, o bot que pede a Loggi (ou não manda nome num pedido dela) passa pela cotação do site, e a linha
+    vai com a opção de menor frete. Sem opção, sem resposta, sem o pedido ou sem `COTACAO_NO_BOT=ligado`, vai com
+    "Correios Sedex", sem 424. É o único caso em que a cotação roda na Ápice: transportadora ativa segue como veio;
   - a resposta guardada da cotação (3 dias) também perde o serviço desativado ao ser relida, porque a
     `leituraDaCotacao` só filtra a resposta nova.
 - **A falha da tela registrada (`REGISTRAR_FALHA_DA_TELA=on`, decisões de 2026-11-27 e 2026-12-07):**

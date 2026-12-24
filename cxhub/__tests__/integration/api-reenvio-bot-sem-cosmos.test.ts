@@ -366,3 +366,85 @@ describe('POST /api/reenvio/bot — marca sem Cosmos', () => {
         expect(mPost.mock.calls[0][0].data.ReenvioCompleto).toBe('Não');
     });
 });
+
+// 2026-12-23: a Loggi não coleta mais na Estoca, e a linha da Ápice ia para o Grok Bot e para a operação com "Loggi".
+describe('POST /api/reenvio/bot — a Loggi desativada na Ápice', () => {
+    const SITE = 'https://cotacao.gobeaute.com.br/api/v1/quote/apice';
+    const quote = (service_code: string, service: string, price: number, days: number) =>
+        ({ service_code, name: 'Normal', service, price, days, quote_id: 'q' });
+    const pedindo = (name?: string) => {
+        const c = corpo('apice');
+        return { ...c, reshipment: { ...c.reshipment, carrier: name ? { name } : undefined } };
+    };
+    /** O gateway da Shopify com o pedido e o site da cotação com a resposta dada. */
+    function comSite(site: () => Response, frete = 'NORMAL_ANJUN') {
+        const pedido = { ...no('SH1724179AP'), shippingLines: { edges: [{ node: { title: frete } }] } };
+        return vi.spyOn(global, 'fetch').mockImplementation(async (input) => String(input) === SITE
+            ? site()
+            : new Response(JSON.stringify({ data: { orders: { edges: [{ node: pedido }] } } }), { status: 200 }));
+    }
+    const chamadasAoSite = (spy: ReturnType<typeof comSite>) => spy.mock.calls.filter(([u]) => String(u) === SITE);
+    const linha = () => mPost.mock.calls[0][0].data;
+
+    beforeEach(() => {
+        vi.stubEnv('COTACAO_NO_BOT', 'ligado');
+        vi.stubEnv('COTACAO_GOBEAUTE_API_KEY', 'chave-de-teste');
+    });
+
+    it('vai à cotação e sai pela de menor frete, com o porquê na linha e na resposta; a Logan vale na Ápice', async () => {
+        const spy = comSite(() => Response.json({ quotes: [
+            quote('NORMAL_LOGGI_STANDARD', 'Loggi Standard', 1, 1), quote('NORMAL_J&T', 'J&T', 11, 6), quote('NORMAL_LOGAN_EXPRESS', 'Logan Express', 9, 4),
+        ] }));
+
+        const res = await post(pedindo('Loggi'));
+
+        expect(await res.json()).toMatchObject({
+            code: 'SUCCESS_SHEETS_ONLY',
+            cotacao: { decisao: 'troca', original: 'Loggi', transportadora: 'Logan Express', porque: 'desativada' },
+        });
+        expect(linha().transportadoraReenvio).toBe('Logan Express');
+        expect(linha().comentarios).toContain('[CXHub] Original Loggi: Loggi desativada (não coleta mais na Estoca); reenvio por Logan Express (cotação: frete R$ 9,00, 4 dias)');
+        expect(linha().automacao).toBe('');
+        expect(JSON.parse(String(chamadasAoSite(spy)[0][1]?.body))).toMatchObject({ zipcode: '32146-027', skus: [{ sku: 'AP001', quantity: 2 }] });
+    });
+
+    it('o bot sem transportadora num pedido da Loggi: também troca', async () => {
+        comSite(() => Response.json({ quotes: [quote('NORMAL_J&T', 'J&T', 11, 6)] }), 'NORMAL_LOGGI_STANDARD');
+
+        await post(pedindo());
+
+        expect(linha().transportadoraReenvio).toBe('J&T');
+    });
+
+    it.each([
+        ['o site não traz opção', () => Response.json({ quotes: [] }), 'o site não trouxe opção para o CEP'],
+        ['o site não responde', () => new Response('{}', { status: 500 }), 'sem cotação'],
+    ])('%s ⇒ registra pelo Sedex, nunca pela Loggi', async (_caso, site, porque) => {
+        comSite(site);
+
+        const res = await post(pedindo('Loggi'));
+
+        expect(res.status).toBe(200);
+        expect(linha().transportadoraReenvio).toBe('Correios Sedex');
+        expect(linha().comentarios).toContain(porque);
+    });
+
+    it('pedido não achado ⇒ registra pelo Sedex, sem cotar', async () => {
+        const spy = gateway({});
+
+        await post(pedindo('Loggi'));
+
+        expect(linha().transportadoraReenvio).toBe('Correios Sedex');
+        expect(spy.mock.calls.some(([u]) => String(u) === SITE)).toBe(false);
+    });
+
+    it.each(['J&T', 'Logan', 'DiasLog'])('%s segue como veio, sem cotar', async (nome) => {
+        const spy = comSite(() => Response.json({ quotes: [] }));
+
+        const res = await post(pedindo(nome));
+
+        expect(linha().transportadoraReenvio).toBe(nome);
+        expect((await res.json()).cotacao).toBeUndefined();
+        expect(chamadasAoSite(spy)).toHaveLength(0);
+    });
+});

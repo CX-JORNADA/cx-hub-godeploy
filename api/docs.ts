@@ -544,6 +544,12 @@ const GUIA_HTML = `
         (<code>reason: CARRIER_DISABLED</code>, ou a troca na cotação), e o pedido que foi pela Logan vai à troca. O bot
         pedindo "Logan" num pedido de outra transportadora fica com a do pedido. A Ápice segue com a Logan (ela coleta
         na Estoca, no CD ES), e este app não executa reenvio da Ápice. Na Vercel, o reenvio saía pela Logan.</td></tr>
+      <tr><td>Reenvio pela Loggi (<code>/api/sheets/append</code> e o bot, desde 23/12/2026)</td><td>A Loggi
+        (<code>EXPRESSO_LOGGI_STANDARD</code> e <code>NORMAL_LOGGI_STANDARD</code>) está <strong>desativada</strong> pela
+        mesma regra, em toda marca: não coleta mais na Estoca. Na Ápice, o bot que pede a Loggi (ou não manda nome num
+        pedido dela) passa pela cotação do site: o caso é registrado com a opção de menor frete ou, sem opção ou sem
+        resposta, com "Correios Sedex". A troca vai nos comentários e no <code>cotacao</code> da resposta. Na Vercel, o
+        reenvio saía pela Loggi.</td></tr>
       <tr><td>Pedido da Gocreators (<code>GC104306BB</code>) em toda rota que recebe o pedido</td><td>Mande o
         <strong>GC inteiro</strong>. Os dígitos dele são os de outro pedido da mesma loja (o <code>#104306</code> da Barbour's
         é de 2024), então o GC é sempre o pedido inteiro: na Shopify (<code>name:GC…</code>), no Cosmos (o

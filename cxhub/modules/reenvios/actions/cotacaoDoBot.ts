@@ -1,5 +1,5 @@
 import type { NormalizedOrder, NormalizedProduct } from '../../../shared/types/index';
-import type { ResendSubmissionData, SupportedBrand } from '../types/index';
+import type { MarcaCxHub, ResendSubmissionData, SupportedBrand } from '../types/index';
 import {
     anotacaoDaTroca,
     cepMascarado,
@@ -10,7 +10,7 @@ import {
     type ModoDaCotacao,
 } from '../../../shared/lib/cotacao/cotacao';
 import type { CotacaoDoReenvio, PedidoParaCotar } from '../../../shared/lib/cotacao/cotacaoServer';
-import { servicoDesativado } from '../../../shared/lib/servicosDesativados';
+import { desativadoPeloNome, servicoDesativado, type ServicoDesativado } from '../../../shared/lib/servicosDesativados';
 import { chaveDoServico } from './carrierMap';
 
 /**
@@ -75,8 +75,55 @@ export function aplicarTroca(
     };
 }
 
+// ─── A Ápice (2026-12-23) ────────────────────────────────────────────────────
+// A Ápice não tem Cosmos: o reenvio dela só é registrado, e quem o cria é o Grok Bot ou a operação, pela transportadora da
+// linha. Por isso a cotação só entra quando essa transportadora está desativada, e a troca é só na linha.
+
+/** Sem opção do site para o CEP, ou sem resposta: os Correios atendem todo CEP. */
+const RESERVA_DA_APICE = 'Correios Sedex';
+
+/** O serviço desativado que a linha da Ápice pede, pelo nome ("Loggi") ou pelo serviço ("NORMAL_LOGGI_STANDARD"), ou null. */
+export function desativadaNaApice(data: ResendSubmissionData): ServicoDesativado | null {
+    return servicoDesativado(data.transportadoraReenvio, 'apice') ?? desativadoPeloNome(data.transportadoraReenvio, 'apice');
+}
+
+/** Sem o `CARRIER_MAP`, vale o serviço que o CX Hub sabe nomear. */
+export const podeUsarNaApice = (servico: string): boolean => servico in NOME_DO_SERVICO;
+
+export function pedidoDaApiceParaCotar(
+    orderData: NormalizedOrder, data: ResendSubmissionData, desativada: ServicoDesativado, prazo: number,
+): PedidoParaCotar {
+    return {
+        marca: 'apice',
+        numeroPedido: data.numeroPedido,
+        original: { serviceName: desativada.servico, nome: data.transportadoraReenvio },
+        destino: data.cep,
+        itens: orderData.produtos.map(p => ({
+            sku: p.sku || p.id, quantidade: p.quantidade, preco: Number(String(p.preco ?? '').replace(',', '.')) || 0,
+        })),
+        prazo,
+    };
+}
+
+/** A linha da Ápice com a transportadora trocada: a da cotação ou, sem ela, a reserva. O porquê vai nos comentários. */
+export function trocarNaApice(
+    data: ResendSubmissionData, desativada: ServicoDesativado, decisao: DecisaoDaCotacao | null,
+): ResendSubmissionData {
+    const daCotacao = decisao?.tipo === 'troca' ? decisao : null;
+    const nova = daCotacao ? nomeNoMapa('apice', daCotacao.nova.servico, daCotacao.nova.nome) : RESERVA_DA_APICE;
+    const anotacao = daCotacao
+        ? anotacaoDaTroca(daCotacao, data.transportadoraReenvio, nova, data.cep, desativada.servico)
+        : `Original ${data.transportadoraReenvio}: ${desativada.resumo}; reenvio por ${nova} `
+            + `(${decisao?.tipo === 'nenhuma_atende' ? 'o site não trouxe opção para o CEP' : 'sem cotação'})`;
+    return {
+        ...data,
+        transportadoraReenvio: nova,
+        comentarios: [data.comentarios, `[CXHub] ${anotacao}`].filter(Boolean).join(' | '),
+    };
+}
+
 /** O nome de uma transportadora da cotação: a chave do mapa da marca, o nome do serviço ou o do site. */
-function nomeNoMapa(marca: SupportedBrand, servico: string, nome: string): string {
+function nomeNoMapa(marca: MarcaCxHub, servico: string, nome: string): string {
     return chaveDoServico(marca, `EXPRESSO_${servico}`)?.carrierName || NOME_DO_SERVICO[servico] || nome;
 }
 
@@ -101,7 +148,7 @@ export function semCobertura(c: CotacaoDoReenvio, cep: string): { motivo: string
  * A decisão da cotação na resposta do bot (o `cotacao`, e o `apiPreview.cotacao` do `testMode`), sempre que ela roda antes
  * da resposta: quem chama vê a transportadora que saiu e o porquê. Sem o CEP e sem a chave.
  */
-export function previaDaCotacao(marca: SupportedBrand, c: CotacaoDoReenvio, modo: ModoDaCotacao): Record<string, unknown> {
+export function previaDaCotacao(marca: MarcaCxHub, c: CotacaoDoReenvio, modo: ModoDaCotacao): Record<string, unknown> {
     const d = c.decisao;
     return {
         modo,
@@ -128,7 +175,7 @@ function estadoDaOriginal(c: CotacaoDoReenvio): string {
  * A linha do log de uma cotação (pedido do usuário: "uma linha por cotação, sem o CEP completo"): a original, de onde veio
  * a resposta, as opções do site, a decisão e o trecho do CEP. As mensagens de erro são as do site, sem dado da cliente.
  */
-export function linhaDaCotacao(marca: SupportedBrand, pedido: string, cep: string, c: CotacaoDoReenvio, modo: ModoDaCotacao): string {
+export function linhaDaCotacao(marca: MarcaCxHub, pedido: string, cep: string, c: CotacaoDoReenvio, modo: ModoDaCotacao): string {
     const d = c.decisao;
     const decisao = d.tipo === 'original_atende' ? `segue com a original${precoEPrazo(d) ? ` (${precoEPrazo(d)})` : ''}`
         : d.tipo === 'troca' ? `troca por ${nomeNoMapa(marca, d.nova.servico, d.nova.nome)}${precoEPrazo(d.nova) ? ` (${precoEPrazo(d.nova)})` : ''}`

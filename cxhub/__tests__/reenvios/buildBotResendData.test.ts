@@ -325,11 +325,11 @@ describe('buildBotResendData — serviço do pedido', () => {
     it('o bot pedindo a DiasLog SP num pedido de outra transportadora → o serviço do pedido (a SP não vale como escolha)', () => {
         const result = buildBotResendData({
             brand: 'barbours',
-            orderData: makeOrder({ transportadora: 'Loggi', carrierId: 153, carrierServiceName: 'NORMAL_LOGGI_STANDARD' }),
+            orderData: makeOrder({ transportadora: 'J&T Express', carrierId: 164, carrierServiceName: 'NORMAL_J&T' }),
             botPayload: comTransportadora('DiasLog SP'),
         });
 
-        expect(result.submissionData.apiData!.carrierServiceName).toBe('EXPRESSO_LOGGI_STANDARD');
+        expect(result.submissionData.apiData!.carrierServiceName).toBe('EXPRESSO_J&T');
     });
 
     // Decisão do usuário (08/12): sem o serviço do pedido, ou com o pedido na própria SP, não chutar outra. O reenvio fica
@@ -360,14 +360,14 @@ describe('buildBotResendData — serviço do pedido', () => {
 
     // 2026-12-14: a Logan não coleta mais na Unilog. A regra é a da DiasLog SP: o nome não vale como escolha do bot, e o
     // pedido que foi pela Logan fica com a chave dela, que a cotação troca ou a porta do Cosmos barra.
-    it.each(['Logan', 'Logan Express', 'LOGAN (Expresso)'])('o bot pedindo "%s" num pedido da Loggi → o serviço do pedido', (nome) => {
+    it.each(['Logan', 'Logan Express', 'LOGAN (Expresso)'])('o bot pedindo "%s" num pedido da J&T → o serviço do pedido', (nome) => {
         const result = buildBotResendData({
             brand: 'barbours',
-            orderData: makeOrder({ transportadora: 'Loggi', carrierId: 153, carrierServiceName: 'NORMAL_LOGGI_STANDARD' }),
+            orderData: makeOrder({ transportadora: 'J&T Express', carrierId: 164, carrierServiceName: 'NORMAL_J&T' }),
             botPayload: comTransportadora(nome),
         });
 
-        expect(result.submissionData.apiData!.carrierServiceName).toBe('EXPRESSO_LOGGI_STANDARD');
+        expect(result.submissionData.apiData!.carrierServiceName).toBe('EXPRESSO_J&T');
     });
 
     it('pedido NORMAL_LOGAN_EXPRESS sem nome do bot → a chave da Logan, que a cotação ou a porta do Cosmos barram', () => {

@@ -5,14 +5,18 @@ import { anotarSaude } from '../../../../../api/saude/registro';
 import type { NormalizedOrder } from '../../../../shared/types/index';
 import { modoDaCotacao, precoEPrazo, type DecisaoDaCotacao, type ModoDaCotacao } from '../../../../shared/lib/cotacao/cotacao';
 import { linhaDoServicoDesativado, servicoDesativado } from '../../../../shared/lib/servicosDesativados';
-import { cotarReenvio, PRAZO_DA_COTACAO_MS, type CotacaoDoReenvio } from '../../../../shared/lib/cotacao/cotacaoServer';
+import { cotarReenvio, PRAZO_DA_COTACAO_MS, type CotacaoDoReenvio, type PedidoParaCotar } from '../../../../shared/lib/cotacao/cotacaoServer';
 import {
     aplicarTroca,
+    desativadaNaApice,
     linhaDaCotacao,
+    pedidoDaApiceParaCotar,
     pedidoParaCotar,
+    podeUsarNaApice,
     podeUsarNoMapa,
     previaDaCotacao,
     semCobertura,
+    trocarNaApice,
 } from '../../../../modules/reenvios/actions/cotacaoDoBot';
 import { idDaShopify } from '../../../../modules/reenvios/actions/reenvioNoBling';
 import type { MarcaCxHub, ResendSubmissionData, SheetsAppendResponse, SupportedBrand } from '../../../../modules/reenvios/types/index';
@@ -457,14 +461,14 @@ interface CotacaoNoBot {
  * devolve "sem resposta" no lugar do erro.
  */
 async function cotarNoBot(input: {
-    marca: SupportedBrand;
-    orderData: NormalizedOrder;
-    data: ResendSubmissionData;
+    marca: SupportedBrand | 'apice';
+    montarPedido: (prazo: number) => PedidoParaCotar | null;
+    podeUsar: (servico: string) => boolean;
     testMode: boolean;
     /** O fim da fase Cosmos: a cotação usa o que sobrou dela, e não mexe na reserva das postagens. */
     deadline: number;
 }): Promise<CotacaoNoBot | null> {
-    const { marca, orderData, data, testMode, deadline } = input;
+    const { marca, testMode, deadline } = input;
     const { modo, invalido } = modoDaCotacao(process.env.COTACAO_NO_BOT);
     if (invalido) console.warn(`[Reenvio Bot API] COTACAO_NO_BOT="${invalido}" não é desligado, simular nem ligado: a cotação fica desligada`);
     if (modo === 'desligado') return null;
@@ -472,11 +476,11 @@ async function cotarNoBot(input: {
     const emSegundoPlano = modo === 'simular' && !testMode;
     const agora = Date.now();
     const prazo = emSegundoPlano ? agora + PRAZO_EM_SEGUNDO_PLANO_MS : Math.min(agora + PRAZO_DA_COTACAO_MS, deadline);
-    const pedido = pedidoParaCotar(marca, orderData, data, prazo);
+    const pedido = input.montarPedido(prazo);
     if (!pedido) return null;
 
     const rodar = async (): Promise<CotacaoDoReenvio> => {
-        const cotacao = await cotarReenvio(pedido, podeUsarNoMapa(marca));
+        const cotacao = await cotarReenvio(pedido, input.podeUsar);
         console.log(`[Cotação no bot] ${linhaDaCotacao(marca, pedido.numeroPedido, pedido.destino, cotacao, modo)}`);
         if (!testMode) {
             const d = cotacao.decisao;
@@ -590,7 +594,10 @@ async function registrarMarcaSemCosmos(input: {
     /** O e-mail de quem chama (o dono da `gdk_`), para o reenvio no Bling da Denavita e da Gobeaute */
     emNomeDe?: string;
 }): Promise<NextResponse<SheetsAppendResponse>> {
-    const { marca, data, body, testMode, travaChargeback, parcial, requestId } = input;
+    const { marca, body, testMode, travaChargeback, parcial, requestId } = input;
+    // O que os registros sem o pedido gravam. Sem ele não há CEP para cotar: a desativada da Ápice vai à reserva.
+    const desativadaNoBot = marca === 'apice' ? desativadaNaApice(input.data) : null;
+    const data = desativadaNoBot ? trocarNaApice(input.data, desativadaNoBot, null) : input.data;
 
     // A busca (no gateway e, sem o pedido, no Data Mart) ocupa o lugar da fase Cosmos no orçamento do handler: o mesmo
     // prazo, o mesmo teto.
@@ -658,6 +665,32 @@ async function registrarMarcaSemCosmos(input: {
         });
     }
 
+    // A transportadora desativada na Ápice (2026-12-23, a Loggi): cota no site e troca na linha, antes do registro.
+    let cotacao: Record<string, unknown> | undefined;
+    const desativada = marca === 'apice' ? desativadaNaApice(submissionData) : null;
+    if (desativada) {
+        const original = submissionData;
+        const cotada = await cotarNoBot({
+            marca: 'apice',
+            montarPedido: p => pedidoDaApiceParaCotar(orderData, original, desativada, p),
+            podeUsar: podeUsarNaApice,
+            testMode: testMode === true,
+            deadline: prazo,
+        });
+        submissionData = trocarNaApice(original, desativada, cotada?.cotacao.decisao ?? null);
+        cotacao = {
+            ...cotada?.previa,
+            decisao: 'troca',
+            original: original.transportadoraReenvio,
+            transportadora: submissionData.transportadoraReenvio,
+            porque: 'desativada',
+        };
+        console.warn(linhaDoServicoDesativado({
+            marca, pedido: submissionData.numeroPedido, serviceName: desativada.servico,
+            destino: `troca por ${submissionData.transportadoraReenvio}`, testMode: testMode === true,
+        }));
+    }
+
     // `stripAutomation` por garantia: o `processResend` não chama o Cosmos em marca sem Cosmos (INV-07). Na Denavita e na
     // Gobeaute, com `REENVIO_NO_BLING=on`, ele cria o reenvio no Bling (2026-12-08). Essa etapa usa a parte do orçamento
     // que o handler reserva para a segunda postagem, que uma marca sem Cosmos nunca faz: por isso o prazo é de duas.
@@ -689,7 +722,9 @@ async function registrarMarcaSemCosmos(input: {
         });
     }
 
-    return NextResponse.json({ ...result, ...(selecaoParcial ? { items: selecaoParcial.itens } : {}) }, { status });
+    return NextResponse.json(
+        { ...result, ...(selecaoParcial ? { items: selecaoParcial.itens } : {}), ...(cotacao ? { cotacao } : {}) }, { status },
+    );
 }
 
 export async function POST(request: NextRequest): Promise<NextResponse<SheetsAppendResponse>> {
@@ -916,7 +951,15 @@ export async function POST(request: NextRequest): Promise<NextResponse<SheetsApp
 
         // ─── Cotação do frete no site (`COTACAO_NO_BOT`, 2026-12-08; o site desde 2026-12-10) ──
         // Depois das guardas: só cota o que iria ao Cosmos. Aplica a decisão só com `ligado`.
-        const cotada = await cotarNoBot({ marca, orderData, data: submissionData, testMode: testMode === true, deadline: deadlineCosmos });
+        const pedidoReal = orderData;
+        const montado = submissionData;
+        const cotada = await cotarNoBot({
+            marca,
+            montarPedido: prazo => pedidoParaCotar(marca, pedidoReal, montado, prazo),
+            podeUsar: podeUsarNoMapa(marca),
+            testMode: testMode === true,
+            deadline: deadlineCosmos,
+        });
         const previaCotacao = cotada?.previa;
         if (cotada && cotada.modo === 'ligado') {
             const decisao = cotada.cotacao.decisao;
