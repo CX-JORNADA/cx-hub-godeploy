@@ -672,6 +672,12 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
     `integration/api-refund-management` reescreveram as `notes`. Fora do `cxhub/`, `testes/cifra.test.ts` (a chave, o
     formato conferido pelo `node:crypto`, a adulteração, o teto e os corpos que vão à rede) e
     `backoffice/testes/sigilo.test.ts`.
+- **O endereço da entrega do reenvio da Ápice guardado neste app (2026-12-24, decisão do usuário):** os robôs que executam
+  o reenvio deixam a planilha, e o endereço não ia a lugar nenhum. O `shared/lib/enderecoDoReenvio.ts` (novo) o entrega à
+  guarda que o `worker.ts` registra (o `bo_clientes`, cifrado e por 60 dias), depois de a fila aceitar o caso; nunca
+  lança. `modules/reenvios/actions/processResend.ts` o chama, `types/sheets.ts` ganhou o `enderecoEntrega` (opcional) e
+  `buildSubmissionData.ts` o preenche no bot. Só a Ápice. Testes em `shared/enderecoDoReenvio` e
+  `reembolsos/processSemCosmos`.
 - **As planilhas das marcas desligadas (2026-12-11, decisão do usuário: "as agentes pararam de utilizar as planilhas
   […] nenhum erro de escrever nas planilhas deve retornar mais"):** o registro termina na fila em toda marca, como já
   era na Gobeaute (ADR-014), e nenhuma planilha é lida nem gravada. `PLANILHAS=on` religa tudo sem deploy (o usuário

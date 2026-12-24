@@ -6,10 +6,9 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { chaveDaCifra, cifrar } from "../../servidor/cifra";
 import { MARCA_DA_CIFRA } from "../shared/tipos";
-import { criarAmbiente, linhaGold, type Ambiente, type LinhaGold } from "./ambiente";
+import { CHAVE_DA_CIFRA as CHAVE, criarAmbiente, linhaGold, type Ambiente, type LinhaGold } from "./ambiente";
 
-// Chaves fictícias, só deste teste (32 bytes em base64).
-const CHAVE = btoa(String.fromCharCode(...Array.from({ length: 32 }, (_, i) => i + 1)));
+// Outra chave fictícia, só deste teste.
 const OUTRA_CHAVE = btoa(String.fromCharCode(...Array.from({ length: 32 }, (_, i) => 200 - i)));
 
 const OBS = "Cliente pediu retorno pelo telefone (11) 90000-0000";
@@ -19,7 +18,7 @@ async function cifra(texto: string, segredo = CHAVE) {
   return cifrar(texto, (await chaveDaCifra(segredo))!);
 }
 
-const ambiente = (segredos: Record<string, string> = { CIFRA_CASO_KEY: CHAVE }) => criarAmbiente({ segredos });
+const ambiente = (segredos: Record<string, string> = {}) => criarAmbiente({ segredos });
 
 const ver = (a: Ambiente, chave: string, o: { semTela?: boolean } = {}) =>
   a.chamar("GET", `/api/solicitacoes/${encodeURIComponent(chave)}`, o);
@@ -119,7 +118,7 @@ describe("as observações e a chave Pix no detalhe do caso", () => {
   });
 
   it("sem a chave da cifra: o porquê, e nada decifrado", async () => {
-    const a = await ambiente({});
+    const a = await ambiente({ CIFRA_CASO_KEY: "" });
     const { chave } = await casoComCifra(a, { observacoes_cifradas: await cifra(OBS) });
 
     const sigilo = (await ver(a, chave)).json.sigilo;
@@ -141,7 +140,7 @@ describe("as observações e a chave Pix no detalhe do caso", () => {
   });
 
   it("caso sem cifra, mesmo sem a chave: nada a mostrar, sem erro; linha do histórico: null", async () => {
-    const a = await ambiente({});
+    const a = await ambiente({ CIFRA_CASO_KEY: "" });
     const linha = linhaGold();
     await a.datamart.inserir(linha);
     expect((await ver(a, String(linha.chave_unica))).json.sigilo).toEqual({ observacoes: null, chavePix: null, erro: null });

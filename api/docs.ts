@@ -621,14 +621,17 @@ const GUIA_HTML = `
         <td>Quem está no <code>EMAILS_ADMIN</code></td><td>Conferida lá, antes de encaminhar</td></tr>
       <tr><td>Servidor (a Central), com a <code>gdk_</code> e o <code>x-usuario-email</code></td><td>O
         <code>x-usuario-email</code></td><td>Ninguém</td><td>Não se aplica: a chamada não tem <code>Origin</code></td></tr>
+      <tr><td>Integração que lê os dados protegidos (os robôs do reenvio da Ápice): a mesma chamada de servidor, com o
+        <code>x-backoffice-dados-token</code></td><td>O <code>x-usuario-email</code></td><td>Ninguém</td><td>Não se aplica</td></tr>
       <tr><td>Navegador, com o login do GoDeploy</td><td>O e-mail do login</td><td>Ninguém</td>
         <td><code>x-backoffice: 1</code> e a origem do app (senão 403)</td></tr>
       <tr><td><code>x-usuario-email</code> fora do formato de e-mail</td><td>—</td><td>—</td><td>400, sem cair no dono da chave</td></tr>
-      <tr><td><code>x-backoffice-hub-token</code> que não confere</td><td>—</td><td>—</td><td>401</td></tr>
+      <tr><td><code>x-backoffice-hub-token</code> ou <code>x-backoffice-dados-token</code> que não confere</td><td>—</td><td>—</td><td>401</td></tr>
     </tbody>
   </table></div>
   <p class="aviso">O admin só vale com o token da tela do <code>backoffice-hub</code>: o <code>x-usuario-email</code> é de
-  quem chama, e o login deste app deixa entrar qualquer pessoa do grupo. Lá, quem entra é a lista do app restrito.</p>
+  quem chama, e o login deste app deixa entrar qualquer pessoa do grupo. Lá, quem entra é a lista do app restrito. Pelo mesmo
+  motivo, as observações, a chave Pix e os dados do cliente só se leem (e estes só se editam) com um dos dois tokens.</p>
 
   <h3>O que trava a edição</h3>
   <p class="intro">Cada linha diz em <code>campos</code> o que quem chama edita nela; campo fora dessa lista leva
@@ -665,12 +668,14 @@ const GUIA_HTML = `
         <td>Sai dos itens marcados, até o total do pedido; digitado só com exceção à política</td></tr>
       <tr><td><code>uf</code></td><td>sim</td><td>—</td><td>UF de destino</td></tr>
       <tr><td>Cliente (<code>nome</code> a <code>cidade</code>)</td><td>sim</td><td>—</td>
-        <td>Fica só no app: o Metabase não guarda dado pessoal</td></tr>
+        <td>Só com um dos tokens. Fica só no app, cifrado e por 60 dias: o Metabase não guarda dado pessoal</td></tr>
+      <tr><td><code>motivo_atraso</code></td><td>sim</td><td>sim</td>
+        <td>Texto de até 300 caracteres, que o Metabase mostra: sem dado de cliente</td></tr>
     </tbody>
   </table></div>
   <p class="intro">As observações e a chave Pix do caso vão à fila e à gold só cifradas (AES-256-GCM, com a chave deste
-  app), e não se editam aqui. O detalhe do caso as traz decifradas em <code>sigilo</code>, só na chamada da tela do
-  <code>backoffice-hub</code>; no histórico de edições, a cifra aparece como <code>(cifrado)</code>.</p>
+  app), e não se editam aqui. O detalhe do caso as traz decifradas em <code>sigilo</code>, só na chamada com o
+  <code>x-backoffice-dados-token</code> ou da tela do <code>backoffice-hub</code>; no histórico de edições, a cifra aparece como <code>(cifrado)</code>.</p>
 </section>
 
 <section class="bloco" id="crons">

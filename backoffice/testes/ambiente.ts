@@ -24,6 +24,10 @@ import { limparCacheDoCatalogo } from "../servidor/catalogo";
 import type { Dependencias } from "../servidor/contexto";
 import type { Relogio } from "../servidor/tempo";
 
+// O x-backoffice-dados-token das integrações (BACKOFFICE_DADOS_TOKEN), e uma chave fictícia da cifra (32 bytes em base64).
+export const TOKEN_DOS_DADOS = "token-de-teste-dos-dados-com-32-letras-ou-mais";
+export const CHAVE_DA_CIFRA = btoa(String.fromCharCode(...Array.from({ length: 32 }, (_, i) => i + 1)));
+
 export const EMAIL = "ana.silva@gocase.com";
 export const OUTRO_EMAIL = "bruno.costa@gocase.com";
 export const TOKEN_FILA = "token-de-teste-da-fila";
@@ -465,6 +469,8 @@ export async function criarAmbiente(op: { segredos?: Segredos & SegredosDaFila }
     AIRFLOW_PASSWORD: "senha-de-teste",
     SLACK_ALERT_WEBHOOK_URL: URL_SLACK,
     BACKOFFICE_HUB_TOKEN: TOKEN_DA_TELA,
+    BACKOFFICE_DADOS_TOKEN: TOKEN_DOS_DADOS,
+    CIFRA_CASO_KEY: CHAVE_DA_CIFRA,
     ...op.segredos,
   };
   limparCacheDaRotaDados();

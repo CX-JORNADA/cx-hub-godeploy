@@ -9,9 +9,9 @@ const HOJE = "2026-11-10";
 describe("campos editáveis por tipo", () => {
   it("reenvio: execução, motivo, os SKUs e a UF; reembolso: execução, motivo, escopo e valor", () => {
     expect(camposDoTipo("REENVIO").map(c => c.campo).sort()).toEqual(
-      ["cod_nfd", "data_execucao", "motivo", "produtos_reenvio", "responsavel_execucao", "skus", "status_execucao", "uf"].sort());
+      ["cod_nfd", "data_execucao", "motivo", "motivo_atraso", "produtos_reenvio", "responsavel_execucao", "skus", "status_execucao", "uf"].sort());
     expect(camposDoTipo("REEMBOLSO").map(c => c.campo).sort()).toEqual(
-      ["cod_nfd", "data_execucao", "escopo_reembolso", "motivo", "responsavel_execucao", "status_execucao", "valor"].sort());
+      ["cod_nfd", "data_execucao", "escopo_reembolso", "motivo", "motivo_atraso", "responsavel_execucao", "status_execucao", "valor"].sort());
   });
 
   it("só usa campos do contrato da DAG (CAMPOS_CASO e CAMPOS_EXECUCAO)", () => {
@@ -19,7 +19,7 @@ describe("campos editáveis por tipo", () => {
       "nf", "chave_nf", "valor", "skus", "cliente", "cidade", "uf", "cep", "cd_origem", "status_pedido", "transportadora",
       "lote", "erp", "pedido_completo", "devolucao", "responsavel", "origem", "id_atendimento", "data_pedido", "motivo",
       "produtos_reenvio", "transportadora_reenvio", "tipo_solicitacao", "escopo_reembolso", "excecao_politica",
-      "ticket_transportadora", "tratativa", "status_execucao", "data_execucao", "responsavel_execucao", "cod_nfd",
+      "ticket_transportadora", "tratativa", "status_execucao", "data_execucao", "responsavel_execucao", "cod_nfd", "motivo_atraso",
     ]);
     for (const c of CAMPO_POR_NOME.keys()) expect(contrato.has(c)).toBe(true);
   });

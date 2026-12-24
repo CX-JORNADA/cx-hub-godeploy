@@ -75,7 +75,7 @@ publicado no GoDeploy.
   contrato e do log: os montadores do caso põem o texto em claro, e nenhuma rota cifra por conta própria. Sem a chave,
   os dois ficam fora da fila (nunca em claro) e o resto do caso vai. Só com `PLANILHAS=on` a planilha fica com o
   texto; desligada (o padrão desde 2026-12-11), a fila cifrada é o único lugar dele. Só este app
-  decifra, e só para a tela do `backoffice-hub` (`sigilo`, abaixo). Perder ou trocar a chave deixa ilegíveis as cifras
+  decifra, e só para quem manda um dos tokens do backoffice (`sigilo`, abaixo). Perder ou trocar a chave deixa ilegíveis as cifras
   já gravadas: troca de chave pede plano antes.
 - **Escrita idempotente:** um `INSERT … ON CONFLICT DO NOTHING` por chamada. Repetir o mesmo id não duplica nem
   sobrescreve, e uma falha no meio não deixa metade gravada. Por isso o 503 da fila diz "repetir é seguro".
@@ -333,7 +333,7 @@ sobrou na fila de lá e manda para cá, uma vez, os dados do cliente (`POST /api
 - **Por cima da linha** vem o que a fila ainda guarda: as atualizações do CX Hub pendentes ou no lote (autor `CX Hub`) e
   as edições do backoffice até a raw mostrá-las.
 - **As observações e a chave Pix decifradas (`sigilo`, v45):** só no detalhe do caso do CX Hub e só na chamada com o
-  `x-backoffice-hub-token` (pelo mesmo motivo do admin). A cifra vem da raw (`sqlDoSigilo`, em
+  `x-backoffice-hub-token` ou o `x-backoffice-dados-token` (as integrações, 2026-12-24; não dá admin). A cifra vem da raw (`sqlDoSigilo`, em
   `backoffice/servidor/gold.ts`), com as atualizações da fila por cima; nas `edicoes[]`, aparece como `(cifrado)`. O
   texto decifrado nunca vai ao log nem à lista, e os dois não se editam no backoffice.
 
@@ -364,6 +364,11 @@ cliente seguem a `uf`.
 - **Valor do reembolso:** sai dos mesmos itens e nunca passa do total do pedido. Só se digita com exceção à política.
 - **Mimo:** só do catálogo da marca, de 1 a 10 unidades.
 - **Dados do cliente** do reenvio: ficam **só** no `env.DB` (`bo_clientes`), porque o Metabase não guarda dado pessoal.
+  Desde 2026-12-24, cifrados, por 60 dias, e só se leem ou editam com um dos dois tokens. Na Ápice, o registro do reenvio
+  põe ali o endereço da entrega (`cxhub/shared/lib/enderecoDoReenvio.ts`), para os robôs que o executam. Outra marca só
+  entra se alguém for ler o endereço.
+- **Motivo do atraso (`motivo_atraso`, 2026-12-24):** texto de até 300 caracteres, em claro no Metabase (sem dado de
+  cliente). O robô devolve o caso com ele, Pendente e sem responsável.
 
 **A edição na fila** (`backoffice/servidor/edicoes.ts`, `fila.ts` e `conferencia.ts`):
 - salvar grava quem editou em `bo_autoria` e enfileira a atualização na fila; o lote dela a leva à DAG, com as do CX Hub,
@@ -375,7 +380,7 @@ cliente seguem a `uf`.
 - desfazer só vale para a edição do backoffice, pendente ou recusada: a atualização do CX Hub responde 403.
 
 **Quem chama:** o autor é o `x-usuario-email` (a pessoa na tela de quem chama). Sem ele, vale o e-mail do gateway. O
-`x-backoffice-hub-token` que veio e não confere leva 401.
+`x-backoffice-hub-token` ou o `x-backoffice-dados-token` que veio e não confere leva 401.
 
 ### A cache da rota dados
 
@@ -455,7 +460,7 @@ Como o `Authorization` passou a ser do gateway, a credencial de cada rota foi pa
 | Saúde | nenhum: basta a `gdk_` |
 | `/api/reenvio/existente` | nenhum: basta a `gdk_` (só lê, e não devolve dado de cliente; reenvio ou reembolso) |
 | `/api/planilha/linha` | nenhum: basta a `gdk_` (só lê a guarda das linhas pendentes, sem dado de cliente) |
-| `/api/backoffice/*` | `x-usuario-email`; da tela do `backoffice-hub`, também o `x-backoffice-hub-token` (só com ele vale o admin) |
+| `/api/backoffice/*` | `x-usuario-email`; da tela do `backoffice-hub`, também o `x-backoffice-hub-token` (só com ele vale o admin); da integração que lê dado de cliente, o `x-backoffice-dados-token` |
 | `/api/backoffice/interno/clientes` | `x-backoffice-hub-token` (o cron do `backoffice-hub`) |
 
 A `gdk_` é tirada antes da rota e nunca chega ao Cosmos.

@@ -10,6 +10,7 @@ import { configuracaoQueFalta, prazoDaRequisicao } from '../../../shared/lib/bac
 import { NOTA_DO_CHARGEBACK_NAO_CONFERIDO, travaDoChargeback } from '../../../shared/lib/datamart/chargebackServer';
 import { conferirPedidoNoDataMart, prazoDaConferencia } from '../../../shared/lib/datamart/conferenciaServer';
 import { nfAusente, nfDoPedidoDoCosmos } from '../../../shared/lib/datamart/nfDaIntelipostServer';
+import { guardarEnderecoDoReenvio } from '../../../shared/lib/enderecoDoReenvio';
 import { execucaoPadrao, valoresDaExecucaoPadrao } from '../../../shared/lib/execucaoPadrao';
 import {
     atualizacaoDoCaso,
@@ -476,6 +477,9 @@ export async function processResend(input: ProcessResendInput): Promise<{ body: 
     // Fila recusou: com certeza nada foi guardado, e a planilha também fica de fora (o agente pode repetir). Com a trava,
     // a linha vai assim mesmo e é o único registro (a resposta diz para não repetir, como na fila incerta).
     if (fila.status === 'recusado' && (!registrarFalha || !comPlanilha)) return respostaDaFilaRecusada(executado, textoDaExecucao, fila.motivo);
+
+    // Na Ápice, o endereço da entrega para os robôs que executam o reenvio (2026-12-24): fora da fila e do Metabase.
+    await guardarEnderecoDoReenvio(brand, dados, id, agora);
 
     // O registro que deu certo, com ou sem planilha: o serviço desativado e o reenvio que o Cosmos já tinha vão nos dois.
     const sucesso: Resultado = {

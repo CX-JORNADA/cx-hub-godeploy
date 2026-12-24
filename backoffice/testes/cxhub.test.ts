@@ -5,6 +5,7 @@
 
 import { afterEach, describe, expect, it } from "vitest";
 import { tratar } from "../servidor/app";
+import { lerCliente } from "../servidor/clientes";
 import { limparCacheDaRotaDados, motivosDaOrigem, RotaDadosErro, usarFonteDaRotaDados } from "../servidor/rotaDados";
 import { EMAIL, URL_APP, criarAmbiente, linhaGold } from "./ambiente";
 
@@ -117,8 +118,12 @@ describe("a importação dos dados do cliente do backoffice-hub (POST /api/backo
   });
   const importar = (a: Awaited<ReturnType<typeof criarAmbiente>>, clientes: unknown, o: { semTela?: boolean } = {}) =>
     a.chamar("POST", "/api/interno/clientes", { usuario: null, semProtecao: true, semTela: o.semTela, corpo: { clientes } });
-  const guardados = (a: Awaited<ReturnType<typeof criarAmbiente>>) =>
-    a.deps.db.query("SELECT chave_unica, nome, cep, atualizado_em, autor FROM bo_clientes ORDER BY chave_unica");
+  // As linhas como o detalhe as lê (no banco, cada coluna é uma cifra).
+  const guardados = async (a: Awaited<ReturnType<typeof criarAmbiente>>) =>
+    Promise.all((await a.deps.db.query("SELECT chave_unica FROM bo_clientes ORDER BY chave_unica")).map(async l => {
+      const c = (await lerCliente(a.deps.db, String(l.chave_unica), a.cfg.cifra))!;
+      return { chave_unica: l.chave_unica, nome: c.nome, cep: c.cep, atualizado_em: c.atualizadoEm, autor: c.autor };
+    }));
 
   it("sem o token da tela, 403; outro método, 405", async () => {
     const a = await criarAmbiente();

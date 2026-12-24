@@ -2632,7 +2632,13 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "data.enderecoCliente",
           "type": "string",
           "required": false,
-          "description": "Endereço de entrega em uma linha. Vai à planilha (com PLANILHAS=on), nunca à fila: com as planilhas desligadas (o padrão desde 2026-12-11), não fica no registro."
+          "description": "Endereço de entrega em uma linha. Vai à planilha (com PLANILHAS=on), nunca à fila. Na Ápice, sem o `data.enderecoEntrega`, é guardado cifrado neste app por 60 dias (inteiro no `logradouro`), com o CEP; nas outras marcas, com as planilhas desligadas (o padrão desde 2026-12-11), não fica no registro."
+        },
+        {
+          "name": "data.enderecoEntrega",
+          "type": "object",
+          "required": false,
+          "description": "O mesmo endereço em partes (2026-12-24): `logradouro`, `numero`, `complemento`, `bairro` e `cidade`, todos texto. Só a Ápice o usa: fica cifrado neste app por 60 dias, com o CEP, e volta no `cliente` do `GET /api/backoffice/solicitacoes/{chave}`, para os robôs que executam o reenvio. Nunca vai à fila nem ao Metabase. Fora do formato, não recusa o registro."
         },
         {
           "name": "data.cep",
@@ -11132,7 +11138,7 @@ export const ENDPOINTS: Endpoint[] = [
             "name": "papel",
             "type": "string",
             "required": true,
-            "description": "`admin` quando o e-mail está no segredo `EMAILS_ADMIN` e a chamada vem da tela do backoffice-hub (`x-backoffice-hub-token`); `editor` em todo o resto.",
+            "description": "`admin` quando o e-mail está no segredo `EMAILS_ADMIN` e a chamada vem da tela do backoffice-hub (`x-backoffice-hub-token`); `editor` em todo o resto, inclusive com o `x-backoffice-dados-token`.",
             "enum": [
               "editor",
               "admin"
@@ -11169,7 +11175,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 401,
-        "description": "Nem `x-usuario-email` nem o login do navegador; ou o `x-backoffice-hub-token` veio e não confere (`x-backoffice-hub-token não confere (confira o BACKOFFICE_HUB_TOKEN dos dois apps).`). Vale para todas as rotas do backoffice.",
+        "description": "Nem `x-usuario-email` nem o login do navegador; ou o `x-backoffice-hub-token` veio e não confere (`x-backoffice-hub-token não confere (confira o BACKOFFICE_HUB_TOKEN dos dois apps).`), ou o `x-backoffice-dados-token` (`x-backoffice-dados-token não confere (confira o BACKOFFICE_DADOS_TOKEN do cx-hub).`). Vale para todas as rotas do backoffice.",
         "example": {
           "code": "UNAUTHORIZED",
           "message": "Sem o usuário: mande x-usuario-email (chamada de servidor) ou entre pelo login do GoDeploy."
@@ -11460,6 +11466,13 @@ export const ENDPOINTS: Endpoint[] = [
         "type": "string",
         "required": true,
         "description": "A `chave_unica` da linha, codificada na URL (`cxhub%7C<id_solicitacao>`)."
+      },
+      {
+        "name": "x-backoffice-dados-token",
+        "in": "header",
+        "type": "string",
+        "required": false,
+        "description": "O segredo `BACKOFFICE_DADOS_TOKEN`: abre o `sigilo` e o `cliente`. Sem ele, os dois vêm null. Errado: 401."
       }
     ],
     "requestBody": null,
@@ -11490,13 +11503,13 @@ export const ENDPOINTS: Endpoint[] = [
             "name": "cliente",
             "type": "object | null",
             "required": true,
-            "description": "Só no reenvio: `nome`, `telefone`, `cep`, `logradouro`, `numero`, `complemento`, `bairro`, `cidade`, `atualizadoEm` e `autor`. null se nunca foi guardado."
+            "description": "Só no reenvio: `nome`, `telefone`, `cep`, `logradouro`, `numero`, `complemento`, `bairro`, `cidade`, `atualizadoEm` e `autor`. Só vem na chamada com o `x-backoffice-dados-token` ou o `x-backoffice-hub-token`; sem token, null. Também null se nunca foi guardado, se passou de 60 dias da última gravação ou se a cifra não abre. Na Ápice, o endereço e o CEP entram sozinhos no registro do reenvio (autor `CX Hub`, sem nome nem telefone); de quem não manda o endereço em partes, ele vem inteiro no `logradouro`, com o resto vazio."
           },
           {
             "name": "sigilo",
             "type": "object | null",
             "required": true,
-            "description": "As observações e a chave Pix do caso, decifradas com a CIFRA_CASO_KEY deste app: `observacoes`, `chavePix` (só no reembolso) e `erro`. Só vem na chamada da tela do backoffice-hub (com o `x-backoffice-hub-token`) e só no caso do CX Hub; fora disso, null. A cifra é a da raw (ou do caso ainda na fila), com as atualizações ainda na fila por cima, a mais nova vencendo. Sem nada guardado, os dois vêm null."
+            "description": "As observações e a chave Pix do caso, decifradas com a CIFRA_CASO_KEY deste app: `observacoes`, `chavePix` (só no reembolso) e `erro`. Só vem na chamada com o `x-backoffice-dados-token` (as integrações) ou o `x-backoffice-hub-token` (a tela do backoffice-hub), e só no caso do CX Hub; fora disso, null. A cifra é a da raw (ou do caso ainda na fila), com as atualizações ainda na fila por cima, a mais nova vencendo. Sem nada guardado, os dois vêm null."
           },
           {
             "name": "sigilo.erro",
@@ -11659,7 +11672,8 @@ export const ENDPOINTS: Endpoint[] = [
     ],
     "notes": [
       "No kit, o que se marca é sempre o componente, nunca o kit: o `id` do componente para a edição é `<id da linha>.<n>` (1, 2...), na ordem de `componentes[]`.",
-      "As observações e a chave Pix ficam na gold só cifradas (AES-256-GCM): só este app tem a chave e as decifra, e só para a tela do backoffice-hub, porque o login deste app deixa entrar qualquer pessoa do grupo."
+      "As observações e a chave Pix ficam na gold só cifradas (AES-256-GCM): só este app tem a chave e as decifra, e só para quem manda um dos tokens, porque o login deste app deixa entrar qualquer pessoa do grupo.",
+      "Para ler o `sigilo` e o `cliente`, a integração manda o `x-backoffice-dados-token` (o segredo `BACKOFFICE_DADOS_TOKEN`), além da `gdk_` e do `x-usuario-email`. Ele não dá admin. Não grave esses dados em log nem em planilha."
     ],
     "sources": [
       "backoffice/servidor/rotas.ts",
@@ -11686,6 +11700,13 @@ export const ENDPOINTS: Endpoint[] = [
         "type": "string",
         "required": true,
         "description": "A `chave_unica` da linha, codificada na URL."
+      },
+      {
+        "name": "x-backoffice-dados-token",
+        "in": "header",
+        "type": "string",
+        "required": false,
+        "description": "O segredo `BACKOFFICE_DADOS_TOKEN`: necessário para mandar o `cliente` (senão 403), e abre o `sigilo` e o `cliente` da resposta. Errado: 401."
       }
     ],
     "requestBody": {
@@ -11719,6 +11740,12 @@ export const ENDPOINTS: Endpoint[] = [
           "type": "string",
           "required": false,
           "description": "Até 120 caracteres."
+        },
+        {
+          "name": "campos.motivo_atraso",
+          "type": "string",
+          "required": false,
+          "description": "Por que o caso não andou, até 300 caracteres; vazio apaga. Vai em claro à DAG e ao Metabase: não ponha dado de cliente."
         },
         {
           "name": "campos.cod_nfd",
@@ -11772,7 +11799,7 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "cliente",
           "type": "object",
           "required": false,
-          "description": "Só no reenvio: `nome`, `telefone`, `cep` (8 dígitos), `logradouro`, `numero`, `complemento`, `bairro` e `cidade`, todos texto. Ficam guardados no app."
+          "description": "Só no reenvio: `nome`, `telefone`, `cep` (8 dígitos), `logradouro`, `numero`, `complemento`, `bairro` e `cidade`, todos texto. Substitui os guardados por inteiro. Ficam no app, cifrados, por 60 dias. Só com o `x-backoffice-dados-token` ou o `x-backoffice-hub-token`; sem token, 403."
         }
       ],
       "example": {
@@ -11891,7 +11918,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 403,
-        "description": "Chamada de navegador (com `Origin`) sem `x-backoffice: 1` ou de outra origem. A chamada de servidor, sem `Origin`, não passa por aqui.",
+        "description": "Chamada de navegador (com `Origin`) sem `x-backoffice: 1` ou de outra origem (a chamada de servidor, sem `Origin`, não passa por essa conferência); ou os dados do cliente sem um dos tokens. Nada foi guardado.",
         "example": {
           "code": "FORBIDDEN",
           "message": "Cabeçalho x-backoffice ausente."
@@ -11915,7 +11942,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 503,
-        "description": "Não deu para conferir o motivo (rota dados) ou o mimo (catálogo), o Metabase está fora, ou o `env.DB` falhou. Nada foi guardado; repetir é seguro.",
+        "description": "Não deu para conferir o motivo (rota dados) ou o mimo (catálogo), o Metabase está fora, o `env.DB` falhou, ou vieram dados do cliente com o app sem a CIFRA_CASO_KEY. Nada foi guardado; repetir é seguro.",
         "example": {
           "code": "UNAVAILABLE",
           "message": "Não deu para conferir o motivo. Lista de motivos indisponível (a rota de dados não respondeu a tempo)."
@@ -11926,6 +11953,7 @@ export const ENDPOINTS: Endpoint[] = [
       "Mande só o que mudou: o que é igual ao que a linha já mostra é ignorado. A mesma seleção de itens que o texto registrado já representa também não muda nada.",
       "O que se edita é o `campos` da linha (decisões de 11/11 e 23/11/2026). O histórico e o que não é reenvio nem reembolso não se editam. As travas: o reenvio que o Cosmos registrou, o status Cancelado, o reembolso Realizado e a solicitação com mais de 30 dias. Com trava, o editor edita só o `cod_nfd` (a NFD chega quando a devolução volta ao CD), e o caso sem status final, fora do Cosmos, ainda se cancela (`status_execucao` Cancelado). No reenvio Realizado, os outros campos se editam e só o admin muda o status.",
       "Admin: quem está no segredo `EMAILS_ADMIN`, e só na chamada da tela do backoffice-hub (`x-backoffice-hub-token`). Passa as travas, e desde 2026-12-15 também no reenvio do Cosmos, onde edita o status e a data de execução: o Cosmos não muda, e, pela nota abaixo, o Metabase pode voltar a mostrar os de lá (o Cancelado fica; com ERP_DO_COSMOS=on, a conferência do ERP também pode reescrever o status). Na chamada sem o token, o mesmo e-mail é editor.",
+      "Devolver o caso à operação (os robôs do reenvio da Ápice): `status_execucao` Pendente, `responsavel_execucao` vazio e o porquê no `motivo_atraso`.",
       "Marcar Cancelado (ou Realizado no reembolso) trava a linha na hora; a edição ainda pendente se desfaz com `DELETE /api/backoffice/edicoes/{id}`.",
       "Reembolso: os itens marcados no escopo dão o valor (preço × quantidade menos a parte no desconto do pedido, mais o frete), nunca acima do total do pedido. Com exceção à política, o valor é digitado e os itens mudam só o escopo.",
       "Reenvio das marcas com Cosmos: quando há o pedido `-R-n` no Cosmos, o dbt tira dele o status e a data de execução, e isso prevalece sobre a edição.",
@@ -12150,7 +12178,7 @@ export const ENDPOINTS: Endpoint[] = [
     "path": "/api/backoffice/interno/clientes",
     "tag": "Backoffice",
     "summary": "Importa os dados do cliente guardados no app backoffice-hub",
-    "description": "Grava no `env.DB` deste app os dados do cliente do reenvio que o app backoffice-hub guardou no dele até a tela de lá passar a chamar este backend (fila única, 2026-12-03). O GoDeploy não deixa um app ler o banco de outro, então é o cron de lá que manda as linhas, em páginas de até 100, uma vez. Só a chamada da tela do backoffice-hub: os dados são pessoais.",
+    "description": "Grava no `env.DB` deste app os dados do cliente do reenvio que o app backoffice-hub guardou no dele até a tela de lá passar a chamar este backend (fila única, 2026-12-03). O GoDeploy não deixa um app ler o banco de outro, então é o cron de lá que manda as linhas, em páginas de até 100, uma vez. Só a chamada da tela do backoffice-hub: os dados são pessoais, ficam cifrados e saem 60 dias depois do `atualizado_em` da linha.",
     "routeHeader": "x-backoffice-hub-token",
     "params": [],
     "requestBody": {
@@ -12275,7 +12303,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 503,
-        "description": "O `env.DB` falhou. O que já foi gravado fica; repetir a página é seguro.",
+        "description": "O `env.DB` falhou, ou o app está sem a CIFRA_CASO_KEY. O que já foi gravado fica; repetir a página é seguro.",
         "example": {
           "code": "UNAVAILABLE",
           "message": "O app não conseguiu ler ou gravar agora. Repetir é seguro."

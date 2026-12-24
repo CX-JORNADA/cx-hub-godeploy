@@ -3,13 +3,15 @@
 // 1. CONFERE no Metabase as edições que a DAG gravou: quando a raw que o Metabase lê já tem o evento, a lista já o
 //    mostra (ela lê gold + raw, gold.ts) e a edição deixa de ser aplicada por cima. Gravada há mais de 6 h sem aparecer
 //    também deixa, com aviso (a DAG confirmou a gravação; a réplica atrasa minutos, não horas);
-// 2. uma vez por hora, apaga a autoria das edições que a fila já não tem (descartadas, ou apagadas 7 dias depois).
+// 2. uma vez por hora, apaga a autoria das edições que a fila já não tem (descartadas, ou apagadas 7 dias depois) e os
+//    dados do cliente vencidos (clientes.ts).
 //
 // Adaptação do app cx-hub (fila única, backoffice/ORIGEM.md): no app de origem, a conferência era um passo do lote
 // próprio do backoffice (servidor/lote.ts de lá), que apagava a edição do env.DB; aqui a fila é a dona da linha, e a
 // conferência só marca a autoria.
 
 import { garantirEsquema, pegarVez, type Banco } from "./banco";
+import { apagarClientesVencidos } from "./clientes";
 import type { Config } from "./config";
 import type { Busca } from "./contexto";
 import { sqlDaConferencia, type ItemConferencia } from "./gold";
@@ -87,5 +89,6 @@ async function limpar(d: DependenciasDaConferencia): Promise<boolean> {
     "DELETE FROM bo_autoria WHERE criado_em < ? AND NOT EXISTS (SELECT 1 FROM atualizacoes a WHERE a.id_atualizacao = bo_autoria.id_atualizacao)",
     [isoUtc(agora - FOLGA_DA_AUTORIA_MS)],
   );
+  await apagarClientesVencidos(d.db, agora);
   return true;
 }

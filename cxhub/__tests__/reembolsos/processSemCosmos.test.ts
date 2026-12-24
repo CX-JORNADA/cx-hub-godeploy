@@ -29,6 +29,7 @@ import { gravarNasPlanilhas } from '@shared/lib/sheets/gravarLinha';
 import { processRefund } from '@modules/reembolsos/actions/processRefund';
 import { buildRefundRow, COLUNA_DA_CHAVE_PIX, prepararReembolso } from '@modules/reembolsos/actions/buildRefundRow';
 import { processResend } from '@modules/reenvios/actions/processResend';
+import { usarGuardaDoEndereco } from '@shared/lib/enderecoDoReenvio';
 import type { RefundSubmissionData } from '@modules/reembolsos/types';
 import { RESEND_DATA } from '../helpers/resend-fixtures';
 import { stubRegistroEnv } from '../helpers/registro-env';
@@ -219,6 +220,28 @@ describe('processResend — marcas sem Cosmos', () => {
         const [caso] = enfileirar.mock.calls[0][0];
         expect(caso).toMatchObject({ marca: 'denavita', automacao: false, cd_origem: 'CD MG' });
         expect(planilhas.mock.calls[0][0][0]).toMatchObject({ fluxo: 'reenvio', marca: 'denavita' });
+    });
+
+    // 2026-12-24: os robôs da Ápice leem o endereço no detalhe do backoffice (`enderecoDoReenvio.ts`).
+    it('o endereço da Ápice é guardado com o id do caso, só quando ele é registrado, e não vai à fila', async () => {
+        const guarda = vi.fn().mockResolvedValue(undefined);
+        usarGuardaDoEndereco(guarda);
+        try {
+            const enderecoEntrega = { logradouro: 'Rua Separada', numero: '7', complemento: '', bairro: 'Centro', cidade: 'Campinas' };
+            const data = { ...DATA, cep: '13010-000', enderecoEntrega };
+            await processResend({ brand: 'apice', data, agora: AGORA, testMode: true });
+            enfileirar.mockResolvedValueOnce({ status: 'recusado', motivo: 'fora do contrato' });
+            await processResend({ brand: 'apice', data, agora: AGORA });
+            await processResend({ brand: 'denavita', data, agora: AGORA });
+            expect(guarda).not.toHaveBeenCalled();
+
+            const { body } = await processResend({ brand: 'apice', data, agora: AGORA });
+            expect(guarda).toHaveBeenCalledTimes(1);
+            expect(guarda).toHaveBeenCalledWith(body.idSolicitacao, { ...enderecoEntrega, cep: '13010-000' }, AGORA.getTime());
+            expect(JSON.stringify(enfileirar.mock.calls)).not.toContain('Rua Separada');
+        } finally {
+            usarGuardaDoEndereco(null);
+        }
     });
 
     it('sem a planilha da marca no ambiente ⇒ 503 RECORD_UNAVAILABLE antes do dedup', async () => {

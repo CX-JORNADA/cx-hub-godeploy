@@ -937,7 +937,7 @@ das planilhas fica dormente, e tirá-lo é trabalho de outra versão.
   ao religar.
 - **O que só a planilha guardava**, e que deixa de ser guardado:
   - no reenvio: o nome, o telefone, o endereço e o CEP da cliente. A fila leva só a UF, e o `bo_clientes` só recebe
-    as edições do backoffice e a importação;
+    as edições do backoffice, a importação e, desde 24/12/2026, o endereço e o CEP do reenvio da Ápice;
   - no reembolso e no cancelamento: o nome da cliente;
   - sem a `CIFRA_CASO_KEY`, também as observações e a chave Pix.
 - **Quem lia as planilhas de fora** deixa de receber os casos novos por elas:
@@ -1061,6 +1061,19 @@ em `backoffice/ORIGEM.md`; as regras de negócio, no `CLAUDE.md` deste repositó
 - **A tela do `backoffice-hub`** manda também o `x-backoffice-hub-token` (`BACKOFFICE_HUB_TOKEN`, o mesmo valor nos dois
   apps). Só com ele o `EMAILS_ADMIN` vale: o `x-usuario-email` é de quem chama, e o login deste app deixa entrar qualquer
   pessoa do grupo, então sem o token bastaria mandar o e-mail de um admin. O token que veio e não confere leva 401.
+- **A integração que lê dado de cliente (decisão de 2026-12-24)** manda o `x-backoffice-dados-token` (o segredo
+  `BACKOFFICE_DADOS_TOKEN`, 32 ou mais caracteres e diferente do `BACKOFFICE_HUB_TOKEN`). Os robôs do reenvio da Ápice
+  são a primeira. Ele abre o `sigilo` (observações e chave Pix) e o `cliente`, e deixa editar o `cliente`; não dá admin
+  nem a importação. Sem um dos dois tokens, o `sigilo` e o `cliente` vêm null, e editar o `cliente` leva 403: até ali,
+  qualquer login do grupo lia e trocava o endereço da entrega. O que veio e não confere leva 401.
+- **Os dados do cliente (`bo_clientes`)** ficam cifrados, coluna a coluna, com a `CIFRA_CASO_KEY` (sem ela, 503 e nada se
+  grava), e saem 60 dias depois da última gravação (`GUARDA_DO_CLIENTE_DIAS`, na limpeza de hora em hora). Na Ápice, o
+  registro do reenvio guarda ali o endereço da entrega e o CEP (`cxhub/shared/lib/enderecoDoReenvio.ts`), sem nome nem
+  telefone, do `data.enderecoEntrega` ou, sem ele, da linha única inteira no `logradouro`. Se a guarda falhar, o
+  registro vale do mesmo jeito, e o log diz só o id.
+- **O motivo do atraso (`motivo_atraso`, 2026-12-24)** se edita nos dois tipos, até 300 caracteres, e aparece na lista. É
+  por ele que o robô devolve o caso: Pendente, `responsavel_execucao` vazio e o porquê. A DAG e o dbt já o tratavam. Vai
+  em claro ao Metabase: sem dado de cliente.
 - **O que se edita** (`editabilidade`, regras da v11 do `backoffice-hub`): cada linha diz em `campos` o que quem chama
   edita nela, em `cancelavel` se ainda se cancela e em `comoAdmin` a trava que o admin está passando. Com trava (Cosmos,
   Cancelado, reembolso Realizado, mais de 30 dias), o editor edita só o COD NFD; o admin passa as travas. Campo fora de
@@ -1089,8 +1102,8 @@ em `backoffice/ORIGEM.md`; as regras de negócio, no `CLAUDE.md` deste repositó
   como 12345, e "Pendente", data ou valor levam 400. Vazio apaga. A situação da NFD ganha campo próprio no backoffice
   depois do deploy da DAG que aceita a `situacao_nfd`.
 - **As observações e a chave Pix decifradas (v45):** o detalhe do caso (`GET /api/backoffice/solicitacoes/{chave}`)
-  traz `sigilo` (`observacoes`, `chavePix` e `erro`), só na chamada da tela do `backoffice-hub` (com o
-  `x-backoffice-hub-token`, pelo mesmo motivo do admin) e só no caso do CX Hub. A cifra vem da raw, não da gold
+  traz `sigilo` (`observacoes`, `chavePix` e `erro`), só na chamada com o `x-backoffice-hub-token`
+  (a tela do `backoffice-hub`) ou o `x-backoffice-dados-token` (as integrações) e só no caso do CX Hub. A cifra vem da raw, não da gold
   (`sqlDoSigilo`, em `backoffice/servidor/gold.ts`: o último evento que trouxe o campo, como o int do dbt, com o caso
   ainda na fila como raw virtual), e as atualizações ainda na fila vão por cima, a mais nova vencendo. A chave Pix só
   vale no reembolso. Qualquer falha (Metabase, sem a chave, cifra de outra chave) vem em `sigilo.erro` e não impede o

@@ -118,6 +118,16 @@ As regras de negócio estão no `CLAUDE.md` e no `README.md` de lá, e continuam
   11ª marca, como a Gobeaute: sigla `BN` na gold (é também o final do pedido, `SH{n}BN`), nome "BN Cachos" e ERP Bling
   na raw remontada, as mesmas regras pedidas ao dbt junto com a DAG. Diferente da Gobeaute, ela está no Data Mart: o
   pedido do drawer vem da loja `bn_cachos` (`LOJA_DA_SIGLA`). Teste em `testes/api.test.ts` (o filtro `BN`).
+- **Os dados protegidos e o motivo do atraso, para os robôs do reenvio da Ápice** (2026-12-24, decisão do usuário):
+  - `acesso.ts`, `config.ts`, `contexto.ts` e `app.ts`: o `x-backoffice-dados-token` (`BACKOFFICE_DADOS_TOKEN`) liga o
+    `veDados`, que a tela também tem. O `sigilo` passa a depender dele, e o `cliente` também: lá, qualquer chamada o lia
+    e o editava, e aqui o login deixa entrar qualquer pessoa do grupo. O admin e a importação seguem só com o `pelaTela`;
+  - `clientes.ts` (novo): o `lerCliente` e o `salvarCliente` saíram do `edicoes.ts` e da `importacao.ts`. Cada coluna do
+    `bo_clientes` guarda a cifra (a linha antiga, em claro, ainda se lê), e a linha sai em 60 dias (`conferencia.ts`).
+    Lá, os dados ficavam em claro e de vez. O `guardaDoEnderecoNoBanco` recebe o endereço do registro da Ápice;
+  - `shared/campos.ts`, `shared/tipos.ts` e `raw.ts`: o `motivo_atraso` se edita e aparece na lista. A tela de lá ganhou o
+    mesmo campo e a coluna.
+  Testes em `testes/dados.test.ts`.
 
 ## Testes
 

@@ -14,7 +14,7 @@ export const COLUNAS_GOLD = [
   "uf_origem", "uf_destino", "status_ocorrencia", "transportadora", "transportadora_reenvio", "ticket_transportadora",
   "lote", "erp", "parcial_completo", "pedido_devolvido_operacao", "responsavel_atendimento", "origem_solicitacao",
   "id_atendimento", "tipo_solicitacao", "excecao_politica", "status_execucao", "data_execucao", "responsavel_execucao",
-  "cod_nfd", "chave_nfd", "prazo_execucao", "data_pedido", "carregado_em",
+  "cod_nfd", "chave_nfd", "prazo_execucao", "motivo_atraso", "data_pedido", "carregado_em",
 ] as const;
 
 export type ColunaGold = (typeof COLUNAS_GOLD)[number];
@@ -85,7 +85,7 @@ export interface ClienteGuardado extends DadosCliente {
 export const MARCA_DA_CIFRA = "(cifrado)";
 
 // As observações e a chave Pix do caso, decifradas (adaptação do app cx-hub, decisão de 2026-12-11). O CX Hub as manda à
-// fila só cifradas, e a gold as guarda assim: só este app as decifra, e só para a tela do backoffice-hub. null no campo
+// fila só cifradas, e a gold as guarda assim: só este app as decifra, e só para quem manda um dos tokens (veDados). null no campo
 // é "o caso não tem"; quando não deu para ler ou decifrar, o campo vem null e o porquê vem em erro.
 export interface Sigilo {
   observacoes: string | null;
@@ -97,8 +97,9 @@ export interface Sigilo {
 export interface DetalheDoCaso {
   caso: Solicitacao;
   edicoes: EdicaoVisivel[];
+  // null também na chamada sem token (o x-backoffice-hub-token da tela ou o x-backoffice-dados-token das integrações).
   cliente: ClienteGuardado | null;
-  // null fora da chamada da tela do backoffice-hub (x-backoffice-hub-token) e no caso do histórico, que não tem cifra.
+  // null na chamada sem token e no caso do histórico, que não tem cifra.
   sigilo: Sigilo | null;
   // Os motivos da rota de dados para o tipo do caso (só no caso que se edita); null com o porquê em motivosErro.
   motivos: string[] | null;
