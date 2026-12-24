@@ -32,13 +32,10 @@ export interface ServicoDesativado {
  *   Desde outubro nenhuma remessa por ela foi entregue (`gold.fct_intelipost_orders`), ela não está no cadastro de
  *   nenhuma conta na Intelipost (sonda de 04/12) e, de 13/11 a 07/12, 169 reenvios saíram por ela e nunca foram
  *   despachados. "Diaslog" e "Dias Log" eram a chave dela no mapa de transportadoras.
- * - LOGAN_EXPRESS (a Logan Express): o time de transportes avisou em 14/12/2026 que ela não coleta mais na Unilog, e só
- *   segue coletando na Estoca, para a Ápice (CD ES, "AP COSMETICS" na Intelipost). As 6 marcas do Cosmos saem da Unilog
- *   ("LESCENT/KOKESHI ES" e "BEAUTY HUB VAREJO LTDA ES"), e lá as remessas pela Logan pararam entre 06 e 09/12
- *   (`gold.fct_intelipost_orders`); de 14/11 a 08/12, o Cosmos recebeu 570 reenvios por ela.
- *   A Ápice segue com a Logan (`menosEm`).
  * - LOGGI_STANDARD (a Loggi, 2026-12-23): não coleta mais na Estoca. Dos 65 envios da Ápice criados por ela desde 29/11,
  *   nenhum foi despachado. Nas 6 marcas do Cosmos, o site já não a oferecia, e a cotação já a trocava.
+ *
+ * A Logan (LOGAN_EXPRESS) ficou aqui de 14 a 24/12/2026: parou de coletar na Unilog e voltou em 17/12 (`docs/api.md`).
  */
 export const SERVICOS_DESATIVADOS: readonly ServicoDesativado[] = [
     {
@@ -48,14 +45,6 @@ export const SERVICOS_DESATIVADOS: readonly ServicoDesativado[] = [
         motivo: 'DiasLog SP desativada (CD SP fechado em 03/2026): escolha outra transportadora',
         nomes: ['diaslog', 'diaslogsp'],
         // Na Ápice, "DiasLog" é a Standard do ES, que está ativa.
-        menosEm: ['apice'],
-    },
-    {
-        servico: 'LOGAN_EXPRESS',
-        desde: '2026-12-14',
-        resumo: 'Logan desativada (não coleta mais na Unilog desde 14/12/2026)',
-        motivo: 'Logan desativada (não coleta mais na Unilog desde 14/12/2026): escolha outra transportadora',
-        nomes: ['logan', 'loganexpress'],
         menosEm: ['apice'],
     },
     {

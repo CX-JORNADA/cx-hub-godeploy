@@ -764,6 +764,14 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
     `registrarMarcaSemCosmos`. O `cotarNoBot` recebe o pedido montado por quem chama;
   - **Testes:** `integration/api-reenvio-bot-sem-cosmos` (a Loggi na Ápice) e `reenvios/buildBotResendData` (a J&T no
     lugar da Loggi como "outra transportadora" ativa).
+- **A Logan de volta (2026-12-24, pedido do usuário):** ela voltou a coletar na Unilog em 17/12. Desfaz a entrada de 14/12
+  acima; o porquê e os números estão em `docs/api.md`.
+  - `shared/lib/servicosDesativados.ts`: sai a entrada `LOGAN_EXPRESS`;
+  - `shared/lib/cotacao/cotacaoServer.ts` (`cotarReenvio`): a resposta guardada sem nenhuma opção não vale, e o site é
+    perguntado de novo;
+  - `modules/reenvios/actions/carrierMap.ts`: só o comentário;
+  - **Testes:** `shared/cotacao`, `reenvios/processResend`, `reenvios/buildBotResendData`,
+    `integration/api-reenvio-bot-cotacao` e, fora do `cxhub/`, `testes/cacheDaCotacao`.
 - **O reenvio travado no ERP do Cosmos (2026-12-15, pedido do usuário: "fazer o bloqueio … quando o cosmos retorna sem
   saldo, mostra que não foi realizado com o motivo do problema, ao invés de retornar 'Realizado' pelo cxhub"):** o
   SH1909662KS aparecia "Realizado (automação)" sem NF, romaneio nem rastreio. O Cosmos cria o `-R-n` no `POST /resend`

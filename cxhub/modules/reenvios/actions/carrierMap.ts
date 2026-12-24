@@ -15,9 +15,6 @@
  * está desativada (`shared/lib/servicosDesativados.ts`), e um reenvio por ela nunca chega ao Cosmos. A chave leva o
  * reenvio do bot à cotação com a original desativada, que a troca. Tirar quando o log não mostrar mais
  * `[Serviço desativado]` por alguns dias.
- *
- * A chave 'Logan' (EXPRESSO_LOGAN_EXPRESS) fica pelo mesmo motivo (2026-12-14): a Logan não coleta mais na Unilog, de onde
- * saem as 6 marcas. Sem a chave, o pedido que foi pela Logan não teria a original para a cotação trocar.
  */
 
 import { desativadoPeloNome } from '../../../shared/lib/servicosDesativados';

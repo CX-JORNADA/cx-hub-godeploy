@@ -37,6 +37,7 @@ import { anotarSaude, gravarObservacoes, retirarPendentes } from "./api/saude/re
 import { CAMINHO_DA_SAUDE, responderSaude } from "./api/saude/rota";
 import { ehCaminhoDoBackoffice, tratar as tratarNoBackoffice } from "./backoffice/servidor/app";
 import { banco as bancoDoBackoffice } from "./backoffice/servidor/banco";
+import { guardaDoEnderecoNoBanco } from "./backoffice/servidor/clientes";
 import { rodadaDoBackoffice } from "./backoffice/servidor/conferencia";
 import { lerConfig as lerConfigDoBackoffice, type Segredos as SegredosDoBackoffice } from "./backoffice/servidor/config";
 import type { Dependencias as DependenciasDoBackoffice } from "./backoffice/servidor/contexto";
@@ -44,6 +45,7 @@ import { usarFonteDaRotaDados } from "./backoffice/servidor/rotaDados";
 import { usarGuardaDaEspera } from "./cxhub/modules/reenvios/actions/esperaDeSaldo";
 import { usarGuardaDoBling } from "./cxhub/modules/reenvios/actions/reenvioNoBling";
 import { usarGuardaDoCatalogo } from "./cxhub/shared/lib/datamart/catalogoServer";
+import { usarGuardaDoEndereco } from "./cxhub/shared/lib/enderecoDoReenvio";
 import { usarTransporteDaFila } from "./cxhub/shared/lib/fila/client";
 import { buscarDadosDoFormulario, buscarDadosDoFormularioAoVivo, usarLeitorDaRotaDados } from "./cxhub/shared/lib/formDataApi";
 import { usarGuardaDaCotacao } from "./cxhub/shared/lib/cotacao/cotacaoServer";
@@ -108,6 +110,8 @@ usarGuardaDoBling(guardaDoBlingNoBanco(() => depsDoIsolate().db));
 usarGuardaDaEspera(guardaDaEsperaNoBanco(() => depsDoIsolate().db));
 // A linha da planilha que não entrou na hora (2026-12-16): cifrada no env.DB, para o cron do lote gravar de novo.
 usarGuardaDasLinhas(guardaDasLinhasNoBanco(() => depsDoIsolate().db));
+// O endereço da entrega do reenvio da Ápice (2026-12-24): cifrado no env.DB, para o detalhe do caso do backoffice.
+usarGuardaDoEndereco(guardaDoEnderecoNoBanco(() => depsDoIsolate().db, () => process.env.CIFRA_CASO_KEY ?? null));
 
 const TEMPO_DA_ROTA_DADOS_NO_CRON_MS = 10_000;
 const CAMINHO_DA_RODADA = "/api/v1/interno/lote";

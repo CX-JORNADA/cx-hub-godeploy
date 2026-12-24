@@ -529,7 +529,7 @@ const GUIA_HTML = `
         <span class="status s4xx">424</span> <code>CARRIER_QUOTE_UNAVAILABLE</code>, sem gravar nada, e repetir é seguro. A
         decisão volta no campo <code>cotacao</code> da resposta. Em <code>simular</code>, nada muda: a decisão só vai ao log
         e, no <code>testMode</code>, à resposta. Cada resposta do site vale 3 dias para a mesma marca e o mesmo CEP, também
-        em outro pedido.
+        em outro pedido; a sem nenhuma opção não vale, e o site é perguntado de novo (desde 24/12/2026).
         Na Vercel, o reenvio ia sempre pela transportadora do pedido.</td></tr>
       <tr><td>Reenvio pela DiasLog SP (<code>/api/sheets/append</code> e o bot, desde 08/12/2026)</td><td>A DiasLog SP
         (<code>EXPRESSO_DIASLOG_SP</code> e <code>NORMAL_DIASLOG_SP</code>) está <strong>desativada</strong>: o CD SP fechou
@@ -538,12 +538,6 @@ const GUIA_HTML = `
         caso, e quem trata o caso escolhe outra transportadora. No bot com a cotação ligada, ela nunca é escolhida e é
         trocada pela opção de menor frete do site antes disso. No bot, "Diaslog", "Dias Log" e "DiasLog SP" nunca viram a SP: com o
         serviço do pedido, vale o dele; sem ele, a cotação decide. Na Vercel, o reenvio saía pela SP.</td></tr>
-      <tr><td>Reenvio pela Logan (<code>/api/sheets/append</code> e o bot, desde 14/12/2026)</td><td>A Logan
-        (<code>EXPRESSO_LOGAN_EXPRESS</code> e <code>NORMAL_LOGAN_EXPRESS</code>) está <strong>desativada</strong> pela
-        mesma regra da DiasLog SP: não coleta mais na Unilog, de onde saem as 6 marcas do Cosmos. A resposta é a mesma
-        (<code>reason: CARRIER_DISABLED</code>, ou a troca na cotação), e o pedido que foi pela Logan vai à troca. O bot
-        pedindo "Logan" num pedido de outra transportadora fica com a do pedido. A Ápice segue com a Logan (ela coleta
-        na Estoca, no CD ES), e este app não executa reenvio da Ápice. Na Vercel, o reenvio saía pela Logan.</td></tr>
       <tr><td>Reenvio pela Loggi (<code>/api/sheets/append</code> e o bot, desde 23/12/2026)</td><td>A Loggi
         (<code>EXPRESSO_LOGGI_STANDARD</code> e <code>NORMAL_LOGGI_STANDARD</code>) está <strong>desativada</strong> pela
         mesma regra, em toda marca: não coleta mais na Estoca. Na Ápice, o bot que pede a Loggi (ou não manda nome num

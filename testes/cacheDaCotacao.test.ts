@@ -203,19 +203,22 @@ describe("a cotação com a memória", () => {
     expect(m.chamadas).toHaveLength(4);
   });
 
-  it("nenhuma opção também é guardada: o mesmo CEP não pergunta de novo em 3 dias", async () => {
-    const m = montar(() => quotes());
+  // 2026-12-24: a vazia guardada enquanto a Logan estava desativada barraria o reenvio por mais 3 dias.
+  it("nenhuma opção na memória não vale: a próxima cotação pergunta de novo", async () => {
+    let resposta = quotes();
+    const m = montar(() => resposta);
     expect((await m.cotar()).decisao.tipo).toBe("nenhuma_atende");
-    expect((await m.cotar()).fonte).toBe("memoria");
-    expect(m.chamadas).toHaveLength(1);
+    resposta = quotes(q("NORMAL_LOGAN_EXPRESS", "Logan Express", 5.9, 2));
+    expect(await m.cotar()).toMatchObject({ fonte: "site", decisao: { tipo: "troca", nova: { servico: "LOGAN_EXPRESS" } } });
+    expect(m.chamadas).toHaveLength(2);
   });
 
-  // 2026-12-14: a Logan entrou na lista dos desativados com respostas dela guardadas de até 3 dias antes. A leitura do site
-  // já a tira; a resposta guardada tem de perder a Logan também, ou ela seria a troca e a porta do Cosmos barraria o reenvio.
-  it("a Logan guardada antes de ser desativada nunca é a troca: sai das opções e da decisão", async () => {
+  // 2026-12-14: um serviço entra na lista dos desativados com respostas dele guardadas de até 3 dias antes. A leitura do
+  // site já o tira; a resposta guardada tem de perdê-lo também, ou ele seria a troca e a porta do Cosmos barraria o reenvio.
+  it("a Loggi guardada antes de ser desativada nunca é a troca: sai das opções e da decisão", async () => {
     const m = montar();
-    const LOGAN: OpcaoDoSite = { servico: "LOGAN_EXPRESS", nome: "Logan Express", modalidade: "Normal", preco: 4.9, prazoDias: 2 };
-    await guardaDaCotacaoNoBanco(() => m.db, m.agora).guardar(chaveDaCotacao("lescent", CEP), { opcoes: [LOGAN, JT], em: m.agora() });
+    const LOGGI: OpcaoDoSite = { servico: "LOGGI_STANDARD", nome: "Loggi", modalidade: "Normal", preco: 4.9, prazoDias: 2 };
+    await guardaDaCotacaoNoBanco(() => m.db, m.agora).guardar(chaveDaCotacao("lescent", CEP), { opcoes: [LOGGI, JT], em: m.agora() });
 
     const c = await m.cotar();
     expect(c).toMatchObject({ fonte: "memoria", decisao: { tipo: "troca", nova: { servico: "J&T" } } });

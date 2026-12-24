@@ -32,7 +32,7 @@ import {
  * A memória (a guarda, no `env.DB`, instalada pelo `worker.ts`: `api/cacheDaCotacao.ts`): a resposta do site vale 3 dias
  * por marca e CEP de 8 dígitos (pedido do usuário em 07/12/2026: "se tiver um mesmo cep para um outro pedido, só
  * reutiliza"). O peso não entra na chave: o preço guardado é o do primeiro pedido, e serve de desempate. A resposta sem
- * nenhuma opção também é guardada (é a resposta do site para o CEP); "sem resposta" nunca é.
+ * nenhuma opção não vale da memória: o site é perguntado de novo (2026-12-24); "sem resposta" nunca é guardada.
  * Sem guarda (os testes do CX Hub), não há memória: cada cotação pergunta ao site.
  */
 
@@ -212,11 +212,12 @@ export async function cotarReenvio(
                 return null;
             });
             // O serviço desativado sai também da resposta guardada (2026-12-14). A `leituraDaCotacao` só filtra a resposta
-            // nova, e a memória vale 3 dias: a Logan guardada antes de entrar na lista seria escolhida, e a porta do Cosmos
+            // nova, e a memória vale 3 dias: a guardada antes de o serviço entrar na lista o escolheria, e a porta do Cosmos
             // registraria o reenvio sem automação, em vez de ele ir à próxima opção.
             if (guardada) {
                 const opcoes = guardada.opcoes.filter(o => !servicoDesativado(o.servico, p.marca));
-                return decidida({ ok: true, opcoes }, 'memoria', false);
+                // Sem opção, pergunta de novo (2026-12-24): a vazia de quando a Logan estava desativada barraria o reenvio.
+                if (opcoes.length) return decidida({ ok: true, opcoes }, 'memoria', false);
             }
         }
 

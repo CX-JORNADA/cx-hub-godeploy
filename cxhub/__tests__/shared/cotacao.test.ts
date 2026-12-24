@@ -200,35 +200,15 @@ describe('decidirCotacao — o serviço desativado (a DiasLog SP)', () => {
     });
 });
 
-// 2026-12-14: a Logan não coleta mais na Unilog, de onde saem as 6 marcas do Cosmos (aviso do time de transportes). O site
-// ainda pode trazê-la, e a mais barata: ela nunca é opção, e o pedido que foi por ela vai à troca.
-describe('a Logan desativada', () => {
-    const LOGAN = original('EXPRESSO_LOGAN_EXPRESS', 'Logan');
+// 2026-12-24: a Logan voltou a coletar na Unilog em 17/12 e saiu da lista dos desativados (esteve nela desde 14/12).
+describe('a Logan de volta', () => {
+    const LOGAN_NO_SITE = { quotes: [quote('NORMAL_LOGAN_EXPRESS', 'Logan Express', 5.9, 2)] };
 
-    it('o site trazendo a Logan, mesmo a mais barata e nas duas modalidades: ela fica fora das opções', () => {
-        const r = leituraDaCotacao(200, { quotes: [
-            quote('NORMAL_LOGAN_EXPRESS', 'Logan Express', 5.9, 2),
-            quote('EXPRESSO_LOGAN_EXPRESS', 'Logan Express', 9.9, 1),
-            quote('NORMAL_J&T', 'J&T', 11, 6),
-        ] });
-        expect(r).toEqual({ ok: true, opcoes: [{ servico: 'J&T', nome: 'J&T', modalidade: 'Normal', preco: 11, prazoDias: 6 }] });
-    });
-
-    it('o pedido que foi pela Logan: troca pela de menor frete, porque desativada; o par cru do pedido também', () => {
-        expect(decidir(LOGAN, site(opcao('J&T', 'J&T', 11, 6), opcao('ANJUN_EXPRESS', 'Anjun Express', 30))))
-            .toMatchObject({ tipo: 'troca', porque: 'desativada', nova: { servico: 'J&T' } });
-        expect(decidir(original('NORMAL_LOGAN_EXPRESS', 'Logan Express'), site(opcao('J&T', 'J&T', 11, 6))))
-            .toMatchObject({ tipo: 'troca', porque: 'desativada' });
-    });
-
-    it('nenhuma outra: nenhuma atende, porque desativada', () => {
-        expect(decidir(LOGAN, site())).toEqual({ tipo: 'nenhuma_atende', porque: 'desativada', atendemForaDoMapa: [] });
-    });
-
-    it('a anotação diz o porquê, sem o CEP', () => {
-        const d = decidir(LOGAN, site(opcao('J&T', 'J&T', 11, 6))) as Extract<DecisaoDaCotacao, { tipo: 'troca' }>;
-        expect(anotacaoDaTroca(d, 'Logan', 'J&T Express', '01310-100', 'EXPRESSO_LOGAN_EXPRESS'))
-            .toBe('Original Logan: Logan desativada (não coleta mais na Unilog desde 14/12/2026); reenvio por J&T Express (cotação: frete R$ 11,00, 6 dias)');
+    it('só a Logan no site: a original Logan segue, e a que ficou fora vai para ela', () => {
+        const lida = leituraDaCotacao(200, LOGAN_NO_SITE);
+        expect(lida).toMatchObject({ ok: true, opcoes: [{ servico: 'LOGAN_EXPRESS', preco: 5.9, prazoDias: 2 }] });
+        expect(decidir(original('EXPRESSO_LOGAN_EXPRESS', 'Logan'), lida)).toMatchObject({ tipo: 'original_atende', preco: 5.9 });
+        expect(decidir(DIASLOG_STANDARD, lida)).toMatchObject({ tipo: 'troca', porque: 'nao_atende', nova: { servico: 'LOGAN_EXPRESS' } });
     });
 });
 

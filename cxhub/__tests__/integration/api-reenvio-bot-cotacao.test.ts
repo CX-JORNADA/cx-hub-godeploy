@@ -504,31 +504,13 @@ describe('POST /api/reenvio/bot — a cotação do site (COTACAO_NO_BOT)', () =>
         });
     });
 
-    // 2026-12-14: a Logan não coleta mais na Unilog (aviso do time de transportes). O site ainda pode trazê-la, e a mais
-    // barata: ela nunca é a troca, e o pedido que foi por ela vai à troca.
-    describe('a Logan desativada', () => {
-        const LOGAN_MAIS_BARATA = quotes(q('NORMAL_LOGAN_EXPRESS', 'Logan Express', 5.9, 2), q('NORMAL_J&T', 'J&T', 11, 6));
+    // 2026-12-24: a Logan saiu dos desativados. Em parte de SP ela é a única opção do site.
+    it('só a Logan no site: a original fora da resposta vai pela Logan, com o id dela no Cosmos', async () => {
+        siteFalso(() => quotes(q('NORMAL_LOGAN_EXPRESS', 'Logan Express', 5.9, 2)));
+        const res = await post();
 
-        it('o pedido que foi pela Logan: troca pela de menor frete, nunca pela Logan, com o porquê na linha', async () => {
-            mBuild.mockReturnValue({ brand: 'lescent', submissionData: submissao('Logan', 33, 'EXPRESSO_LOGAN_EXPRESS'), shouldSend: true });
-            siteFalso(() => LOGAN_MAIS_BARATA);
-            const res = await post();
-
-            expect(res.status).toBe(200);
-            const arg = postado();
-            expect(arg.data.apiData).toMatchObject({ carrierId: 29, carrierServiceName: 'EXPRESSO_J&T' });
-            expect(arg.data.comentarios).toBe('relato da cliente | [CXHub] Original Logan: Logan desativada (não coleta mais na '
-                + 'Unilog desde 14/12/2026); reenvio por J&T Express (cotação: frete R$ 11,00, 6 dias)');
-            expect(oQueFoiAoLog()).toContain('[Serviço desativado] lescent SH220183LC: EXPRESSO_LOGAN_EXPRESS barrado → troca por J&T');
-        });
-
-        it('a original fora da resposta e a Logan a mais barata dela: a troca é a J&T', async () => {
-            siteFalso(() => LOGAN_MAIS_BARATA);
-            await post();
-
-            expect(postado().data.apiData).toMatchObject({ carrierId: 29, carrierServiceName: 'EXPRESSO_J&T' });
-            expect(linhaDaCotacao()).toContain('opções do site (J&T Normal frete R$ 11,00, 6 dias)');
-            expect(linhaDaCotacao()).not.toContain('Logan');
-        });
+        expect(res.status).toBe(200);
+        expect(postado().data.apiData).toMatchObject({ carrierId: 33, carrierServiceName: 'EXPRESSO_LOGAN_EXPRESS' });
+        expect(oQueFoiAoLog()).not.toContain('[Serviço desativado]');
     });
 });

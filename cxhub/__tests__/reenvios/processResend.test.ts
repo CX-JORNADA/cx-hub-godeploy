@@ -367,34 +367,14 @@ describe('processResend (registro na fila do Metabase e na planilha)', () => {
         });
     });
 
-    // A Logan desativada (2026-12-14): não coleta mais na Unilog, de onde saem as 6 marcas do Cosmos (aviso do time de
-    // transportes). A chave 'Logan' do mapa é EXPRESSO_LOGAN_EXPRESS; o bot pode chegar com o par cru do pedido.
-    describe('o serviço desativado (a Logan): a porta do Cosmos', () => {
-        const MOTIVO = 'Logan desativada (não coleta mais na Unilog desde 14/12/2026): escolha outra transportadora';
-        const comServico = (carrierServiceName: string): ResendSubmissionData =>
-            ({ ...RESEND_DATA, transportadoraReenvio: 'Logan', apiData: { ...RESEND_DATA.apiData!, carrierId: 62, carrierServiceName } });
+    // 2026-12-24: a Logan saiu dos desativados (voltou a coletar na Unilog em 17/12).
+    it('a Logan não é barrada: o Cosmos recebe o reenvio', async () => {
+        const data: ResendSubmissionData =
+            { ...RESEND_DATA, transportadoraReenvio: 'Logan', apiData: { ...RESEND_DATA.apiData!, carrierId: 62, carrierServiceName: 'EXPRESSO_LOGAN_EXPRESS' } };
+        const { body } = await processResend({ ...base, data, idSolicitacao: 'req-logan' });
 
-        it.each([
-            ['EXPRESSO_LOGAN_EXPRESS', 'a chave "Logan" do mapa'],
-            ['NORMAL_LOGAN_EXPRESS', 'o par cru de um pedido que foi pela Logan'],
-        ])('%s (%s): o Cosmos não é chamado, e o reenvio é registrado sem automação, com o motivo', async (servico) => {
-            const { body, status } = await processResend({ ...base, data: comServico(servico), idSolicitacao: 'req-logan' });
-
-            expect(status).toBe(200);
-            expect(body).toEqual({
-                code: 'SUCCESS_SHEETS_ONLY',
-                message: `${MOTIVO} — registrado sem automação. ${SUCESSO}`,
-                sentToAPI: false,
-                idSolicitacao: 'req-logan',
-                reason: 'CARRIER_DISABLED',
-            });
-            expect(cosmos).not.toHaveBeenCalled();
-            expect(recente).not.toHaveBeenCalled();
-            expect(casoEnfileirado().automacao).toBe(false);
-            expect(console.warn).toHaveBeenCalledWith(
-                `[Serviço desativado] kokeshi #SHOPIFY220183: ${servico} barrado → registro sem automação`,
-            );
-        });
+        expect(body).toEqual({ code: 'SUCCESS', message: SUCESSO, sentToAPI: true, idSolicitacao: 'req-logan' });
+        expect(cosmos).toHaveBeenCalledTimes(1);
     });
 
     describe('recusa ou silêncio do Cosmos: volta como o Cosmos respondeu, sem registro (paridade com o n8n)', () => {

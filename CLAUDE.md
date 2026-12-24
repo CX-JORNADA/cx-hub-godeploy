@@ -192,7 +192,8 @@ O contrato é o da Vercel: os mesmos caminhos, métodos, corpos e respostas de s
       com a anotação nos comentários. O frete é o preço do checkout, não o custo da transportadora;
     - nenhuma opção usável registra sem automação (`CARRIER_NO_COVERAGE`), e o site sem resposta volta
       `424 CARRIER_QUOTE_UNAVAILABLE`, sem gravar nada;
-    - a resposta do site vale 3 dias por marca e CEP no `env.DB` (`api/cacheDaCotacao.ts`); o "sem resposta" nunca é
+    - a resposta do site vale 3 dias por marca e CEP no `env.DB` (`api/cacheDaCotacao.ts`); a sem nenhuma opção
+      não vale da memória (o site é perguntado de novo, 2026-12-24), e o "sem resposta" nunca é
       guardado. Não ligue antes de saber como o Typebot trata o 424;
   - **o extravios-gobeaute na cotação (decisão de 2026-12-08):** com `"retryNoCoverage": true` no corpo (só o booleano,
     como o `crossDedup`), o "nenhuma atende" responde `200 CARRIER_NO_COVERAGE` sem gravar nada, sem aviso e neutro na
@@ -210,9 +211,8 @@ O contrato é o da Vercel: os mesmos caminhos, métodos, corpos e respostas de s
     a cotação decide (decisão do usuário: "vai para a cotação");
   - cada reenvio barrado escreve no log `[Serviço desativado] <marca> <pedido>: <serviço> barrado → <destino>`, sem
     CEP. A chave `'Diaslog'` do `CARRIER_MAP` fica só para reconhecer o nome: tire-a quando a linha sumir do log;
-  - **a Logan (`LOGAN_EXPRESS`, decisão de 2026-12-14)** entrou na lista pelas mesmas regras: não coleta mais na
-    Unilog, de onde saem as 6 marcas do Cosmos. A Ápice segue com ela, na Estoca (CD ES): é o `menosEm` da
-    entrada. A chave `'Logan'` do mapa fica, como a `'Diaslog'`;
+  - **a Logan (`LOGAN_EXPRESS`)** ficou na lista de 14 a 24/12/2026 e saiu: voltou a coletar na Unilog em 17/12. Quando
+    uma transportadora voltar, tire-a daqui: com ela barrada, o CEP em que só ela atende vira `CARRIER_NO_COVERAGE`;
   - **a Loggi (`LOGGI_STANDARD`, decisão de 2026-12-23)** não coleta mais na Estoca e vale para toda marca. **Na Ápice**,
     que só é registrada, o bot que pede a Loggi (ou não manda nome num pedido dela) passa pela cotação do site, e a linha
     vai com a opção de menor frete. Sem opção, sem resposta, sem o pedido ou sem `COTACAO_NO_BOT=ligado`, vai com

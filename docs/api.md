@@ -591,8 +591,7 @@ quer dizer "registrado, não repita", e o chamador depende disso.
       (o detalhe é o da linha do registro: o CEP mascarado, a original e o que o site trouxe). Sem aviso ao Slack e
       neutro na saúde. A resposta sai antes do registro, então o dedup de 24 h e a trava do chargeback não chegam a
       rodar (o `crossDedup` roda antes da cotação e vale). Quem manda o campo é o extravios-gobeaute (pedido de
-      08/12/2026), que tenta de novo depois: a resposta fica na memória por 3 dias, então a nova tentativa antes disso
-      recebe a mesma resposta sem perguntar ao site. O Typebot e a tela não mandam o campo, e para eles nada muda;
+      08/12/2026), que tenta de novo depois, e a nova tentativa pergunta ao site de novo (2026-12-24). O Typebot e a tela não mandam o campo, e para eles nada muda;
     - o site sem resposta, também na nova tentativa: `424 CARRIER_QUOTE_UNAVAILABLE`, nada gravado, com aviso ao Slack.
       Exceção deliberada à garantia da linha: reenviar sem saber se a transportadora atende é o que a cotação evita, e
       a nova tentativa resolve.
@@ -611,7 +610,7 @@ quer dizer "registrado, não repita", e o chamador depende disso.
   - **A memória (`env.DB`, `api/cacheDaCotacao.ts`):** a resposta do site vale 3 dias por marca e CEP
     (`cache_cotacao_site`): o mesmo CEP em outro pedido não pergunta de novo (pedido do usuário em 07/12). O peso não
     entra na chave, então o frete guardado é o do primeiro pedido e só serve para escolher. A resposta sem nenhuma opção
-    também é guardada (é a resposta do site para o CEP); o "sem resposta" nunca é. A poda apaga o que passou de 3 dias,
+    não vale da memória: o site é perguntado de novo (2026-12-24). O "sem resposta" nunca é guardado. A poda apaga o que passou de 3 dias,
     no máximo uma vez por hora. A guarda fora do ar vale como sem memória. As tabelas da Intelipost
     (`cache_cotacao_cadastro` e `cache_cotacao_veredito`) são apagadas na primeira leitura.
   - **Log e saúde:** uma linha por cotação, `[Cotação no bot] <marca> <pedido> (<modo>): original X <atende | fora da
@@ -663,7 +662,14 @@ quer dizer "registrado, não repita", e o chamador depende disso.
   - **Código:** `cxhub/shared/lib/servicosDesativados.ts`, a porta em `processResend.ts`, `decidirCotacao` e
     `anotacaoDaTroca` em `cotacao.ts`, `chaveDoNomeDesativado` em `carrierMap.ts` e `escolherTransportadora` em
     `buildBotResendData.ts`.
-- **A Logan desativada (2026-12-14).**
+- **A Logan de volta (2026-12-24).**
+  - **O problema:** a Logan voltou a operar na Gobeaute em 17/12 (SP e MG), confirmado pelo time de transportes em 18/12, e
+    o bloqueio de 14/12 ficou. A cotação descartava a opção dela, a lista ficava vazia e a resposta era
+    `CARRIER_NO_COVERAGE`: 43 casos do extravios-gobeaute ficaram parados. Nas regiões de CEP deles, a Logan era a única
+    opção em 107 de 133 cotações de 21 a 23/12 (`gold.fct_intelipost_quote_options`).
+  - **O que mudou:** a `LOGAN_EXPRESS` saiu de `SERVICOS_DESATIVADOS`, e a resposta guardada sem nenhuma opção deixou de
+    valer: a vazia de antes barraria o CEP por mais 3 dias.
+- **A Logan desativada (2026-12-14, desfeita em 2026-12-24).**
   - **O aviso:** o time de transportes avisou que a Logan não coleta mais na Unilog e só segue coletando na Estoca, para
     a Ápice (CD ES). Pediu que os times e as automações não fizessem mais reenvio por ela.
   - **O que os dados mostram (14/12, só leitura):** na Intelipost (`gold.fct_intelipost_orders`), as 6 marcas do Cosmos

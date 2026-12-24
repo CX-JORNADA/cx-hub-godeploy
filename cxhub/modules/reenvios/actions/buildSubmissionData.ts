@@ -399,6 +399,7 @@ export function buildSubmissionData(input: BuildSubmissionDataInput): BuildSubmi
         nomeCliente: orderData.nomeCliente,
         telefoneCliente: formatPhoneNumber(orderData.telefoneCliente),
         enderecoCliente: enderecoEnvio,
+        enderecoEntrega: { logradouro: addr.logradouro, numero: addr.numero, complemento: addr.complemento, bairro: addr.bairro, cidade: addr.cidade },
         cep: cepEnvio,
         estado: estadoEnvio,
 

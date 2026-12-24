@@ -358,19 +358,18 @@ describe('buildBotResendData — serviço do pedido', () => {
         expect(result.submissionData.apiData!.carrierServiceName).toBe('EXPRESSO_DIASLOG_SP');
     });
 
-    // 2026-12-14: a Logan não coleta mais na Unilog. A regra é a da DiasLog SP: o nome não vale como escolha do bot, e o
-    // pedido que foi pela Logan fica com a chave dela, que a cotação troca ou a porta do Cosmos barra.
-    it.each(['Logan', 'Logan Express', 'LOGAN (Expresso)'])('o bot pedindo "%s" num pedido da J&T → o serviço do pedido', (nome) => {
+    // 2026-12-24: a Logan voltou à Unilog e saiu dos desativados: o nome volta a valer como escolha do bot.
+    it.each(['Logan', 'Logan Express', 'LOGAN (Expresso)'])('o bot pedindo "%s" num pedido da J&T → a Logan', (nome) => {
         const result = buildBotResendData({
             brand: 'barbours',
             orderData: makeOrder({ transportadora: 'J&T Express', carrierId: 164, carrierServiceName: 'NORMAL_J&T' }),
             botPayload: comTransportadora(nome),
         });
 
-        expect(result.submissionData.apiData!.carrierServiceName).toBe('EXPRESSO_J&T');
+        expect(result.submissionData.apiData!.carrierServiceName).toBe('EXPRESSO_LOGAN_EXPRESS');
     });
 
-    it('pedido NORMAL_LOGAN_EXPRESS sem nome do bot → a chave da Logan, que a cotação ou a porta do Cosmos barram', () => {
+    it('pedido NORMAL_LOGAN_EXPRESS sem nome do bot → a chave da Logan', () => {
         const result = buildBotResendData({
             brand: 'kokeshi',
             orderData: makeOrder({ transportadora: 'Logan Express', carrierId: 60, carrierServiceName: 'NORMAL_LOGAN_EXPRESS' }),

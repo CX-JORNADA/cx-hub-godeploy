@@ -35,11 +35,18 @@ export function usuarioDaChamada(req: Request): { email: string | null; invalido
 
 // A chamada é da tela do backoffice-hub? "invalido": o cabeçalho veio e não confere (ou o app está sem o segredo). A
 // chamada é recusada, para o erro de configuração aparecer em vez de o admin virar editor em silêncio.
-export function chamadaDaTela(req: Request, cfg: Config): "sim" | "nao" | "invalido" {
-  const veio = (req.headers.get("x-backoffice-hub-token") || "").trim();
+type Token = "sim" | "nao" | "invalido";
+function conferirToken(req: Request, cabecalho: string, esperado: string | null): Token {
+  const veio = (req.headers.get(cabecalho) || "").trim();
   if (!veio) return "nao";
-  return cfg.tokenDaTela && iguais(veio, cfg.tokenDaTela) ? "sim" : "invalido";
+  return esperado && iguais(veio, esperado) ? "sim" : "invalido";
 }
+export const chamadaDaTela = (req: Request, cfg: Config) => conferirToken(req, "x-backoffice-hub-token", cfg.tokenDaTela);
+
+// A integração que lê dado de cliente (decisão de 2026-12-24; os robôs do reenvio da Ápice são a primeira): o
+// x-backoffice-dados-token (segredo BACKOFFICE_DADOS_TOKEN) abre as observações, a chave Pix e os dados do cliente. A gdk_
+// não basta, porque o login deste app deixa entrar qualquer pessoa do grupo. Não dá admin nem a importação.
+export const chamadaComDados = (req: Request, cfg: Config) => conferirToken(req, "x-backoffice-dados-token", cfg.tokenDosDados);
 
 export const papelDe = (c: Contexto): Papel => (c.pelaTela && c.usuario && c.cfg.admins.has(c.usuario) ? "admin" : "editor");
 
