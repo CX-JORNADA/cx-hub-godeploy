@@ -23,11 +23,8 @@ export type Config = {
   // BACKOFFICE_HUB_TOKEN: o que a tela do app backoffice-hub manda em x-backoffice-hub-token. Só com ele o EMAILS_ADMIN
   // vale e a importação dos dados do cliente responde (servidor/acesso.ts).
   tokenDaTela: string | null;
-  // BACKOFFICE_DADOS_TOKEN: o que a integração manda em x-backoffice-dados-token para ler os dados protegidos do caso
-  // (servidor/acesso.ts). Não dá admin.
-  tokenDosDados: string | null;
-  // CIFRA_CASO_KEY (32 bytes em base64): o detalhe do caso decifra com ela as observações e a chave Pix, só para quem
-  // manda um dos dois tokens, e os dados do cliente se guardam com ela. null quando falta ou não tem o formato.
+  // CIFRA_CASO_KEY (32 bytes em base64): o detalhe do caso decifra com ela as observações e a chave Pix, só para a tela
+  // do backoffice-hub. null quando falta ou não tem o formato.
   cifra: string | null;
   problemas: string[];
 };
@@ -35,7 +32,7 @@ export type Config = {
 export type Segredos = Partial<Record<
   | "METABASE_URL" | "METABASE_API_KEY" | "METABASE_DATABASE_ID"
   | "FORM_DATA_API_URL" | "FORM_DATA_API_TOKEN" | "FORM_DATA_GODEPLOY_KEY" | "APP_ORIGIN" | "EMAILS_ADMIN"
-  | "BACKOFFICE_HUB_TOKEN" | "BACKOFFICE_DADOS_TOKEN" | "CIFRA_CASO_KEY", string>>;
+  | "BACKOFFICE_HUB_TOKEN" | "CIFRA_CASO_KEY", string>>;
 
 // Um token mais curto que isso se adivinha: o app o ignora (e avisa), e ninguém vira admin.
 const TOKEN_MINIMO = 32;
@@ -87,22 +84,11 @@ export function lerConfig(env: Segredos): Config {
   }
   if (!tokenDaTela && admins.size) problemas.push("EMAILS_ADMIN sem BACKOFFICE_HUB_TOKEN: ninguém é admin (o papel só vale pela tela do backoffice-hub)");
 
-  let tokenDosDados: string | null = (env.BACKOFFICE_DADOS_TOKEN || "").trim() || null;
-  if (tokenDosDados && tokenDosDados.length < TOKEN_MINIMO) {
-    problemas.push(`BACKOFFICE_DADOS_TOKEN tem menos de ${TOKEN_MINIMO} caracteres: ignorado (as integrações não leem os dados protegidos)`);
-    tokenDosDados = null;
-  }
-  // O mesmo valor nos dois daria a quem integra o token da tela, e com ele o admin.
-  if (tokenDosDados && tokenDosDados === (env.BACKOFFICE_HUB_TOKEN || "").trim()) {
-    problemas.push("BACKOFFICE_DADOS_TOKEN igual ao BACKOFFICE_HUB_TOKEN: ignorado (gere outro valor)");
-    tokenDosDados = null;
-  }
-
   // A mesma chave cifra no CX Hub (cxhub/shared/lib/fila/client.ts): sem ela, nada é cifrado nem decifrado.
   const segredoDaCifra = (env.CIFRA_CASO_KEY || "").trim();
   const cifra = segredoDaCifraValido(segredoDaCifra) ? segredoDaCifra : null;
   if (!segredoDaCifra) problemas.push("CIFRA_CASO_KEY vazio: as observações e a chave Pix não vão à fila nem se leem no detalhe do caso");
   else if (!cifra) problemas.push("CIFRA_CASO_KEY não tem 32 bytes em base64: as observações e a chave Pix não vão à fila nem se leem no detalhe do caso");
 
-  return { metabase, rotaDados, origemApp, admins, tokenDaTela, tokenDosDados, cifra, problemas };
+  return { metabase, rotaDados, origemApp, admins, tokenDaTela, cifra, problemas };
 }

@@ -51,7 +51,7 @@ export function banco(bruto: BancoBruto): Banco {
 //   gold. conferida: 'na_raw' quando a conferência viu o evento na raw que o Metabase lê (a partir daí a lista já o
 //   mostra, e a edição deixa de ser aplicada por cima), ou 'atrasada' quando a DAG a gravou e ela não apareceu em 6 h
 //   (sai da tela com aviso); NULL enquanto espera. Sai quando a fila apaga a atualização (7 dias depois de terminada).
-// bo_clientes: os dados do cliente do reenvio, que o Metabase não guarda: cada coluna cifrada, e a linha sai em 60 dias (clientes.ts).
+// bo_clientes: os dados do cliente do reenvio, que o Metabase não guarda. Ficam aqui de vez (não é fila).
 // bo_controle: a versão do esquema e a vez da limpeza.
 // bo_edicoes e bo_lotes eram a fila e os lotes próprios do backoffice (até a v9): saem no esquema 2.
 const ESQUEMA = [

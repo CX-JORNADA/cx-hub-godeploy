@@ -146,7 +146,6 @@ export const CAMPOS_DO_EVENTO: readonly CampoDoEvento[] = [
     expr: `(case when e.tipo_evento = 'caso' then case when upper(btrim(${campo("tipo")})) = 'REENVIO' and jsonb_typeof(${P} -> 'automacao') = 'boolean' `
       + `and (${campo("automacao")})::boolean then 'Automação' end else ${nomePessoa(campo("responsavel_execucao"))} end)`,
   },
-  { coluna: "motivo_atraso", chave: "motivo_atraso", expr: textoSimples(campo("motivo_atraso")) },
   { coluna: "cod_nfd", chave: "cod_nfd", expr: textoCampo(campo("cod_nfd")) },
   { coluna: "produtos_reenvio", chave: "produtos_reenvio", expr: textoSimples(campo("produtos_reenvio")) },
   { coluna: "transportadora_reenvio", chave: "transportadora_reenvio", expr: textoSimples(campo("transportadora_reenvio")) },

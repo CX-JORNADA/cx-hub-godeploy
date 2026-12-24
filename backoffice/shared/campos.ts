@@ -6,7 +6,7 @@
 // ele muda (`coluna`). Campo fora do contrato faz a DAG recusar a atualização, então a lista é fechada.
 //
 // Os dados do cliente (nome, endereço, telefone) NÃO vão à DAG: a raw descarta cliente, cidade e CEP, e a gold não tem
-// endereço. Ficam só no env.DB deste app (decisão de 10/11/2026), cifrados e por 60 dias (servidor/clientes.ts). A UF de destino é a exceção: a gold a guarda.
+// endereço. Ficam só no env.DB deste app (decisão de 10/11/2026). A UF de destino é a exceção: a gold a guarda.
 
 import type { ColunaGold } from "./tipos";
 
@@ -47,9 +47,6 @@ export const CAMPOS_EDITAVEIS: readonly CampoEditavel[] = [
   { campo: "status_execucao", coluna: "status_execucao", rotulo: "Status da execução", formato: "status", max: 20, tipos: OS_DOIS, grupo: "execucao" },
   { campo: "data_execucao", coluna: "data_execucao", rotulo: "Data de execução", formato: "data", max: 10, tipos: OS_DOIS, grupo: "execucao" },
   { campo: "responsavel_execucao", coluna: "responsavel_execucao", rotulo: "Responsável pela execução", formato: "texto", max: 120, tipos: OS_DOIS, grupo: "execucao" },
-  // Por que o caso não andou: é por ele que os robôs do reenvio devolvem o caso à operação (decisão de 2026-12-24). Vai em
-  // claro à DAG e ao Metabase: sem dado de cliente.
-  { campo: "motivo_atraso", coluna: "motivo_atraso", rotulo: "Motivo do atraso", formato: "texto", max: 300, tipos: OS_DOIS, grupo: "execucao" },
   { campo: "cod_nfd", coluna: "cod_nfd", rotulo: "COD NFD", formato: "nfd", max: 60, tipos: OS_DOIS, grupo: "execucao" },
   { campo: "motivo", coluna: "motivo", rotulo: "Motivo", formato: "opcao", max: 300, tipos: OS_DOIS, grupo: "solicitacao" },
   { campo: "skus", coluna: "sku_produto_problema", rotulo: "SKU com problema", formato: "itens", max: 500, tipos: ["REENVIO"], grupo: "solicitacao" },

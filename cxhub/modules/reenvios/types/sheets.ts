@@ -3,7 +3,6 @@
 // `import type` de propósito: `@shared/lib/alerts` é server-only (lê env var, faz fetch), e este
 // arquivo de tipos é importado pelo cliente via `submitResend`. Tipo é apagado na compilação.
 import type { AlertReason } from '../../../shared/lib/alerts/types';
-import type { EnderecoDeEntrega } from '../../../shared/lib/enderecoDoReenvio';
 import type { ItemReenviado } from '../../../shared/lib/datamart/pedidoTipos';
 
 /**
@@ -29,8 +28,6 @@ export interface ResendSubmissionData {
     nomeCliente: string;             // Nome do(a) cliente
     telefoneCliente: string;         // Número de telefone da cliente
     enderecoCliente: string;         // Endereço do cliente
-    /** O mesmo endereço em partes (2026-12-24, `enderecoDoReenvio.ts`). Opcional: sem ele, vale o `enderecoCliente`. */
-    enderecoEntrega?: EnderecoDeEntrega;
     cep: string;                     // CEP
     estado: string;                  // Estado
 

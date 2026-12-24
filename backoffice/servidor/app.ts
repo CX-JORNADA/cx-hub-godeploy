@@ -16,10 +16,9 @@
 //   POST   /api/backoffice/interno/clientes             os dados do cliente guardados no backoffice-hub (importacao.ts)
 //
 // A tela do backoffice-hub encaminha a /api dela para cá com x-backoffice-hub-token (servidor/acesso.ts): é só com ele
-// que o EMAILS_ADMIN vale e que a importação responde. A integração que precisa dos dados protegidos (as observações, a
-// chave Pix e os dados do cliente) manda o x-backoffice-dados-token. O cabeçalho que veio e não confere leva 401.
+// que o EMAILS_ADMIN vale e que a importação responde. O cabeçalho que veio e não confere leva 401.
 
-import { chamadaComDados, chamadaDaTela, conferirAcesso, usuarioDaChamada } from "./acesso";
+import { chamadaDaTela, conferirAcesso, usuarioDaChamada } from "./acesso";
 import { garantirEsquema } from "./banco";
 import type { Contexto, Dependencias } from "./contexto";
 import { descartarEdicao, registrarEdicao } from "./edicoes";
@@ -46,17 +45,11 @@ export async function tratar(req: Request, deps: Dependencias): Promise<Response
   const inicio = Date.now();
   const usuario = usuarioDaChamada(req);
   const tela = chamadaDaTela(req, deps.cfg);
-  const dados = chamadaComDados(req, deps.cfg);
   const resposta = tela === "invalido"
     ? erro(401, "UNAUTHORIZED", "x-backoffice-hub-token não confere (confira o BACKOFFICE_HUB_TOKEN dos dois apps).")
-    : dados === "invalido"
-      ? erro(401, "UNAUTHORIZED", "x-backoffice-dados-token não confere (confira o BACKOFFICE_DADOS_TOKEN do cx-hub).")
-      : usuario.invalido
-        ? erro(400, "INVALID_REQUEST", "x-usuario-email precisa ser um e-mail.")
-        : await rotear({
-          ...deps, req, url, agora: deps.relogio.agora(), usuario: usuario.email,
-          pelaTela: tela === "sim", veDados: tela === "sim" || dados === "sim",
-        }, caminho);
+    : usuario.invalido
+      ? erro(400, "INVALID_REQUEST", "x-usuario-email precisa ser um e-mail.")
+      : await rotear({ ...deps, req, url, agora: deps.relogio.agora(), usuario: usuario.email, pelaTela: tela === "sim" }, caminho);
   // Sem a query string: a busca pode ter número de pedido.
   console.log(`${req.method} ${publico} → ${resposta.status} em ${Date.now() - inicio} ms`);
   return resposta;

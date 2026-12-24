@@ -6,8 +6,7 @@
 // substitui a daqui quando é mais nova (atualizado_em), então uma edição feita aqui depois não volta atrás. A linha
 // inválida é recusada sozinha, com o motivo, e as outras seguem. O motivo nunca leva o valor, só o nome do campo.
 
-import { normalizarCliente } from "../shared/campos";
-import { salvarCliente } from "./clientes";
+import { CAMPOS_CLIENTE, normalizarCliente } from "../shared/campos";
 import type { Contexto } from "./contexto";
 import { erro, json, lerObjeto } from "./http";
 
@@ -36,8 +35,10 @@ export async function importarClientes(c: Contexto): Promise<Response> {
   if (!Array.isArray(lista) || !lista.length || lista.length > MAX_CLIENTES_POR_CHAMADA)
     return erro(400, "INVALID_REQUEST", `clientes: uma lista de 1 a ${MAX_CLIENTES_POR_CHAMADA} linhas.`);
 
-  if (!c.cfg.cifra) return erro(503, "UNAVAILABLE", "O app está sem a chave da cifra (CIFRA_CASO_KEY): os dados do cliente não se guardam.");
-
+  const nomes = CAMPOS_CLIENTE.map(d => d.campo);
+  const sql = `INSERT INTO bo_clientes (chave_unica, ${nomes.join(", ")}, atualizado_em, autor) VALUES (?, ${nomes.map(() => "?").join(", ")}, ?, ?)
+     ON CONFLICT(chave_unica) DO UPDATE SET ${nomes.map(n => `${n} = excluded.${n}`).join(", ")}, atualizado_em = excluded.atualizado_em, autor = excluded.autor
+     WHERE excluded.atualizado_em > bo_clientes.atualizado_em`;
   let gravados = 0;
   let mantidos = 0;
   const recusados: Recusa[] = [];
@@ -58,10 +59,8 @@ export async function importarClientes(c: Contexto): Promise<Response> {
       recusados.push({ posicao, chave, erro: nc.erro });
       continue;
     }
-    const gravou = await salvarCliente(c.db, c.cfg.cifra, {
-      chave: String(chave_unica), dados: nc.dados, atualizadoEm: String(atualizado_em), autor: String(autor).trim().toLowerCase(), soSeMaisNova: true,
-    });
-    if (gravou) gravados++;
+    const escritas = await c.db.exec(sql, [chave_unica, ...nomes.map(n => nc.dados[n]), atualizado_em, String(autor).trim().toLowerCase()]);
+    if (escritas > 0) gravados++;
     else mantidos++;
   }
   console.log(`importação dos clientes: ${lista.length} recebida(s), ${gravados} gravada(s), ${mantidos} mantida(s) (a daqui é mais nova), ${recusados.length} recusada(s)`);

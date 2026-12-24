@@ -23,5 +23,4 @@ export type Contexto = Dependencias & {
   agora: number; // hora da chamada, pelo relógio injetável
   usuario: string | null; // x-usuario-email, ou o x-godeploy-user-email do gateway, em minúsculas
   pelaTela: boolean; // a chamada veio da tela do backoffice-hub (o x-backoffice-hub-token conferiu): servidor/acesso.ts
-  veDados: boolean; // lê as observações e a chave Pix abertas, e lê e edita os dados do cliente: a tela, ou o x-backoffice-dados-token
 };

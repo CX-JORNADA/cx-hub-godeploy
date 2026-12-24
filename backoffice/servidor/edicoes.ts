@@ -3,7 +3,7 @@
 // da fila a leva à DAG no próximo lote (servidor/lote.ts da raiz), depois do caso, se ele ainda estiver na fila. Até a
 // raw que o Metabase lê mostrá-la, a lista e o drawer aplicam por cima da linha (gold + raw, servidor/gold.ts) a edição
 // e as atualizações do CX Hub ainda na fila, com a tag "Aguardando Metabase". Os dados do cliente vão para a tabela
-// `bo_clientes` (clientes.ts) e ficam lá: o Metabase não guarda dado pessoal.
+// `bo_clientes` e ficam lá: o Metabase não guarda dado pessoal.
 //
 // Adaptação do app cx-hub (fila única, backoffice/ORIGEM.md): no app de origem, a edição ia para uma fila e um lote
 // próprios do backoffice.
@@ -13,7 +13,7 @@
 // e por quem, é o `editabilidade` (a lista das regras está no CLAUDE.md).
 
 import {
-  CAMPO_POR_NOME, JANELA_EDICAO_DIAS, TIPOS, camposDeItens, camposDoTipo, mesmoCliente, mesmoValor,
+  CAMPOS_CLIENTE, CAMPO_POR_NOME, JANELA_EDICAO_DIAS, TIPOS, camposDeItens, camposDoTipo, mesmoCliente, mesmoValor,
   normalizarCampo, normalizarCliente, type DadosCliente, type Tipo,
 } from "../shared/campos";
 import {
@@ -21,7 +21,7 @@ import {
   type CampoDeItens, type Mimo, type ProdutoDoCatalogo, type SelecaoDeItens,
 } from "../shared/itens";
 import {
-  MARCA_DA_CIFRA, type CasoGold, type DetalheDoCaso, type EdicaoVisivel, type Papel, type Sigilo,
+  MARCA_DA_CIFRA, type CasoGold, type ClienteGuardado, type DetalheDoCaso, type EdicaoVisivel, type Papel, type Sigilo,
   type SituacaoEdicao, type Solicitacao,
 } from "../shared/tipos";
 import { chaveDaCifra, decifrar } from "../../servidor/cifra";
@@ -30,7 +30,6 @@ import type { Banco, Linha } from "./banco";
 import type { ConfigMetabase } from "./config";
 import type { Contexto } from "./contexto";
 import { catalogoDaMarca, CatalogoErro } from "./catalogo";
-import { lerCliente, salvarCliente } from "./clientes";
 import { casosDaFila, enfileirarEdicao, idDoCaso } from "./fila";
 import { casoDaLinha, sqlDoCaso, sqlDoSigilo } from "./gold";
 import { erro, json, lerObjeto } from "./http";
@@ -213,14 +212,14 @@ const visivel = (e: EdicaoGuardada): EdicaoVisivel => ({
 
 const textoOuNull = (v: unknown): string | null => (v === null || v === undefined ? null : String(v).trim() || null);
 
-// As observações e a chave Pix do caso, decifradas. Só na chamada com um dos tokens (acesso.ts: a tela do backoffice-hub
-// ou a integração): o login deste app deixa entrar qualquer pessoa do grupo. Só no caso do CX Hub
+// As observações e a chave Pix do caso, decifradas. Só na chamada da tela do backoffice-hub (x-backoffice-hub-token): o
+// login deste app deixa entrar qualquer pessoa do grupo, e lá entra só a lista do app restrito. Só no caso do CX Hub
 // (o histórico não tem cifra). A cifra é a da raw (gold.ts, sqlDoSigilo), com as atualizações ainda na fila por cima,
 // na ordem do lote (a mais nova vence, como no comEdicoes); a chave Pix só vale no reembolso (regra do int do dbt).
 // Nunca lança: o drawer abre sem elas, com o porquê. O texto decifrado nunca vai ao log.
 async function sigiloDoCaso(c: Contexto, m: ConfigMetabase, caso: CasoGold, edicoes: EdicaoGuardada[]): Promise<Sigilo | null> {
   const chave = String(caso.chave_unica);
-  if (!c.veDados || !chave.startsWith(PREFIXO_CXHUB)) return null;
+  if (!c.pelaTela || !chave.startsWith(PREFIXO_CXHUB)) return null;
   const vazio: Sigilo = { observacoes: null, chavePix: null, erro: null };
   const cifras: Record<CampoCifrado, string | null> = { observacoes_cifradas: null, chave_pix_cifrada: null };
   try {
@@ -258,6 +257,22 @@ async function sigiloDoCaso(c: Contexto, m: ConfigMetabase, caso: CasoGold, edic
     chavePix,
     erro: falhas.length ? `Não deu para decifrar ${falhas.join(" e ")}: a chave da cifra deste app não é a que as cifrou.` : null,
   };
+}
+
+export async function lerCliente(db: Banco, chave: string): Promise<ClienteGuardado | null> {
+  const l = await db.um(`SELECT ${CAMPOS_CLIENTE.map(c => c.campo).join(", ")}, atualizado_em, autor FROM bo_clientes WHERE chave_unica = ?`, [chave]);
+  if (!l) return null;
+  const dados = Object.fromEntries(CAMPOS_CLIENTE.map(c => [c.campo, String(l[c.campo] ?? "")])) as DadosCliente;
+  return { ...dados, atualizadoEm: String(l.atualizado_em), autor: String(l.autor) };
+}
+
+async function salvarCliente(db: Banco, chave: string, dados: DadosCliente, agora: number, autor: string) {
+  const nomes = CAMPOS_CLIENTE.map(c => c.campo);
+  await db.exec(
+    `INSERT INTO bo_clientes (chave_unica, ${nomes.join(", ")}, atualizado_em, autor) VALUES (?, ${nomes.map(() => "?").join(", ")}, ?, ?)
+     ON CONFLICT(chave_unica) DO UPDATE SET ${nomes.map(n => `${n} = excluded.${n}`).join(", ")}, atualizado_em = excluded.atualizado_em, autor = excluded.autor`,
+    [chave, ...nomes.map(n => dados[n]), isoUtc(agora), autor],
+  );
 }
 
 // O caso como o Metabase o mostra agora: a gold, ou a raw quando ela já tem evento que a gold ainda não mostra. O
@@ -322,7 +337,7 @@ export async function detalheDoCaso(
   const libera = new Set(atual.campos);
   const comItens = libera.has("valor") || (TIPOS.includes(tipo) && camposDeItens(tipo).some(d => libera.has(d.campo)));
   const [cliente, motivos, pedido, catalogo, sigilo] = await Promise.all([
-    tipo === "REENVIO" && c.veDados ? lerCliente(c.db, chave, c.cfg.cifra) : Promise.resolve(null),
+    tipo === "REENVIO" ? lerCliente(c.db, chave) : Promise.resolve(null),
     libera.has("motivo") ? (lidos.motivos ? Promise.resolve(lidos.motivos) : motivosDoTipo(c, tipo)) : Promise.resolve({ motivos: null, erro: null }),
     comItens ? (lidos.pedido ? Promise.resolve(lidos.pedido) : pedidoNoDataMart(c, m, caso)) : Promise.resolve({ pedido: null, erro: null }),
     libera.has("produtos_reenvio")
@@ -468,15 +483,12 @@ export async function registrarEdicao(c: Contexto, m: ConfigMetabase, chave: str
 
   let cliente: DadosCliente | null = null;
   if (corpo.cliente !== undefined && corpo.cliente !== null) {
-    // Sem token, qualquer pessoa do grupo trocaria o endereço de uma entrega.
-    if (!c.veDados) return erro(403, "FORBIDDEN", "Dados do cliente só se editam com o x-backoffice-dados-token (ou pela tela do backoffice-hub).");
     if (tipo !== "REENVIO") return erro(400, "INVALID_REQUEST", "Dados do cliente só se guardam no reenvio.");
-    if (!c.cfg.cifra) return erro(503, "UNAVAILABLE", "O app está sem a chave da cifra (CIFRA_CASO_KEY): os dados do cliente não se guardam.");
     // Os dados do cliente seguem a UF de destino: se ela não se edita aqui, eles também não.
     if (!liberados.has("uf")) return erro(422, "NOT_EDITABLE", porQueNao(atual, ["Dados do cliente"]));
     const nc = normalizarCliente(corpo.cliente);
     if (!nc.ok) return erro(400, "INVALID_REQUEST", nc.erro);
-    if (!mesmoCliente(await lerCliente(c.db, chave, c.cfg.cifra), nc.dados)) cliente = nc.dados;
+    if (!mesmoCliente(await lerCliente(c.db, chave), nc.dados)) cliente = nc.dados;
   }
 
   const autor = c.usuario!;
@@ -494,7 +506,7 @@ export async function registrarEdicao(c: Contexto, m: ConfigMetabase, chave: str
     );
     await enfileirarEdicao(c.db, { id, idSolicitacao: await idDoCaso(c.db, chave.slice(PREFIXO_CXHUB.length)), campos }, c.agora);
   }
-  if (cliente) await salvarCliente(c.db, c.cfg.cifra, { chave, dados: cliente, atualizadoEm: isoUtc(c.agora), autor });
+  if (cliente) await salvarCliente(c.db, chave, cliente, c.agora, autor);
 
   const partes = [
     mudouCampos ? "a edição chega ao Metabase no próximo lote, em até 10 min" : "",
