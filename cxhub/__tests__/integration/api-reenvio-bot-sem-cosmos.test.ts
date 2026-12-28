@@ -438,6 +438,21 @@ describe('POST /api/reenvio/bot — a Loggi desativada na Ápice', () => {
         expect(spy.mock.calls.some(([u]) => String(u) === SITE)).toBe(false);
     });
 
+    // 2026-12-28: quem chama não aceita a troca, e a Loggi não pode ser usada.
+    it.each([
+        ['fixa', { fixa: true }],
+        ['a reserva vetada', { vetadas: ['CORREIOS_SEDEX'] }],
+    ])('%s ⇒ CARRIER_NO_COVERAGE, sem gravar nada', async (_caso, escolha) => {
+        comSite(() => Response.json({ quotes: [] }));
+        const c = pedindo('Loggi');
+
+        const res = await post({ ...c, reshipment: { ...c.reshipment, carrier: { name: 'Loggi', ...escolha } } });
+
+        expect(res.status).toBe(200);
+        expect(await res.json()).toMatchObject({ code: 'CARRIER_NO_COVERAGE', reason: 'CARRIER_NO_COVERAGE', sentToAPI: false });
+        expect(mPost).not.toHaveBeenCalled();
+    });
+
     it.each(['J&T', 'Logan', 'DiasLog'])('%s segue como veio, sem cotar', async (nome) => {
         const spy = comSite(() => Response.json({ quotes: [] }));
 

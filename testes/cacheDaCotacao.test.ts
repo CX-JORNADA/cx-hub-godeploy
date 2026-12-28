@@ -70,6 +70,9 @@ function montar(responder: () => Resposta = () => TROCA_PELA_JT) {
 
 beforeEach(() => {
   vi.stubEnv("COTACAO_GOBEAUTE_API_KEY", CHAVE);
+  // Aqui só o site responde; as duas juntas estão em cotacaoDasDuasFontes.test.ts.
+  vi.stubEnv("INTELIPOST_GATEWAY_URL", "");
+  vi.stubEnv("INTELIPOST_GATEWAY_KEY", "");
 });
 afterEach(() => {
   usarGuardaDaCotacao(null);
@@ -149,11 +152,11 @@ describe("a pergunta ao site", () => {
 
   it("a falha passageira (5xx, rede, tempo) tem uma nova tentativa; a chave recusada não", async () => {
     const fora = montar(() => FORA);
-    expect((await fora.cotar()).decisao).toEqual({ tipo: "sem_resposta", motivo: "a cotação do site não respondeu (indisponivel)" });
+    expect((await fora.cotar()).decisao).toEqual({ tipo: "sem_resposta", motivo: "a cotação do site não respondeu (indisponivel), e a Intelipost também não (sem a INTELIPOST_GATEWAY_KEY)" });
     expect(fora.chamadas).toHaveLength(2);
 
     const recusada = montar(() => ({ status: 401, corpo: { message: "invalid api key" } }));
-    expect((await recusada.cotar()).decisao).toEqual({ tipo: "sem_resposta", motivo: "a cotação do site não respondeu (invalid api key)" });
+    expect((await recusada.cotar()).decisao).toEqual({ tipo: "sem_resposta", motivo: "a cotação do site não respondeu (invalid api key), e a Intelipost também não (sem a INTELIPOST_GATEWAY_KEY)" });
     expect(recusada.chamadas).toHaveLength(1);
   });
 
@@ -174,7 +177,7 @@ describe("a pergunta ao site", () => {
 
     expect((await m.cotar({ destino: "0131" })).decisao).toEqual({ tipo: "sem_resposta", motivo: "CEP de entrega sem 8 dígitos" });
     vi.stubEnv("COTACAO_GOBEAUTE_API_KEY", "");
-    expect((await m.cotar()).decisao).toEqual({ tipo: "sem_resposta", motivo: "sem a COTACAO_GOBEAUTE_API_KEY" });
+    expect((await m.cotar()).decisao).toEqual({ tipo: "sem_resposta", motivo: "sem a COTACAO_GOBEAUTE_API_KEY, e a Intelipost também não (sem a INTELIPOST_GATEWAY_KEY)" });
     expect(m.chamadas).toHaveLength(0);
   });
 });

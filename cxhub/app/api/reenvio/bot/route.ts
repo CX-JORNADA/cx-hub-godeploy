@@ -3,12 +3,13 @@ import { checarOutroTipo, pedeChecagemCruzada, pedeEsperaDeSaldo, pedeRetentarSe
 import { emailDeQuemChama } from '../../../../../api/quemChama';
 import { anotarSaude } from '../../../../../api/saude/registro';
 import type { NormalizedOrder } from '../../../../shared/types/index';
-import { modoDaCotacao, precoEPrazo, type DecisaoDaCotacao, type ModoDaCotacao } from '../../../../shared/lib/cotacao/cotacao';
+import { modoDaCotacao, ondeCotou, precoEPrazo, type DecisaoDaCotacao, type ModoDaCotacao } from '../../../../shared/lib/cotacao/cotacao';
 import { linhaDoServicoDesativado, servicoDesativado } from '../../../../shared/lib/servicosDesativados';
 import { cotarReenvio, PRAZO_DA_COTACAO_MS, type CotacaoDoReenvio, type PedidoParaCotar } from '../../../../shared/lib/cotacao/cotacaoServer';
 import {
     aplicarTroca,
     desativadaNaApice,
+    lerEscolha,
     linhaDaCotacao,
     pedidoDaApiceParaCotar,
     pedidoParaCotar,
@@ -17,6 +18,7 @@ import {
     previaDaCotacao,
     semCobertura,
     trocarNaApice,
+    type EscolhaDaTransportadora,
 } from '../../../../modules/reenvios/actions/cotacaoDoBot';
 import { idDaShopify } from '../../../../modules/reenvios/actions/reenvioNoBling';
 import type { MarcaCxHub, ResendSubmissionData, SheetsAppendResponse, SupportedBrand } from '../../../../modules/reenvios/types/index';
@@ -436,6 +438,10 @@ async function postarSemAutomacao(input: {
 // é escolhida. Sem a cotação ligada, o `processResend` a barra na porta do Cosmos.
 // Quando a cotação roda antes da resposta (`ligado`, ou o modo de teste), a decisão volta no `cotacao` da resposta (e, no
 // modo de teste, também no `apiPreview.cotacao`), sem o CEP e sem a chave (pedido do extravios-gobeaute, 08/12).
+//
+// Desde 2026-12-28, a Intelipost e o site são perguntados juntos: a original fica se uma das duas a trouxe, e a troca é
+// pelo menor custo da Intelipost. `reshipment.carrier.fixa` nunca troca (sem cobertura, `CARRIER_NO_COVERAGE` sem gravar
+// nada) e `carrier.vetadas` nunca são a troca.
 
 /** O teto da cotação em segundo plano: o Worker segura o `waitUntil` até ~30 s depois da resposta. */
 const PRAZO_EM_SEGUNDO_PLANO_MS = 25_000;
@@ -443,6 +449,7 @@ const PRAZO_EM_SEGUNDO_PLANO_MS = 25_000;
 /** Para onde o reenvio da original desativada foi, na linha `[Serviço desativado]` do log. */
 function destinoDaCotacao(d: DecisaoDaCotacao): string {
     if (d.tipo === 'troca') return `troca por ${d.nova.nome}${precoEPrazo(d.nova) ? ` (${precoEPrazo(d.nova)})` : ''} (cotação)`;
+    if (d.tipo === 'nenhuma_atende' && d.fixa) return 'a pedida é fixa: nada gravado (cotação)';
     if (d.tipo === 'nenhuma_atende') return 'nenhuma atende o CEP: registro sem automação (cotação)';
     if (d.tipo === 'sem_resposta') return 'cotação sem resposta: 424, nada gravado';
     return 'segue com a original (cotação)';
@@ -464,6 +471,7 @@ async function cotarNoBot(input: {
     marca: SupportedBrand | 'apice';
     montarPedido: (prazo: number) => PedidoParaCotar | null;
     podeUsar: (servico: string) => boolean;
+    escolha: EscolhaDaTransportadora;
     testMode: boolean;
     /** O fim da fase Cosmos: a cotação usa o que sobrou dela, e não mexe na reserva das postagens. */
     deadline: number;
@@ -476,18 +484,18 @@ async function cotarNoBot(input: {
     const emSegundoPlano = modo === 'simular' && !testMode;
     const agora = Date.now();
     const prazo = emSegundoPlano ? agora + PRAZO_EM_SEGUNDO_PLANO_MS : Math.min(agora + PRAZO_DA_COTACAO_MS, deadline);
-    const pedido = input.montarPedido(prazo);
-    if (!pedido) return null;
+    const montado = input.montarPedido(prazo);
+    if (!montado) return null;
+    const pedido: PedidoParaCotar = { ...montado, ...input.escolha };
 
     const rodar = async (): Promise<CotacaoDoReenvio> => {
         const cotacao = await cotarReenvio(pedido, input.podeUsar);
         console.log(`[Cotação no bot] ${linhaDaCotacao(marca, pedido.numeroPedido, pedido.destino, cotacao, modo)}`);
         if (!testMode) {
             const d = cotacao.decisao;
-            anotarSaude('cotacao_bot', d.tipo === 'sem_resposta' ? 'erro' : 'ok', {
-                erro: d.tipo === 'sem_resposta' ? d.motivo : undefined,
-                duracaoMs: cotacao.ms,
-            });
+            const erro = d.tipo === 'sem_resposta' ? d.motivo
+                : cotacao.falhaDaIntelipost !== undefined ? `a Intelipost não respondeu, valeu o site (${cotacao.falhaDaIntelipost})` : undefined;
+            anotarSaude('cotacao_bot', erro === undefined ? 'ok' : 'erro', { erro, duracaoMs: cotacao.ms });
         }
         return cotacao;
     };
@@ -517,7 +525,7 @@ async function recusarSemCotacao(input: {
     console.warn('[Reenvio Bot API] Cotação sem resposta — reenvio recusado sem gravar:', motivo);
     await avisar({
         reason: 'CARRIER_QUOTE_UNAVAILABLE',
-        motivo: 'A cotação de frete do site da Gobeaute ficou sem resposta — o reenvio foi recusado (424) e nada foi gravado',
+        motivo: `A cotação de frete da Intelipost e do site da Gobeaute ficou sem resposta — o reenvio foi recusado (424) e nada foi gravado`,
         requestId,
         brand,
         numeroPedido: data.numeroPedido || undefined,
@@ -529,7 +537,7 @@ async function recusarSemCotacao(input: {
     return NextResponse.json(
         {
             code: 'CARRIER_QUOTE_UNAVAILABLE',
-            message: 'Não foi possível cotar o frete no site da Gobeaute — nada foi registrado nem reenviado. Repetir é seguro.',
+            message: `Não foi possível cotar o frete na Intelipost nem no site da Gobeaute — nada foi registrado nem reenviado. Repetir é seguro.`,
             sentToAPI: false,
             reason: 'CARRIER_QUOTE_UNAVAILABLE',
             ...(cotacao ? { cotacao } : {}),
@@ -573,6 +581,17 @@ async function recusarItens(motivo: string, requestId: string): Promise<NextResp
     );
 }
 
+/** A Ápice com a transportadora pedida desativada e quem chamou sem aceitar a troca (`carrier.fixa`, `vetadas`): nada é gravado. */
+function semTrocaNaApice(resumo: string, cotacao?: Record<string, unknown>): NextResponse<SheetsAppendResponse> {
+    return NextResponse.json({
+        code: 'CARRIER_NO_COVERAGE',
+        message: `${resumo}, e a troca não foi aceita por quem chamou — nada foi registrado`,
+        sentToAPI: false,
+        reason: 'CARRIER_NO_COVERAGE',
+        ...(cotacao ? { cotacao } : {}),
+    }, { status: 200 });
+}
+
 /**
  * Marca sem Cosmos no bot (ADR-015): o desfecho é o mesmo da tela para essas marcas — o pedido vem da Shopify pelo
  * gateway da Shopify (ou, fora dos 60 dias dele, do Data Mart: decisão deste app) e a solicitação é **só
@@ -590,14 +609,16 @@ async function registrarMarcaSemCosmos(input: {
     testMode?: boolean;
     travaChargeback?: boolean;
     parcial: boolean;
+    escolha: EscolhaDaTransportadora;
     requestId: string;
     /** O e-mail de quem chama (o dono da `gdk_`), para o reenvio no Bling da Denavita e da Gobeaute */
     emNomeDe?: string;
 }): Promise<NextResponse<SheetsAppendResponse>> {
-    const { marca, body, testMode, travaChargeback, parcial, requestId } = input;
+    const { marca, body, testMode, travaChargeback, parcial, escolha, requestId } = input;
     // O que os registros sem o pedido gravam. Sem ele não há CEP para cotar: a desativada da Ápice vai à reserva.
     const desativadaNoBot = marca === 'apice' ? desativadaNaApice(input.data) : null;
-    const data = desativadaNoBot ? trocarNaApice(input.data, desativadaNoBot, null) : input.data;
+    const data = desativadaNoBot ? trocarNaApice(input.data, desativadaNoBot, null, escolha) : input.data;
+    if (!data) return semTrocaNaApice(desativadaNoBot?.resumo ?? '');
 
     // A busca (no gateway e, sem o pedido, no Data Mart) ocupa o lugar da fase Cosmos no orçamento do handler: o mesmo
     // prazo, o mesmo teto.
@@ -674,10 +695,15 @@ async function registrarMarcaSemCosmos(input: {
             marca: 'apice',
             montarPedido: p => pedidoDaApiceParaCotar(orderData, original, desativada, p),
             podeUsar: podeUsarNaApice,
+            escolha,
             testMode: testMode === true,
             deadline: prazo,
         });
-        submissionData = trocarNaApice(original, desativada, cotada?.cotacao.decisao ?? null);
+        const trocada = trocarNaApice(
+            original, desativada, cotada?.cotacao.decisao ?? null, escolha, cotada ? ondeCotou(cotada.cotacao.fontes) : undefined,
+        );
+        if (!trocada) return semTrocaNaApice(desativada.resumo, cotada?.previa);
+        submissionData = trocada;
         cotacao = {
             ...cotada?.previa,
             decisao: 'troca',
@@ -807,6 +833,10 @@ export async function POST(request: NextRequest): Promise<NextResponse<SheetsApp
             return await recusarPayload('Invalid testMode: expected boolean', requestId);
         }
 
+        // O `fixa` e o `vetadas` tortos são recusados: ignorados, o reenvio sairia pela transportadora proibida.
+        const escolha = lerEscolha(body, brand as MarcaCxHub);
+        if ('erro' in escolha) return await recusarPayload(escolha.erro, requestId);
+
         // RF-13 — fora do modo de teste, o número do pedido é obrigatório: o dedup a jusante procura o
         // número na aba de produção e filtra por 24h, então duas solicitações sem número na mesma janela
         // fariam a 2ª voltar DUPLICATE_RESEND em vez de ser registrada. Em modo de teste não há colisão
@@ -850,7 +880,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<SheetsApp
         // poupar o Cosmos — aqui não há Cosmos nem automação a desligar.
         if (ehMarcaSemCosmos(brand)) {
             return await registrarMarcaSemCosmos({
-                marca: brand, data, body, testMode, travaChargeback, parcial, requestId, emNomeDe: emailDeQuemChama(request.headers),
+                marca: brand, data, body, testMode, travaChargeback, parcial, escolha, requestId, emNomeDe: emailDeQuemChama(request.headers),
             });
         }
         const marca = brand as SupportedBrand;
@@ -957,6 +987,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<SheetsApp
             marca,
             montarPedido: prazo => pedidoParaCotar(marca, pedidoReal, montado, prazo),
             podeUsar: podeUsarNoMapa(marca),
+            escolha,
             testMode: testMode === true,
             deadline: deadlineCosmos,
         });
@@ -972,15 +1003,16 @@ export async function POST(request: NextRequest): Promise<NextResponse<SheetsApp
                 }));
             }
             if (decisao.tipo === 'troca') {
-                submissionData = aplicarTroca(marca, submissionData, decisao);
+                submissionData = aplicarTroca(marca, submissionData, decisao, ondeCotou(cotada.cotacao.fontes));
             } else if (decisao.tipo === 'nenhuma_atende') {
-                const { motivo, detalhe } = semCobertura(cotada.cotacao, submissionData.apiData?.shippingAddress.postal_code || '');
+                const { resumo, detalhe } = semCobertura(cotada.cotacao, decisao, submissionData.apiData?.shippingAddress.postal_code || '');
                 // Quem pede `retryNoCoverage` (o extravios-gobeaute) tenta de novo depois: nada gravado, sem aviso (é dado
                 // do endereço). Volta antes do registro, então o dedup de 24 h e a trava do chargeback não chegam a rodar.
-                if (pedeRetentarSemCobertura(body)) {
+                // A transportadora fixa (2026-12-28) responde igual: a linha sem automação sairia por outra à mão.
+                if (pedeRetentarSemCobertura(body) || escolha.fixa) {
                     return NextResponse.json({
                         code: 'CARRIER_NO_COVERAGE',
-                        message: `Nenhuma transportadora atende o CEP na cotação do site — nada foi registrado nem reenviado (${detalhe})`,
+                        message: `${resumo} — nada foi registrado nem reenviado (${detalhe})`,
                         sentToAPI: false,
                         reason: 'CARRIER_NO_COVERAGE',
                         cotacao: previaCotacao,
@@ -991,7 +1023,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<SheetsApp
                     data: submissionData,
                     testMode,
                     travaChargeback,
-                    reprovacao: { reason: 'CARRIER_NO_COVERAGE', motivo, detalhe },
+                    reprovacao: { reason: 'CARRIER_NO_COVERAGE', motivo: `${resumo} — registrado sem automação`, detalhe },
                     requestId,
                     cotacao: previaCotacao,
                 });

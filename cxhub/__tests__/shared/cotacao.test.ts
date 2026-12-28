@@ -7,6 +7,7 @@ import {
     leituraDaCotacao,
     mensagemDaCotacao,
     modoDaCotacao,
+    opcoesDaCotacao,
     originalSemCotar,
     precoEPrazo,
     remessaDaLinha,
@@ -16,6 +17,14 @@ import {
     type OpcaoDoSite,
     type OriginalDaCotacao,
 } from '@shared/lib/cotacao/cotacao';
+import {
+    corpoDaIntelipost,
+    leituraDaIntelipost,
+    origemDoCd,
+    type CotacaoDaIntelipost,
+    type OpcaoDaIntelipost,
+    type RespostaDaIntelipost,
+} from '@shared/lib/cotacao/cotacaoDaIntelipost';
 
 /**
  * As regras puras da cotação do bot na API de cotação do site da Gobeaute (2026-12-10): a leitura da resposta, o corpo
@@ -260,5 +269,157 @@ describe('modoDaCotacao — o secret COTACAO_NO_BOT', () => {
         expect(modoDaCotacao(' Simular ')).toEqual({ modo: 'simular' });
         expect(modoDaCotacao('ligado')).toEqual({ modo: 'ligado' });
         expect(modoDaCotacao('on')).toEqual({ modo: 'desligado', invalido: 'on' });
+    });
+});
+
+// ─── As duas fontes (2026-12-28) ─────────────────────────────────────────────
+
+const cotada = (servico: string, custo: number | null, prazoDias = 5): OpcaoDaIntelipost => ({ servico, nome: servico, custo, prazoDias });
+const respondeu = (...opcoes: OpcaoDaIntelipost[]): CotacaoDaIntelipost => ({ ok: true, opcoes });
+const NAO_ATENDE = respondeu();
+const FALHA: CotacaoDaIntelipost = { ok: false, mensagem: 'HTTP 403 write_not_allowed' };
+const daIntelipost = (doId: CotacaoDaIntelipost | null, conta: CotacaoDaIntelipost, ...peloId: OpcaoDaIntelipost[]): RespostaDaIntelipost =>
+    ({ original: doId, conta, peloId: new Map(peloId.map(o => [o.servico, o])) });
+const SITE_FORA: CotacaoDoSite = { ok: false, mensagem: 'sem resposta em 8 s' };
+
+describe('decidirCotacao — a Intelipost e o site juntos', () => {
+    const JT = original('EXPRESSO_J&T', 'J&T Express');
+    const SEDEX = original('EXPRESSO_CORREIOS_SEDEX', 'Sedex');
+    const DIASLOG_SP = original('EXPRESSO_DIASLOG_SP', 'Diaslog');
+    const ANJUN = opcao('ANJUN_EXPRESS', 'Anjun Express', 9.9, 4);
+    const LOGAN = opcao('LOGAN_EXPRESS', 'Logan Express', 0, 2);
+
+    type Caso = [
+        nome: string,
+        e: { original?: OriginalDaCotacao; site: CotacaoDoSite; intelipost: RespostaDaIntelipost; fixa?: boolean; vetadas?: string[]; fora?: string[] },
+        saida: Record<string, unknown>,
+    ];
+    const casos: Caso[] = [
+        // O lote de 24/12/2026: a Intelipost cotava a J&T, e o site trouxe outra.
+        ['a J&T só na Intelipost, a Anjun no site (SH3030850BB): fica a J&T',
+            { site: site(ANJUN), intelipost: daIntelipost(respondeu(cotada('J&T', 11.32, 6)), NAO_ATENDE) },
+            { tipo: 'original_atende', fonte: 'intelipost', custo: 11.32, prazoDias: 6 }],
+        ['a J&T só na Intelipost, o Sedex no site (os 9): fica a J&T',
+            { site: site(opcao('CORREIOS_SEDEX', 'Correios Sedex', 5.9)), intelipost: daIntelipost(respondeu(cotada('J&T', 14)), respondeu(cotada('CORREIOS_SEDEX', 9))) },
+            { tipo: 'original_atende', fonte: 'intelipost' }],
+        ['a J&T só na Intelipost, a Logan no site (os 4): fica a J&T, mesmo mais cara',
+            { site: site(LOGAN), intelipost: daIntelipost(respondeu(cotada('J&T', 30)), respondeu(cotada('LOGAN_EXPRESS', 5))) },
+            { tipo: 'original_atende', fonte: 'intelipost', custo: 30 }],
+        ['a pedida só no site: fica',
+            { site: site(opcao('J&T', 'J&T', 6.9, 3)), intelipost: daIntelipost(NAO_ATENDE, respondeu(cotada('ANJUN_EXPRESS', 2))) },
+            { tipo: 'original_atende', fonte: 'site', custo: null, preco: 6.9 }],
+        ['a pergunta pelo id falhou, mas a da conta trouxe a pedida: fica',
+            { site: site(ANJUN), intelipost: daIntelipost(FALHA, respondeu(cotada('J&T', 12))) },
+            { tipo: 'original_atende', fonte: 'intelipost' }],
+        ['as duas listas iguais: vale o custo da Intelipost, não o preço do site',
+            { site: site(LOGAN, ANJUN), intelipost: daIntelipost(NAO_ATENDE, respondeu(cotada('LOGAN_EXPRESS', 20), cotada('ANJUN_EXPRESS', 8))) },
+            { tipo: 'troca', porque: 'nao_atende', nova: expect.objectContaining({ servico: 'ANJUN_EXPRESS', custo: 8, preco: 9.9, fonte: 'intelipost_e_site' }) }],
+        ['só no site, com custo pelo id: concorre por ele e ganha',
+            { site: site(ANJUN), intelipost: daIntelipost(NAO_ATENDE, respondeu(cotada('CORREIOS_SEDEX', 21)), cotada('ANJUN_EXPRESS', 8.5, 3)) },
+            { tipo: 'troca', nova: expect.objectContaining({ servico: 'ANJUN_EXPRESS', custo: 8.5, custoPeloId: true, fonte: 'site', prazoDias: 3 }) }],
+        ['só no site, sem custo: perde da mais cara da Intelipost, mesmo com o site a R$ 0',
+            { site: site(LOGAN), intelipost: daIntelipost(NAO_ATENDE, respondeu(cotada('CORREIOS_SEDEX', 99))) },
+            { tipo: 'troca', nova: expect.objectContaining({ servico: 'CORREIOS_SEDEX', fonte: 'intelipost' }) }],
+        ['só as sem custo: a de menor prazo, não a de menor preço do site',
+            { site: site(opcao('ANJUN_EXPRESS', 'Anjun Express', 1, 9), opcao('LOGAN_EXPRESS', 'Logan Express', 50, 2)), intelipost: daIntelipost(NAO_ATENDE, NAO_ATENDE) },
+            { tipo: 'troca', nova: expect.objectContaining({ servico: 'LOGAN_EXPRESS', custo: null }) }],
+        ['no empate do custo, o menor prazo',
+            { site: site(), intelipost: daIntelipost(NAO_ATENDE, respondeu(cotada('ANJUN_EXPRESS', 8, 5), cotada('LOGAN_EXPRESS', 8, 2))) },
+            { tipo: 'troca', nova: expect.objectContaining({ servico: 'LOGAN_EXPRESS' }) }],
+        ['a mais barata fora do CARRIER_MAP: a seguinte',
+            { site: site(), intelipost: daIntelipost(NAO_ATENDE, respondeu(cotada('RODONAVES', 1), cotada('ANJUN_EXPRESS', 8))), fora: ['RODONAVES'] },
+            { tipo: 'troca', nova: expect.objectContaining({ servico: 'ANJUN_EXPRESS' }) }],
+        ['a mais barata vetada: a seguinte',
+            { site: site(ANJUN), intelipost: daIntelipost(NAO_ATENDE, respondeu(cotada('CORREIOS_SEDEX', 21)), cotada('ANJUN_EXPRESS', 8)), vetadas: ['ANJUN_EXPRESS'] },
+            { tipo: 'troca', nova: expect.objectContaining({ servico: 'CORREIOS_SEDEX' }) }],
+        ['só vetadas: nenhuma atende, com os nomes delas',
+            { site: site(ANJUN), intelipost: daIntelipost(NAO_ATENDE, NAO_ATENDE), vetadas: ['ANJUN_EXPRESS'] },
+            { tipo: 'nenhuma_atende', atendemForaDoMapa: [], atendemVetadas: ['Anjun Express'] }],
+        ['fixa sem cobertura: nenhuma atende, sem troca',
+            { site: site(ANJUN), intelipost: daIntelipost(NAO_ATENDE, respondeu(cotada('CORREIOS_SEDEX', 9))), fixa: true },
+            { tipo: 'nenhuma_atende', porque: 'nao_atende', fixa: true }],
+        ['fixa com cobertura: fica',
+            { site: site(), intelipost: daIntelipost(respondeu(cotada('J&T', 11)), NAO_ATENDE), fixa: true },
+            { tipo: 'original_atende' }],
+        ['ninguém atende o CEP: nenhuma atende',
+            { site: site(), intelipost: daIntelipost(NAO_ATENDE, NAO_ATENDE) },
+            { tipo: 'nenhuma_atende', atendemForaDoMapa: [] }],
+        ['a Intelipost falhou inteira: o site como hoje, pelo menor preço dele',
+            { site: site(ANJUN, LOGAN), intelipost: daIntelipost(FALHA, FALHA) },
+            { tipo: 'troca', nova: LOGAN }],
+        ['o site falhou, e a Intelipost negou a pedida: troca pela Intelipost',
+            { site: SITE_FORA, intelipost: daIntelipost(NAO_ATENDE, respondeu(cotada('ANJUN_EXPRESS', 8))) },
+            { tipo: 'troca', nova: expect.objectContaining({ servico: 'ANJUN_EXPRESS' }) }],
+        // A lista da conta só traz a melhor de cada modalidade: faltar nela não nega a pedida. É o erro de 24/12 com o site.
+        ['o site falhou, e a Intelipost não disse nada da pedida: sem resposta, nunca uma troca no escuro',
+            { site: SITE_FORA, intelipost: daIntelipost(FALHA, respondeu(cotada('ANJUN_EXPRESS', 8))) },
+            { tipo: 'sem_resposta', motivo: expect.stringContaining('HTTP 403') }],
+        ['as duas falharam: sem resposta, com o motivo das duas',
+            { site: SITE_FORA, intelipost: daIntelipost(FALHA, FALHA) },
+            { tipo: 'sem_resposta', motivo: 'a cotação do site não respondeu (sem resposta em 8 s), e a Intelipost também não (HTTP 403 write_not_allowed)' }],
+        ['os Correios ficam, com as duas dizendo que não',
+            { original: SEDEX, site: site(ANJUN), intelipost: daIntelipost(NAO_ATENDE, NAO_ATENDE) },
+            { tipo: 'original_atende', correios: true }],
+        ['a pedida desativada nunca atende: troca pelo menor custo',
+            { original: DIASLOG_SP, site: site(LOGAN), intelipost: daIntelipost(null, respondeu(cotada('ANJUN_EXPRESS', 8))) },
+            { tipo: 'troca', porque: 'desativada', nova: expect.objectContaining({ servico: 'ANJUN_EXPRESS' }) }],
+    ];
+
+    it.each(casos)('%s', (_nome, e, saida) => {
+        const { original: o = JT, fora = [], ...resto } = e;
+        expect(decidirCotacao({ original: o, podeUsar: s => !fora.includes(s), ...resto })).toMatchObject(saida);
+    });
+
+    it('a lista: do menor custo para o maior, e as sem custo no fim, pelo prazo', () => {
+        const lista = opcoesDaCotacao(
+            site(opcao('LOGAN_EXPRESS', 'Logan Express', 0, 9), opcao('MAGALOG', 'Magalog', 30, 1), ANJUN),
+            daIntelipost(NAO_ATENDE, respondeu(cotada('CORREIOS_SEDEX', 21), cotada('DISSUDES_STANDARD', null, 1)), cotada('ANJUN_EXPRESS', 30)),
+        );
+        expect(lista.map(o => [o.servico, o.fonte, o.custo])).toEqual([
+            ['CORREIOS_SEDEX', 'intelipost', 21], ['ANJUN_EXPRESS', 'site', 30],
+            ['MAGALOG', 'site', null], ['DISSUDES_STANDARD', 'intelipost', null], ['LOGAN_EXPRESS', 'site', null],
+        ]);
+    });
+});
+
+describe('a Intelipost: a resposta e o corpo', () => {
+    const op = (id: number, nome: string, custo: number, prazo = 6) =>
+        ({ delivery_method_id: id, delivery_method_name: nome, provider_shipping_cost: custo, final_shipping_cost: 99, delivery_estimate_business_days: prazo });
+    const corpo = (...opcoes: unknown[]) => ({ content: { delivery_options: opcoes } });
+
+    it('200: o serviço pelo id, o custo da transportadora e o prazo; a desativada fica de fora', () => {
+        expect(leituraDaIntelipost(200, corpo(op(17867, 'JT Express', 11.32), op(21196, 'DiasLog SP', 1), op(264, 'Loggi', 2), op(777, 'Rede Sul', 40)))).toEqual({
+            ok: true,
+            opcoes: [
+                { servico: 'J&T', nome: 'JT Express', custo: 11.32, prazoDias: 6 },
+                { servico: 'REDE_SUL', nome: 'Rede Sul', custo: 40, prazoDias: 6 },
+            ],
+        });
+    });
+
+    it('400 quote.no.delivery.options: nenhuma atende; o resto é falha, com o CEP mascarado', () => {
+        expect(leituraDaIntelipost(400, { messages: [{ key: 'quote.no.delivery.options', text: 'Sem opções' }] })).toEqual({ ok: true, opcoes: [] });
+        expect(leituraDaIntelipost(400, { messages: [{ key: 'invalid.zip', text: 'CEP 01310-100 inválido' }] }))
+            .toEqual({ ok: false, mensagem: 'HTTP 400 CEP 01310-xxx inválido' });
+        expect(leituraDaIntelipost(403, { error: 'write_not_allowed' })).toEqual({ ok: false, mensagem: 'HTTP 403 write_not_allowed' });
+        expect(leituraDaIntelipost(200, null)).toEqual({ ok: false, mensagem: 'resposta sem delivery_options' });
+    });
+
+    it('o corpo: a origem e o canal da remessa, e o id só quando há', () => {
+        const remessa = remessaDaLinha([0.6, 150, '29170740', 'LESCENT-ES']);
+        const itens = [{ sku: 'SKU-A', quantidade: 2, preco: 75 }];
+        expect(corpoDaIntelipost(remessa!.origem!, '01310100', itens, remessa, 17867, 's')).toEqual({
+            origin_zip_code: '29170-740',
+            destination_zip_code: '01310-100',
+            products: [{ sku_id: 'SKU-A', quantity: 2, weight: 0.3, cost_of_goods: 75, width: 15, height: 15, length: 15 }],
+            additional_information: { delivery_method_ids: [17867], sales_channel: 'LESCENT-ES' },
+            identification: { session: 's' },
+        });
+        expect(corpoDaIntelipost('29170740', '01310100', itens, null, null, 's')).toMatchObject({ additional_information: {}, products: [{ weight: 0.5 }] });
+    });
+
+    it('sem a remessa, a origem é a do CD; na Ápice, o ES é a Estoca', () => {
+        expect([origemDoCd('lescent', 'ES'), origemDoCd('lescent', undefined), origemDoCd('lescent', 'CD RJ'), origemDoCd('apice', 'ES')])
+            .toEqual(['29170740', '29170740', '21535501', '29161389']);
     });
 });

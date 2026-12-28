@@ -183,18 +183,28 @@ O contrato é o da Vercel: os mesmos caminhos, métodos, corpos e respostas de s
   - os valores do `reason` são contrato com o Typebot, que decide a resposta à cliente por eles. Não renomeie;
   - organiza o trabalho para caber em 150 s;
   - `BOT_RESEND_EXECUTE=off` desliga a execução no Cosmos sem deploy, e a linha continua sendo registrada;
-  - **a cotação no site da Gobeaute (`COTACAO_NO_BOT`, decisões de 2026-12-08 e 2026-12-10):** antes do Cosmos, o
-    frete é cotado para o CEP de entrega na API de cotação do site (a do checkout, a reserva da Central:
-    `cxhub/shared/lib/cotacao/`, com a `COTACAO_GOBEAUTE_API_KEY`). A Intelipost saiu da cotação em 10/12, por
-    inconsistência; não a traga de volta como reserva sem o usuário pedir. Em `simular` só vai ao log; em `ligado`:
+  - **a cotação (`COTACAO_NO_BOT`, decisões de 2026-12-08, 2026-12-10 e 2026-12-28):** antes do Cosmos, o frete é
+    cotado para o CEP de entrega na Intelipost e na API de cotação do site da Gobeaute (a do checkout), ao mesmo tempo:
+    `cxhub/shared/lib/cotacao/`, com a `COTACAO_GOBEAUTE_API_KEY` e as `INTELIPOST_GATEWAY_*`. Em `simular` só vai ao log; em `ligado`:
     - a original dos Correios (Sedex ou PAC) fica sempre, sem cotar (decisão do usuário);
-    - a original que o site trouxe segue; a que ele não trouxe é trocada pela opção de menor frete (empate: o prazo),
-      com a anotação nos comentários. O frete é o preço do checkout, não o custo da transportadora;
-    - nenhuma opção usável registra sem automação (`CARRIER_NO_COVERAGE`), e o site sem resposta volta
+    - a original que uma das duas trouxe segue; a que nenhuma trouxe é trocada, com a anotação nos comentários;
+    - nenhuma opção usável registra sem automação (`CARRIER_NO_COVERAGE`), e as duas sem resposta voltam
       `424 CARRIER_QUOTE_UNAVAILABLE`, sem gravar nada;
     - a resposta do site vale 3 dias por marca e CEP no `env.DB` (`api/cacheDaCotacao.ts`); a sem nenhuma opção
       não vale da memória (o site é perguntado de novo, 2026-12-24), e o "sem resposta" nunca é
       guardado. Não ligue antes de saber como o Typebot trata o 424;
+  - **a Intelipost e o site juntos (decisão do usuário de 2026-12-28):** sempre os dois, sem secret para escolher (o
+    usuário recusou um). O motivo: em 24/12, 14 de 580 reenvios de J&T foram trocados, porque o site só traz a melhor
+    opção de cada modalidade:
+    - a pedida fica se a Intelipost a cotou **ou** o site a trouxe, mesmo mais cara. Faltar numa lista (a do site ou a da
+      conta) nunca prova que ela não atende: só a pergunta à Intelipost pelo id dela, junto com a ausência no site;
+    - a troca é pelo menor **custo da Intelipost**. O preço do site é o frete da cliente: nunca compare um com o outro. A
+      opção sem custo fica no fim, pelo prazo;
+    - a Intelipost falhou: vale o site (a troca pelo menor frete dele), com a falha na saúde. As duas falharam: 424;
+    - a `INTELIPOST_GATEWAY_KEY` precisa poder escrever (`quote_by_product` é POST), e o limite é de 10 consultas a cada
+      10 s;
+    - `reshipment.carrier.fixa: true` nunca troca (sem cobertura, `CARRIER_NO_COVERAGE` sem gravar nada) e
+      `carrier.vetadas` nunca são a troca. O valor torto leva 400, de propósito;
   - **o extravios-gobeaute na cotação (decisão de 2026-12-08):** com `"retryNoCoverage": true` no corpo (só o booleano,
     como o `crossDedup`), o "nenhuma atende" responde `200 CARRIER_NO_COVERAGE` sem gravar nada, sem aviso e neutro na
     saúde, e quem chama tenta de novo depois. Sempre que a cotação roda antes da resposta (`ligado`, ou o `testMode`),

@@ -966,6 +966,15 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
   - **O que mudou em `app/api/reenvio/bot/route.ts`:** nenhuma das três postagens passa o `prazoFila`. Vale o padrão do
     `processResend`, contado de quando a entrega começa. O orçamento não muda: a `JANELA_FILA_MS` já estava na reserva.
   - Em `modules/reenvios/actions/postResendWebhook.ts`, só o comentário.
+- **A cotação do bot com a Intelipost e o site juntos (2026-12-28, pedido do usuário):** no lote de
+  24/12, o bot trocou 14 de 580 reenvios de J&T que a Intelipost cotava, porque o site só devolve a melhor opção de cada
+  modalidade. Com a Intelipost fora, vale só o site, como antes. A regra está em `docs/api.md`.
+  - **Novo:** `shared/lib/cotacao/cotacaoDaIntelipost.ts` (a pergunta, a leitura e o ritmo do GoAccess; os
+    `delivery_method_id` são os da Central de Tickets, `src/cxhub/cotacao.ts`).
+  - **O que mudou:** `shared/lib/cotacao/cotacao.ts` (a lista única e a decisão), `cotacaoServer.ts` (as duas perguntas e
+    a segunda rodada), `modules/reenvios/actions/cotacaoDoBot.ts` (`fixa`, `vetadas`, a prévia e o log),
+    `adaptBotPayload.ts` (os dois campos), `app/api/reenvio/bot/route.ts`, `modules/reenvios/types/sheets.ts` (só
+    comentário) e os textos de dois avisos em `shared/lib/alerts/policy.ts`.
 
 ## Testes
 
@@ -1095,6 +1104,10 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
 - O prazo da fila do bot (2026-12-22): um caso novo em `reenvios/processResendNoBling.test.ts` (o prazo começa depois do
   Bling), e 3 ajustados, que agora exigem a rota sem o `prazoFila` (`integration/api-reenvio-bot-cosmos.test.ts`,
   `integration/api-reenvio-bot-sem-cosmos.test.ts` e `integration/gold-dispatch.test.ts`).
+- As duas fontes da cotação (2026-12-28): a tabela de `shared/cotacao.test.ts` (com os casos do lote de 24/12), os casos de
+  `integration/api-reenvio-bot-cotacao.test.ts` (as duas juntas, a Intelipost fora, `fixa`, `vetadas`) e de
+  `integration/api-reenvio-bot-sem-cosmos.test.ts` (a Ápice); fora do `cxhub/`, `testes/cotacaoDasDuasFontes.test.ts` (a
+  ordem das perguntas, o prazo e o limite do GoAccess).
 
 ## Atualizar para um commit novo do CX Hub
 

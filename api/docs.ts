@@ -519,29 +519,32 @@ const GUIA_HTML = `
         O <code>/api/refund/cancel</code> e o <code>/api/refund/complete</code> continuam com as travas deles. Na Vercel, o
         caso finalizado não se editava, e o status não mudava por esta rota.</td></tr>
       <tr><td>Transportadora do reenvio do bot (<code>COTACAO_NO_BOT</code>, desde 08/12/2026)</td><td>Antes do Cosmos, o
-        servidor cota o frete para o CEP de entrega na <strong>API de cotação do site da Gobeaute</strong>, a mesma do
-        checkout (desde 10/12/2026; antes, a Intelipost). O site devolve o que o checkout venderia para o CEP: a melhor
-        opção de cada modalidade. Em <code>ligado</code>: a original dos Correios (Sedex ou PAC) fica sempre, sem cotar; a
-        original que o site trouxe segue; a que ele não trouxe é trocada pela opção <strong>de menor frete</strong> do site,
-        com a anotação nos comentários; sem nenhuma opção, o caso é registrado sem automação
+        servidor cota o frete para o CEP de entrega na <strong>Intelipost e na API de cotação do site da Gobeaute</strong>, a
+        do checkout, ao mesmo tempo (desde 28/12/2026; de 10 a 28/12, só o site). O site devolve só a melhor opção de cada
+        modalidade. Em <code>ligado</code>: a original dos Correios (Sedex ou PAC) fica sempre, sem cotar; a
+        original que uma das duas trouxe segue, mesmo mais cara; a que nenhuma trouxe é trocada pela opção <strong>de menor
+        custo na Intelipost</strong> (com a Intelipost fora, a de menor frete do site), com a anotação nos comentários; sem nenhuma opção, o caso é registrado sem automação
         (<code>reason: CARRIER_NO_COVERAGE</code>) ou, com <code>"retryNoCoverage": true</code> no corpo, responde
-        <code>CARRIER_NO_COVERAGE</code> sem gravar nada, para quem chama tentar de novo depois; o site sem resposta devolve
+        <code>CARRIER_NO_COVERAGE</code> sem gravar nada, para quem chama tentar de novo depois; as duas sem resposta devolvem
         <span class="status s4xx">424</span> <code>CARRIER_QUOTE_UNAVAILABLE</code>, sem gravar nada, e repetir é seguro. A
         decisão volta no campo <code>cotacao</code> da resposta. Em <code>simular</code>, nada muda: a decisão só vai ao log
         e, no <code>testMode</code>, à resposta. Cada resposta do site vale 3 dias para a mesma marca e o mesmo CEP, também
         em outro pedido; a sem nenhuma opção não vale, e o site é perguntado de novo (desde 24/12/2026).
+        No corpo,
+        <code>reshipment.carrier.fixa: true</code> nunca troca (sem cobertura, <code>CARRIER_NO_COVERAGE</code> sem gravar
+        nada), e <code>reshipment.carrier.vetadas</code> lista o que nunca pode ser a troca.
         Na Vercel, o reenvio ia sempre pela transportadora do pedido.</td></tr>
       <tr><td>Reenvio pela DiasLog SP (<code>/api/sheets/append</code> e o bot, desde 08/12/2026)</td><td>A DiasLog SP
         (<code>EXPRESSO_DIASLOG_SP</code> e <code>NORMAL_DIASLOG_SP</code>) está <strong>desativada</strong>: o CD SP fechou
         em 03/2026. Nas 6 marcas do Cosmos, o reenvio com ela nunca chega ao Cosmos: é registrado sem automação, com
         <code>SUCCESS_SHEETS_ONLY</code>, <code>reason: CARRIER_DISABLED</code> e o motivo na mensagem e nos comentários do
         caso, e quem trata o caso escolhe outra transportadora. No bot com a cotação ligada, ela nunca é escolhida e é
-        trocada pela opção de menor frete do site antes disso. No bot, "Diaslog", "Dias Log" e "DiasLog SP" nunca viram a SP: com o
+        trocada na cotação antes disso. No bot, "Diaslog", "Dias Log" e "DiasLog SP" nunca viram a SP: com o
         serviço do pedido, vale o dele; sem ele, a cotação decide. Na Vercel, o reenvio saía pela SP.</td></tr>
       <tr><td>Reenvio pela Loggi (<code>/api/sheets/append</code> e o bot, desde 23/12/2026)</td><td>A Loggi
         (<code>EXPRESSO_LOGGI_STANDARD</code> e <code>NORMAL_LOGGI_STANDARD</code>) está <strong>desativada</strong> pela
         mesma regra, em toda marca: não coleta mais na Estoca. Na Ápice, o bot que pede a Loggi (ou não manda nome num
-        pedido dela) passa pela cotação do site: o caso é registrado com a opção de menor frete ou, sem opção ou sem
+        pedido dela) passa pela cotação: o caso é registrado com a opção que ela escolher ou, sem opção ou sem
         resposta, com "Correios Sedex". A troca vai nos comentários e no <code>cotacao</code> da resposta. Na Vercel, o
         reenvio saía pela Loggi.</td></tr>
       <tr><td>Pedido da Gocreators (<code>GC104306BB</code>) em toda rota que recebe o pedido</td><td>Mande o
@@ -746,8 +749,8 @@ const GUIA_HTML = `
         <td>O <code>BOT_RESEND_SECRET</code> não está cadastrado no app</td><td>Cadastre o segredo no GoDeploy</td></tr>
       <tr><td>O bot estoura o tempo</td><td>O timeout do cliente é menor que 150 s</td><td>Aumente para pelo menos 160 s</td></tr>
       <tr><td><code>424 { "code": "CARRIER_QUOTE_UNAVAILABLE" }</code> no bot</td><td>Com o <code>COTACAO_NO_BOT</code>
-        ligado, a cotação do frete no site da Gobeaute não respondeu (sem a chave, chave recusada, site fora), também na
-        nova tentativa</td><td>Repita: nada foi gravado. Se continuar, o time põe o <code>COTACAO_NO_BOT</code> em
+        ligado, nem a Intelipost nem o site da Gobeaute responderam à cotação do frete (sem a chave, chave recusada, fora do ar),
+        também na nova tentativa</td><td>Repita: nada foi gravado. Se continuar, o time põe o <code>COTACAO_NO_BOT</code> em
         <code>simular</code></td></tr>
       <tr><td><code>404 { "code": "NOT_FOUND" }</code></td><td>Caminho digitado errado</td><td>Confira na lista de endpoints ao lado</td></tr>
       <tr><td>Pedido não encontrado no <code>/api/shopify/orders</code></td><td>Não está na Shopify (60 dias) nem no Data

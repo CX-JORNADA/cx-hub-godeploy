@@ -145,10 +145,10 @@ export const ALERT_POLICY: Record<AlertReason, AlertPolicy> = {
     // a causa é a mesma para todos (a chave, o site fora), então um card por janela.
     CARRIER_QUOTE_UNAVAILABLE: {
         severidade: 'alta',
-        titulo: '🔴 A cotação de frete do bot ficou sem resposta do site da Gobeaute — reenvio recusado',
+        titulo: '🔴 A cotação de frete do bot ficou sem resposta — reenvio recusado',
         acao: 'O bot recebeu 424 e nada foi gravado. Leia o detalhe: "sem a COTACAO_GOBEAUTE_API_KEY" pede o secret '
             + 'cadastrado no app; 401 ou 403 é a chave recusada pela API de cotação do site; 429, 5xx ou tempo esgotado '
-            + 'é o site fora (cotacao.gobeaute.com.br). Para voltar a reenviar sem cotar, troque o secret COTACAO_NO_BOT '
+            + 'é o site fora (cotacao.gobeaute.com.br). A Intelipost (GoAccess) também falhou. Para voltar a reenviar sem cotar, troque o secret COTACAO_NO_BOT '
             + 'para simular.',
         agrupar: true,
     },
@@ -246,7 +246,7 @@ export const ALERT_POLICY: Record<AlertReason, AlertPolicy> = {
     // Nenhuma transportadora atende o CEP: é dado do endereço, não sistema quebrado. A linha diz o que o site trouxe.
     CARRIER_NO_COVERAGE: {
         severidade: 'nenhuma',
-        titulo: 'Nenhuma transportadora atende o CEP na cotação do site',
+        titulo: 'Nenhuma transportadora atende o CEP na cotação',
         acao: 'Tratativa manual: confira o CEP com a cliente e combine a entrega (os comentários da linha dizem o que a '
             + 'cotação do site trouxe).',
         agrupar: true,

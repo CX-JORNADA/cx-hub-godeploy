@@ -66,7 +66,7 @@ não é `gdk_`.
 | GET | `/api/datamart/order-context?brand=apice\|yenzah\|denavita&order=` | O que o servidor vai gravar para o pedido (ADR-018): `nf` e `nfStatus` (`achada`, com o `nfOrigem`: `datamart`, `shopify` ou `intelipost`; `ausente`; ou `desconhecida`, com o `nfMotivo`: `sem_resposta`, `nf_fora_do_data_mart` ou `pedido_cancelado_no_tiny`), `cd`, `statusSugerido`, `avisos`, a composição dos `kits` e o que ficou em `naoConferidos`. Data Mart fora dá 200 com `desconhecida`, não erro. Sem cache |
 | GET | `/api/resend/data?origin=reenvio\|reembolso\|logistica` | Os dropdowns do formulário (app `rota-dados-cxhub`) |
 | POST | `/api/sheets/append` | Registra um reenvio da tela: dedup de 24 h (com a conferência no Data Mart junto, nas três sem Cosmos com planilha), Cosmos (`POST /resend`) e fila (a planilha só com `PLANILHAS=on`; veja "Planilhas das marcas desligadas"). `testMode: true` não grava. O `data.fotoAvaria` (booleano, opcional) vai à fila como `foto_avaria`. `travaChargeback: true` barra o pedido com chargeback (`CHARGEBACK_EXISTS`, veja abaixo). `esperaDeSaldo: true` registra a falta de saldo em espera, com 3 novas tentativas pelo cron (`WAITING_STOCK`, veja "O reenvio que espera saldo") |
-| POST | `/api/reenvio/bot` | O reenvio do Typebot: busca o pedido, aplica as guardas e registra; toda dúvida vira registro sem automação. `testMode: true` não grava. `crossDedup: true` barra o pedido com reembolso (`REFUND_EXISTS`, veja abaixo). `travaChargeback: true` barra o pedido com chargeback (`CHARGEBACK_EXISTS`). Com a cotação ligada, `retryNoCoverage: true` faz o "nenhuma transportadora atende" responder `CARRIER_NO_COVERAGE` sem gravar nada, e a decisão da cotação volta no `cotacao` (veja "A cotação do reenvio do bot"). `esperaDeSaldo: true`, como no `/api/sheets/append` (`WAITING_STOCK`) |
+| POST | `/api/reenvio/bot` | O reenvio do Typebot: busca o pedido, aplica as guardas e registra; toda dúvida vira registro sem automação. `testMode: true` não grava. `crossDedup: true` barra o pedido com reembolso (`REFUND_EXISTS`, veja abaixo). `travaChargeback: true` barra o pedido com chargeback (`CHARGEBACK_EXISTS`). Com a cotação ligada, `retryNoCoverage: true` faz o "nenhuma transportadora atende" responder `CARRIER_NO_COVERAGE` sem gravar nada, e a decisão da cotação volta no `cotacao`; `reshipment.carrier.fixa` e `.vetadas` limitam a troca (veja "A cotação do reenvio do bot"). `esperaDeSaldo: true`, como no `/api/sheets/append` (`WAITING_STOCK`) |
 | POST | `/api/refund/submit` | Registra um reembolso: chave Pix como veio (cifrada na fila), dedup de 24 h com a conferência no Data Mart junto e fila (a planilha só com `PLANILHAS=on`). O `data.damagePhotoSent` (booleano, opcional) vai à fila como `foto_avaria`. `crossDedup: true` barra o pedido com reenvio (`RESEND_EXISTS`, veja abaixo). `travaChargeback: true` barra o pedido com chargeback (`CHARGEBACK_EXISTS`) |
 | POST | `/api/cancellation/submit` | Registra um cancelamento junto do reenvio ou do reembolso: fila (a planilha só com `PLANILHAS=on`) |
 | POST | `/api/refund/cancel` | Cancela o reembolso mais recente do pedido (fila; depois a planilha, só com `PLANILHAS=on`) |
@@ -547,14 +547,15 @@ quer dizer "registrado, não repita", e o chamador depende disso.
   - **O mapa:** ganhou DiasLog Standard, Anjun Express e Log Serviços nas 6 marcas. A Rituária passou aos ids da
     organização 9 (até a v36 eram os da Barbour's, e o Cosmos gravava o reenvio com o carrier do pedido original).
   - **Código:** `cxhub/modules/reenvios/actions/carrierMap.ts` e `buildBotResendData.ts`.
-- **A cotação do reenvio do bot no site da Gobeaute (`COTACAO_NO_BOT`, 2026-12-08; o site desde 2026-12-10).**
+- **A cotação do reenvio do bot (`COTACAO_NO_BOT`, 2026-12-08; o site desde 2026-12-10, e a Intelipost junto desde
+  2026-12-28).** Este item é a parte do site; a decisão com as duas fontes está no item seguinte.
   - **O problema:** o reenvio saía pela transportadora do pedido sem saber se ela atende o CEP de entrega (o endereço
     novo do bot pode ser de outra região). A Central de Tickets já cota assim.
   - **A fonte (decisão do usuário em 10/12/2026):** de 08 a 10/12 a cotação era na Intelipost, pelo GoAccess (o cadastro
     da conta e um `quote_by_product` por transportadora). Saiu por inconsistência: desde 06/12 ela não cotava nenhuma
     transportadora do CD ES para parte de São Paulo, e em 10/12 o GoAccess passou a dar 403 na chave. No lugar entrou a
     API de cotação do site da Gobeaute, a mesma do checkout e a mesma que é reserva na Central ("a api de cotação
-    funciona normal em todos os casos"). A Intelipost saiu inteira da cotação; ela continua só na NF.
+    funciona normal em todos os casos"). A Intelipost saiu inteira da cotação e voltou, ao lado do site, em 28/12.
   - **O secret:** `COTACAO_NO_BOT` = `desligado` (ou ausente: nada muda, nenhuma chamada), `simular` ou `ligado`. Outro
     valor vale desligado, com a linha no log. A chave do site é a `COTACAO_GOBEAUTE_API_KEY` (a mesma da Central); sem
     ela, toda cotação fica "sem resposta" (em `ligado`, 424).
@@ -576,7 +577,7 @@ quer dizer "registrado, não repita", e o chamador depende disso.
     (`J&T`) e com as filiais juntas (`J&T_SP` = `J&T`); a DiasLog SP desativada fica de fora; no mesmo serviço em duas
     modalidades vale a mais barata. O site devolve só o que o checkout venderia: a melhor opção de cada modalidade, e
     não todas as transportadoras. O resto (401, 403, 4xx, 5xx, tempo, corpo sem `quotes`) é "sem resposta".
-  - **A decisão:**
+  - **A decisão só com o site (desde 28/12, quando a Intelipost não responde):**
     - a original está na resposta do site: segue com ela;
     - não está, ou é desativada: troca pela opção **de menor frete** do site que tem chave no `CARRIER_MAP` da marca
       (empate: o menor prazo, depois a ordem da resposta). O frete é o preço do checkout, e não o custo da
@@ -592,7 +593,7 @@ quer dizer "registrado, não repita", e o chamador depende disso.
       neutro na saúde. A resposta sai antes do registro, então o dedup de 24 h e a trava do chargeback não chegam a
       rodar (o `crossDedup` roda antes da cotação e vale). Quem manda o campo é o extravios-gobeaute (pedido de
       08/12/2026), que tenta de novo depois, e a nova tentativa pergunta ao site de novo (2026-12-24). O Typebot e a tela não mandam o campo, e para eles nada muda;
-    - o site sem resposta, também na nova tentativa: `424 CARRIER_QUOTE_UNAVAILABLE`, nada gravado, com aviso ao Slack.
+    - o site sem resposta, também na nova tentativa (e, desde 28/12, a Intelipost também sem): `424 CARRIER_QUOTE_UNAVAILABLE`, nada gravado, com aviso ao Slack.
       Exceção deliberada à garantia da linha: reenviar sem saber se a transportadora atende é o que a cotação evita, e
       a nova tentativa resolve.
   - **A decisão na resposta (`cotacao`, 2026-12-08, pedido do extravios-gobeaute):** sempre que a cotação roda antes da
@@ -623,6 +624,42 @@ quer dizer "registrado, não repita", e o chamador depende disso.
     memória), `cxhub/modules/reenvios/actions/cotacaoDoBot.ts` (a ligação com o reenvio e a `previaDaCotacao`),
     `cotarNoBot` e `recusarSemCotacao` na rota do bot, `pedeRetentarSemCobertura` em `api/checagemCruzada.ts` e
     `api/cacheDaCotacao.ts`. Até 10/12 as regras moravam em `cxhub/shared/lib/intelipost/`.
+- **A cotação com a Intelipost e o site juntos (2026-12-28).**
+  - **O problema:** no lote de 24/12/2026 (580 reenvios, quase todos pedidos pela J&T), o bot trocou 14: 9 para Sedex, 4
+    para Logan e 1 para a Anjun Express, que o lote proibia. A Intelipost cotava a J&T nos 580. O site só devolve a
+    melhor opção de cada modalidade, e "não veio no site" foi lido como "não atende o CEP". O preço dele também não é o
+    custo: é o frete cobrado da cliente, que pode ser R$ 0.
+  - **Quando:** sempre que a cotação roda (`COTACAO_NO_BOT`). Não há secret para escolher a fonte (decisão do usuário).
+  - **As perguntas:** o site (com a memória de 3 dias) e a Intelipost saem ao mesmo tempo, no mesmo prazo. À Intelipost
+    vão duas: uma só pela transportadora pedida (o `delivery_method_id` dela) e uma sem id, com as opções da conta. Depois,
+    uma segunda rodada pergunta pelo id o custo de cada opção que veio só no site, também quando a original fica (é o que
+    preenche o `custo` da resposta).
+  - **O GoAccess:** `POST {INTELIPOST_GATEWAY_URL}/{marca}/quote_by_product`, com a `INTELIPOST_GATEWAY_KEY`, que precisa
+    poder escrever (é um POST; a chave só de leitura leva 403 `write_not_allowed`). No máximo 10 consultas a cada 10 s,
+    por isolate do Worker; o 429 espera o `Retry-After`, e a rede e o 5xx têm uma nova tentativa. O que não couber no prazo
+    fica sem custo. A origem é o CEP da última remessa do pedido no Data Mart; sem ela, a do CD. Nada da Intelipost é
+    guardado.
+  - **A decisão:**
+    - os Correios ficam sem cotar, e a desativada nunca atende, como antes;
+    - a pedida atende se a Intelipost a cotou **ou** o site a trouxe, e então fica, mesmo mais cara;
+    - só troca quando a Intelipost, perguntada por ela, diz que não atende **e** o site não a trouxe. As opções das duas
+      viram uma lista só, por transportadora, do menor custo da Intelipost para o maior (empate: o menor prazo). A que
+      ficou sem custo vai ao fim, pelo prazo. O preço do site nunca é comparado com o custo;
+    - a Intelipost não disse se a pedida atende: vale só o site, com a falha no log e no `cotacao_bot` (erro);
+    - só o site falhou: decide a Intelipost. Sem a resposta dela pela pedida, é `sem_resposta`, e não uma troca: faltar
+      na lista da conta não prova que ela não atende;
+    - as duas falharam: o 424, com o motivo das duas.
+  - **`reshipment.carrier` no corpo:** `fixa: true` nunca troca; sem cobertura, responde
+    `200 CARRIER_NO_COVERAGE` sem gravar nada, como o `retryNoCoverage`. `vetadas: ["ANJUN_EXPRESS"]` nunca são a troca. O
+    valor torto (`"true"`, serviço desconhecido) leva 400, porque ignorado o lote sairia pela transportadora proibida. Na
+    Ápice, valem quando a pedida é um serviço desativado, inclusive contra a reserva "Correios Sedex".
+  - **A resposta:** os campos de antes não mudam (o `preco` segue o do site). Entram `fontes`, `originalAtendePor` e, em
+    cada `atendem[]`, `fonte`, `custo`, `custoPeloId`, `semCustoIntelipost` e `precoSite`. A `fonte` do topo ganha o
+    valor `intelipost` (o site não respondeu, e a Intelipost sim).
+  - **O log:** a linha `[Cotação no bot]` ganha `(Intelipost: ok; site: memoria)`, a fonte e o custo de cada opção.
+  - **Código:** `cxhub/shared/lib/cotacao/cotacaoDaIntelipost.ts` (a pergunta, a leitura e o ritmo do GoAccess),
+    `opcoesDaCotacao` e `decidirCotacao` em `cotacao.ts`, `cotarReenvio` em `cotacaoServer.ts`, e `lerEscolha` em
+    `cotacaoDoBot.ts`.
 - **A DiasLog SP desativada (2026-12-08).**
   - **O problema:** o CD SP fechou em 03/2026, e a DiasLog SP (`EXPRESSO_DIASLOG_SP`, id 21196 na Intelipost) saiu do
     cadastro das contas (o `GET /info` de 04/12). Mesmo assim, o CX Hub criou cerca de 169 reenvios por ela desde 13/11:
@@ -1169,7 +1206,7 @@ só quando um componente crítico está em `erro`, em até ~4 s. O `HEAD` respon
 | `consulta_pedido` | sim | 5 buscas na hora sem achar nenhum pedido | 1 falha na hora |
 | `cache_rota_dados` | não | 30 min sem renovar | 15 min |
 | `backoffice` | não | 3 falhas ao salvar ou desfazer na hora | 1 falha |
-| `cotacao_bot` | não | 3 cotações do bot sem resposta do site da Gobeaute na hora, nenhuma com resposta | 1 sem resposta |
+| `cotacao_bot` | não | 3 cotações do bot sem resposta do site da Gobeaute ou da Intelipost na hora, nenhuma com resposta | 1 sem resposta |
 | `dep_airflow`, `dep_cosmos`, `dep_sheets`, `dep_datamart`, `dep_gateway`, `dep_rota_dados`, `dep_bling`, `dep_cotacao_site` | não | 2 falhas seguidas | 1 falha, ou resposta lenta |
 
 Como cada desfecho é medido (código em `api/saude/`):

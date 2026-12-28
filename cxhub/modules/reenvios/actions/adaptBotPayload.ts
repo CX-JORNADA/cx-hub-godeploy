@@ -41,7 +41,8 @@ export interface BotResendPayload {
         items?: Array<{ sku?: string | null; quantity?: number | null; lineItemId?: number | null }> | null;
         /** Reenvio parcial: os itens que saem — só histórico, vão para as observações */
         removedItems?: Array<{ sku?: string | null; quantity?: number | null; lineItemId?: number | null }> | null;
-        carrier?: { name?: string | null } | null;
+        /** `fixa` e `vetadas` (2026-12-28): o que quem chama aceita na troca da cotação (`lerEscolha`). */
+        carrier?: { name?: string | null; fixa?: boolean | null; vetadas?: string[] | null } | null;
     } | null;
     addressChange?: {
         enabled?: boolean | null;

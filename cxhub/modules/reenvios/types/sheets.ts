@@ -132,11 +132,11 @@ export type WebhookResponseCode =
     | 'WAITING_STOCK'
     /** Reenvio parcial recusado pela rota do bot: itens não conferem com o pedido (nada foi gravado) */
     | 'INVALID_ITEMS'
-    /** Só na rota do bot com `COTACAO_NO_BOT=ligado` (2026-12-08): a cotação do site não respondeu (424, nada gravado) */
+    /** Só na rota do bot com `COTACAO_NO_BOT=ligado` (2026-12-08): a cotação não respondeu (424, nada gravado) */
     | 'CARRIER_QUOTE_UNAVAILABLE'
     /**
-     * Só na rota do bot com `COTACAO_NO_BOT=ligado` e `"retryNoCoverage": true` no corpo (2026-12-08): nenhuma
-     * transportadora atende o CEP na cotação do site (200, nada gravado). Sem o campo, o mesmo caso é `reason` de um registro.
+     * Só na rota do bot com `COTACAO_NO_BOT=ligado` e `"retryNoCoverage": true` (2026-12-08) ou `carrier.fixa: true`
+     * (2026-12-28) no corpo: nenhuma transportadora atende o CEP, ou a fixa não atende (200, nada gravado). Sem o campo, o mesmo caso é `reason` de um registro.
      */
     | 'CARRIER_NO_COVERAGE'
     | 'UNKNOWN_ERROR';
