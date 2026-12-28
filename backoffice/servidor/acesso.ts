@@ -15,7 +15,7 @@
 // mandar o e-mail de um admin. Lá, quem entra é a lista do app restrito, e o e-mail vem do gateway.
 
 import { iguais } from "../../servidor/cripto";
-import type { Papel } from "../shared/tipos";
+import type { Papel, QuemEdita } from "../shared/tipos";
 import type { Config } from "./config";
 import type { Contexto } from "./contexto";
 import { erro } from "./http";
@@ -49,6 +49,9 @@ export const chamadaDaTela = (req: Request, cfg: Config) => conferirToken(req, "
 export const chamadaComDados = (req: Request, cfg: Config) => conferirToken(req, "x-backoffice-dados-token", cfg.tokenDosDados);
 
 export const papelDe = (c: Contexto): Papel => (c.pelaTela && c.usuario && c.cfg.admins.has(c.usuario) ? "admin" : "editor");
+
+// Quem edita o caso: o papel, ou a integração (decisão de 2026-12-28). A tela também tem o veDados, e lá vale o papel.
+export const quemEdita = (c: Contexto): QuemEdita => (c.veDados && !c.pelaTela ? "integracao" : papelDe(c));
 
 export function conferirAcesso(c: Contexto): Response | null {
   if (!c.usuario) return erro(401, "UNAUTHORIZED", "Sem o usuário: mande x-usuario-email (chamada de servidor) ou entre pelo login do GoDeploy.");

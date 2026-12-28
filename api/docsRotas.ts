@@ -11309,7 +11309,7 @@ export const ENDPOINTS: Endpoint[] = [
             "name": "itens[].campos",
             "type": "string[]",
             "required": true,
-            "description": "Os campos (nomes do contrato da DAG) que quem chama edita nesta linha: todos os do tipo no caso aberto; só `cod_nfd` no caso com trava; nenhum no histórico. Campo fora daqui leva 422. Os dados do cliente seguem a `uf`."
+            "description": "Os campos (nomes do contrato da DAG) que quem chama edita nesta linha: todos os do tipo no caso aberto; só `cod_nfd` no caso com trava; nenhum no histórico. No reenvio da Ápice, com o `x-backoffice-dados-token`, também o `valor`, e o de mais de 30 dias e o Realizado vêm com todos. Campo fora daqui leva 422. Os dados do cliente seguem a `uf`."
           },
           {
             "name": "itens[].cancelavel",
@@ -11706,7 +11706,7 @@ export const ENDPOINTS: Endpoint[] = [
         "in": "header",
         "type": "string",
         "required": false,
-        "description": "O segredo `BACKOFFICE_DADOS_TOKEN`: necessário para mandar o `cliente` (senão 403), e abre o `sigilo` e o `cliente` da resposta. Errado: 401."
+        "description": "O segredo `BACKOFFICE_DADOS_TOKEN`: necessário para mandar o `cliente` (senão 403), e abre o `sigilo` e o `cliente` da resposta. No reenvio da Ápice, passa a trava dos 30 dias, muda o status do Realizado e grava o `valor`. Errado: 401."
       }
     ],
     "requestBody": {
@@ -11769,7 +11769,7 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "campos.valor",
           "type": "number | string",
           "required": "condicional",
-          "description": "Só no reembolso com exceção à política (`excecao_politica`): número ou texto no formato 1.234,56, maior que zero e até o total do pedido. Sem a exceção, o valor sai dos itens marcados no escopo."
+          "description": "Número (212.42) ou texto no formato 1.234,56 (\"212.42\" em texto é recusado), maior que zero. No reembolso, só com exceção à política (`excecao_politica`) e até o total do pedido; sem a exceção, sai dos itens marcados no escopo. No reenvio, só na Ápice e com o `x-backoffice-dados-token`: é o valor da NF de reenvio, até o total do pedido (com folga de R$ 1 para o arredondamento), e vale mesmo que o pedido ainda não esteja no Data Mart."
         },
         {
           "name": "itens",
@@ -11953,6 +11953,7 @@ export const ENDPOINTS: Endpoint[] = [
       "Mande só o que mudou: o que é igual ao que a linha já mostra é ignorado. A mesma seleção de itens que o texto registrado já representa também não muda nada.",
       "O que se edita é o `campos` da linha (decisões de 11/11 e 23/11/2026). O histórico e o que não é reenvio nem reembolso não se editam. As travas: o reenvio que o Cosmos registrou, o status Cancelado, o reembolso Realizado e a solicitação com mais de 30 dias. Com trava, o editor edita só o `cod_nfd` (a NFD chega quando a devolução volta ao CD), e o caso sem status final, fora do Cosmos, ainda se cancela (`status_execucao` Cancelado). No reenvio Realizado, os outros campos se editam e só o admin muda o status.",
       "Admin: quem está no segredo `EMAILS_ADMIN`, e só na chamada da tela do backoffice-hub (`x-backoffice-hub-token`). Passa as travas, e desde 2026-12-15 também no reenvio do Cosmos, onde edita o status e a data de execução: o Cosmos não muda, e, pela nota abaixo, o Metabase pode voltar a mostrar os de lá (o Cancelado fica; com ERP_DO_COSMOS=on, a conferência do ERP também pode reescrever o status). Na chamada sem o token, o mesmo e-mail é editor.",
+      "A integração com o `x-backoffice-dados-token` (desde 2026-12-28), só no reenvio da Ápice: edita o caso com mais de 30 dias, muda o status do Realizado e grava o `valor`. O Cancelado segue travado, e no resto ela é editor. Antes de voltar um Realizado a Pendente, confira se o reenvio já existe no ERP: outro robô pode pegar o caso e reenviar. Ao voltar, mande `data_execucao` vazia: ela não se apaga sozinha.",
       "Devolver o caso à operação (os robôs do reenvio da Ápice): `status_execucao` Pendente, `responsavel_execucao` vazio e o porquê no `motivo_atraso`.",
       "Marcar Cancelado (ou Realizado no reembolso) trava a linha na hora; a edição ainda pendente se desfaz com `DELETE /api/backoffice/edicoes/{id}`.",
       "Reembolso: os itens marcados no escopo dão o valor (preço × quantidade menos a parte no desconto do pedido, mais o frete), nunca acima do total do pedido. Com exceção à política, o valor é digitado e os itens mudam só o escopo.",

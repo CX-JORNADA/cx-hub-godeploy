@@ -76,6 +76,53 @@ describe("o x-backoffice-dados-token", () => {
   });
 });
 
+describe("a integração no reenvio da Ápice (decisão de 2026-12-28)", () => {
+  const AP = { sigla: "AP", marca: "Apice" };
+  const editar = (a: Ambiente, caminho: string, campos: Record<string, unknown>, quem: object = INTEGRACAO) =>
+    a.chamar("POST", `${caminho}/edicoes`, { ...quem, corpo: { campos } });
+
+  it("reabre o Realizado e edita o de mais de 30 dias, na lista e no detalhe; sem o token, nada muda", async () => {
+    const { a, caminho } = await comReenvio({ ...AP, status_execucao: "Realizado", data_execucao: "2026-09-02", data_solicitacao: "2026-09-01 10:00:00" });
+    expect((await a.chamar("GET", "/api/solicitacoes?tipo=REENVIO&marca=AP", INTEGRACAO)).json.itens[0].campos).toEqual(expect.arrayContaining(["status_execucao", "valor"]));
+    expect((await a.chamar("GET", caminho, SEM_TOKEN)).json.caso.campos).toEqual(["cod_nfd"]);
+    expect((await editar(a, caminho, { status_execucao: "Pendente" }, SEM_TOKEN)).status).toBe(422);
+
+    const r = await editar(a, caminho, { status_execucao: "Pendente", data_execucao: "", responsavel_execucao: "" });
+    expect(r.status).toBe(200);
+    expect(r.json.caso).toMatchObject({ status_execucao: "Pendente", data_execucao: null, editavel: true, bloqueio: null, comoAdmin: null });
+  });
+
+  it("grava o valor do reenvio, até a DAG, mesmo sem o pedido no Data Mart", async () => {
+    const { a, caminho } = await comReenvio({ ...AP, valor_nf_tratado: null });
+    const r = await editar(a, caminho, { valor: 212.42 });
+    expect(r.status).toBe(200);
+    expect(r.json.caso.valor_nf_tratado).toBe(212.42);
+    const { run } = await a.rodadaComDag();
+    expect(run?.conf.atualizacoes).toEqual([expect.objectContaining({ valor: 212.42 })]);
+    expect((await editar(a, caminho, { valor: 0 })).status).toBe(400);
+    expect((await editar(a, caminho, { valor: 100 }, SEM_TOKEN)).status).toBe(400);
+  });
+
+  it("com o pedido lido, o valor vai até o total dele, com folga para os centavos do arredondamento", async () => {
+    const { a, caminho } = await comReenvio({ ...AP, numero_pedido: "SH777AP" });
+    await a.datamart.pedidoShopify({ loja: "apice", numero: 777, total: 100, frete: 0, desconto: 0, itens: [{ id: 1, sku: "AP1", quantidade: 1, preco: 100 }] });
+    expect((await editar(a, caminho, { valor: 1000 })).status).toBe(400);
+    expect((await editar(a, caminho, { valor: 100.04 })).status).toBe(200);
+  });
+
+  it("o Cancelado, o reembolso e as outras marcas seguem como o editor", async () => {
+    for (const sobre of [
+      { ...AP, status_execucao: "Cancelado" },
+      { ...AP, tipo: "REEMBOLSO", status_execucao: "Realizado" },
+      { sigla: "YE", marca: "Yenzah", data_solicitacao: "2026-09-01 10:00:00" },
+    ] as LinhaGold[]) {
+      const { a, caminho } = await comReenvio(sobre);
+      expect((await a.chamar("GET", caminho, INTEGRACAO)).json.caso, JSON.stringify(sobre)).toMatchObject({ editavel: false, campos: ["cod_nfd"] });
+      expect((await editar(a, caminho, { status_execucao: "Pendente" })).status).toBe(422);
+    }
+  });
+});
+
 describe("os dados do cliente no env.DB", () => {
   it("ficam cifrados; sem a chave, nada se grava", async () => {
     const { a, chave } = await comReenvio();

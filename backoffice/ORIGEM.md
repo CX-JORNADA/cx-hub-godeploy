@@ -128,6 +128,10 @@ As regras de negócio estão no `CLAUDE.md` e no `README.md` de lá, e continuam
   - `shared/campos.ts`, `shared/tipos.ts` e `raw.ts`: o `motivo_atraso` se edita e aparece na lista. A tela de lá ganhou o
     mesmo campo e a coluna.
   Testes em `testes/dados.test.ts`.
+- **A integração no reenvio da Ápice** (`shared/tipos.ts`, `shared/campos.ts`, `servidor/acesso.ts`, `servidor/rotas.ts` e
+  `servidor/edicoes.ts`, v68, 2026-12-28, decisão do usuário). Lá só há editor e admin; aqui o `quemEdita` separa a chamada
+  com o `x-backoffice-dados-token`, que no reenvio da Ápice passa a trava dos 30 dias, muda o status do Realizado e grava o
+  `valor`. O rótulo do campo virou "Valor", porque ele também vale no reenvio. Testes em `testes/dados.test.ts`.
 
 ## Testes
 

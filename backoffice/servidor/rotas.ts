@@ -3,7 +3,7 @@
 import { JANELA_EDICAO_DIAS, TAMANHO_PAGINA, TIPOS, nomeDoEmail, type Tipo } from "../shared/campos";
 import { siglaDoFiltro } from "../shared/marcas";
 import { FILTROS_STATUS, type Eu, type FiltroStatus, type Pagina } from "../shared/tipos";
-import { papelDe } from "./acesso";
+import { papelDe, quemEdita } from "./acesso";
 import type { ConfigMetabase } from "./config";
 import type { Contexto } from "./contexto";
 import { casoNoMetabase, comEdicoes, detalheDoCaso, edicoesDasChaves } from "./edicoes";
@@ -51,7 +51,7 @@ export async function listar(c: Contexto, m: ConfigMetabase): Promise<Response> 
   const seguinte = casos.length > TAMANHO_PAGINA && ultima ? cursorDoCaso(ultima) : null;
   const edicoes = await edicoesDasChaves(c.db, pagina.map(x => String(x.chave_unica)));
   return json({
-    itens: pagina.map(x => comEdicoes(x, edicoes.get(String(x.chave_unica)) ?? [], c.agora, papelDe(c))),
+    itens: pagina.map(x => comEdicoes(x, edicoes.get(String(x.chave_unica)) ?? [], c.agora, quemEdita(c))),
     proximo: seguinte ? codificarCursor(seguinte) : null,
     total: contagem ? Number(contagem[0]?.[0] ?? 0) : null,
   } satisfies Pagina);

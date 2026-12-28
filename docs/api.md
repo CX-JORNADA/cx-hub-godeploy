@@ -1078,6 +1078,12 @@ em `backoffice/ORIGEM.md`; as regras de negócio, no `CLAUDE.md` deste repositó
   edita nela, em `cancelavel` se ainda se cancela e em `comoAdmin` a trava que o admin está passando. Com trava (Cosmos,
   Cancelado, reembolso Realizado, mais de 30 dias), o editor edita só o COD NFD; o admin passa as travas. Campo fora de
   `campos`: 422.
+- **A integração no reenvio da Ápice (v68, decisão de 2026-12-28):** quem manda o `x-backoffice-dados-token` é editor, menos
+  no reenvio da Ápice. Lá, edita o caso com mais de 30 dias, muda o status do Realizado e grava o `valor` (o
+  `valor_nf_tratado`, que os robôs punham na coluna AC da planilha e só chegava ao Metabase pela carga final). O Cancelado
+  segue travado. O `valor` vai até o total do pedido mais R$ 1: em 633 reenvios de dezembro, 2 passaram do total, por até
+  R$ 0,04. O pedido que o Data Mart ainda não tem não segura o valor, porque a NF já saiu. O app não confere o ERP: quem
+  volta um Realizado a Pendente confere antes se o reenvio já existe. O `/api/backoffice/eu` segue dizendo `editor`.
 - **O admin no reenvio do Cosmos (decisão de 2026-12-15, deste app):** até ali, nem o admin mudava o status e a data de
   execução do reenvio que o Cosmos registrou. Agora muda. O Cosmos não muda com isso, e com o `-R-n` lá o dbt volta a
   mostrar o status e a data dele; o que fica é o Cancelado, o mesmo que a conferência do ERP grava (`api/erpDoCosmos.ts`,

@@ -28,6 +28,7 @@ export const TAMANHO_PAGINA = 50;
 // itens do pedido marcados (shared/itens.ts): o escopo do reembolso e os dois SKUs do reenvio. valor: no reembolso, sai
 // dos mesmos itens marcados do escopo; só se digita com exceção à política, e nunca acima do total do pedido.
 // nfd: só o número da NF de devolução (numeroDaNfd).
+// O valor não está nos tipos do reenvio de propósito: lá, só a integração da Ápice o edita (servidor/edicoes.ts).
 export type Formato = "texto" | "status" | "data" | "valor" | "uf" | "opcao" | "itens" | "nfd";
 export type Grupo = "execucao" | "solicitacao" | "cliente";
 
@@ -55,7 +56,7 @@ export const CAMPOS_EDITAVEIS: readonly CampoEditavel[] = [
   { campo: "skus", coluna: "sku_produto_problema", rotulo: "SKU com problema", formato: "itens", max: 500, tipos: ["REENVIO"], grupo: "solicitacao" },
   { campo: "produtos_reenvio", coluna: "produtos_reenvio", rotulo: "SKU do reenvio", formato: "itens", max: 500, tipos: ["REENVIO"], grupo: "solicitacao" },
   { campo: "escopo_reembolso", coluna: "escopo_reembolso", rotulo: "Escopo do reembolso", formato: "itens", max: 500, tipos: ["REEMBOLSO"], grupo: "solicitacao" },
-  { campo: "valor", coluna: "valor_nf_tratado", rotulo: "Valor do reembolso", formato: "valor", max: 20, tipos: ["REEMBOLSO"], grupo: "solicitacao" },
+  { campo: "valor", coluna: "valor_nf_tratado", rotulo: "Valor", formato: "valor", max: 20, tipos: ["REEMBOLSO"], grupo: "solicitacao" },
   { campo: "uf", coluna: "uf_destino", rotulo: "UF de destino", formato: "uf", max: 2, tipos: ["REENVIO"], grupo: "cliente" },
 ];
 

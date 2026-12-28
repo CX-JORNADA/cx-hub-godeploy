@@ -49,6 +49,9 @@ export interface EdicaoVisivel {
 // editor: quem entra no app (a lista do app restrito, no GoDeploy). admin: além disso, está no segredo EMAILS_ADMIN e
 // edita o caso finalizado (Realizado ou Cancelado) e o de mais de 30 dias (decisão de 23/11/2026).
 export type Papel = "editor" | "admin";
+// Adaptação do app cx-hub (decisão de 2026-12-28): a integração do x-backoffice-dados-token (os robôs do reenvio da Ápice)
+// é editor em tudo, menos no reenvio da Ápice (editabilidade, em servidor/edicoes.ts).
+export type QuemEdita = Papel | "integracao";
 
 export interface Solicitacao extends CasoGold {
   // A linha se edita como um caso aberto (nenhuma trava vale para quem está logado).

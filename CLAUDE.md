@@ -350,6 +350,8 @@ diz em `campos` o que quem chama edita nela; campo fora dessa lista leva `422 NO
    o status e a data dele: o que fica é o Cancelado.
    Só vale na chamada da tela do `backoffice-hub` (`x-backoffice-hub-token`): sem o token, o mesmo e-mail é editor,
    porque o `x-usuario-email` é de quem chama e o login deste app deixa entrar qualquer pessoa do grupo.
+7. A **integração** (`x-backoffice-dados-token`, os robôs), só no reenvio da Ápice (decisão de 2026-12-28): edita o caso com
+   mais de 30 dias, muda o status do Realizado e grava o `valor`. O Cancelado segue travado, e no resto ela é editor.
 
 As travas olham o caso **com as edições guardadas por cima**: marcar Cancelado aqui já trava a linha. Os dados do
 cliente seguem a `uf`.
@@ -362,6 +364,8 @@ cliente seguem a `uf`.
   aceita a `situacao_nfd`.
 - **SKUs:** nunca se digitam. Saem dos itens do pedido no Data Mart; do kit, sempre os itens.
 - **Valor do reembolso:** sai dos mesmos itens e nunca passa do total do pedido. Só se digita com exceção à política.
+- **Valor do reenvio:** só a integração, na Ápice. É o da NF de reenvio, até o total do pedido mais R$ 1 (os centavos do
+  arredondamento), e o pedido fora do Data Mart não o segura.
 - **Mimo:** só do catálogo da marca, de 1 a 10 unidades.
 - **Dados do cliente** do reenvio: ficam **só** no `env.DB` (`bo_clientes`), porque o Metabase não guarda dado pessoal.
   Desde 2026-12-24, cifrados, por 60 dias, e só se leem ou editam com um dos dois tokens. Na Ápice, o registro do reenvio

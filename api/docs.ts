@@ -648,6 +648,9 @@ const GUIA_HTML = `
     <li>No reenvio Realizado, os outros campos se editam e só o admin muda o status.</li>
     <li>O admin passa as travas. No reenvio do Cosmos, edita também o status e a data de execução (desde 15/12/2026),
       que vêm de lá: o Cosmos não muda, e o Metabase pode voltar a mostrar os do Cosmos (o Cancelado fica).</li>
+    <li>A integração com o <code>x-backoffice-dados-token</code>, só no reenvio da Ápice (desde 28/12/2026): edita o caso com
+      mais de 30 dias, muda o status do Realizado e grava o <code>valor</code>. O Cancelado segue travado. No resto, ela é
+      editor.</li>
   </ul>
 
   <h3>O que se edita</h3>
@@ -664,8 +667,9 @@ const GUIA_HTML = `
       <tr><td><code>skus</code>, <code>produtos_reenvio</code></td><td>sim</td><td>—</td>
         <td>Itens marcados do pedido (do kit, os itens); no SKU do reenvio, também o mimo do catálogo, de 1 a 10</td></tr>
       <tr><td><code>escopo_reembolso</code></td><td>—</td><td>sim</td><td>Itens marcados do pedido e o frete</td></tr>
-      <tr><td><code>valor</code></td><td>—</td><td>sim</td>
-        <td>Sai dos itens marcados, até o total do pedido; digitado só com exceção à política</td></tr>
+      <tr><td><code>valor</code></td><td>só a integração, na Ápice</td><td>sim</td>
+        <td>No reembolso, sai dos itens marcados, até o total do pedido; digitado só com exceção à política. No reenvio, é o
+        da NF de reenvio, digitado</td></tr>
       <tr><td><code>uf</code></td><td>sim</td><td>—</td><td>UF de destino</td></tr>
       <tr><td>Cliente (<code>nome</code> a <code>cidade</code>)</td><td>sim</td><td>—</td>
         <td>Só com um dos tokens. Fica só no app, cifrado e por 60 dias: o Metabase não guarda dado pessoal</td></tr>

@@ -21,11 +21,11 @@ import {
   type CampoDeItens, type Mimo, type ProdutoDoCatalogo, type SelecaoDeItens,
 } from "../shared/itens";
 import {
-  MARCA_DA_CIFRA, type CasoGold, type DetalheDoCaso, type EdicaoVisivel, type Papel, type Sigilo,
+  MARCA_DA_CIFRA, type CasoGold, type DetalheDoCaso, type EdicaoVisivel, type QuemEdita, type Sigilo,
   type SituacaoEdicao, type Solicitacao,
 } from "../shared/tipos";
 import { chaveDaCifra, decifrar } from "../../servidor/cifra";
-import { papelDe, problemaNaEscrita } from "./acesso";
+import { problemaNaEscrita, quemEdita } from "./acesso";
 import type { Banco, Linha } from "./banco";
 import type { ConfigMetabase } from "./config";
 import type { Contexto } from "./contexto";
@@ -121,7 +121,9 @@ const rotulos = (campos: readonly string[]) => campos.map(c => CAMPO_POR_NOME.ge
 // api/erpDoCosmos.ts, que também pode reescrever o status depois).
 // Sem trava, tudo se edita; no reenvio Realizado, só o admin muda o status (decisão de 23/11/2026). Cancelar
 // ("Cancelar solicitação") vale até o status ficar final, mesmo depois dos 30 dias, e nunca no Cosmos.
-export function editabilidade(caso: CasoGold, agora: number, papel: Papel = "editor"): Editabilidade {
+// A integração (os robôs do reenvio da Ápice, decisão de 2026-12-28), só no reenvio da Ápice: sem a trava dos 30 dias,
+// muda também o status do Realizado e grava o valor do reenvio. O Cancelado segue travado.
+export function editabilidade(caso: CasoGold, agora: number, papel: QuemEdita = "editor"): Editabilidade {
   const nada = (bloqueio: string): Editabilidade => ({ editavel: false, bloqueio, campos: [], cancelavel: false, comoAdmin: null });
   const chave = typeof caso.chave_unica === "string" ? caso.chave_unica : "";
   if (caso.sistema_origem !== "CX Hub" || !chave.startsWith(PREFIXO_CXHUB))
@@ -134,9 +136,11 @@ export function editabilidade(caso: CasoGold, agora: number, papel: Papel = "edi
   const cancelavel = status !== "cancelado" && status !== "realizado" && !cosmos;
   // A data_solicitacao é hora de São Paulo sem fuso: compara como texto com o limite no mesmo formato.
   const limite = horaSP(agora - JANELA_EDICAO_DIAS * DIA);
+  const daIntegracao = papel === "integracao" && tipo === "REENVIO" && caso.sigla === "AP";
   const trava = cosmos ? "O Cosmos já registrou este reenvio (o CX Hub o criou pela automação)"
     : status === "cancelado" ? "Solicitação cancelada (status Cancelado)"
     : tipo === "REEMBOLSO" && status === "realizado" ? "Reembolso já efetuado (status Realizado)"
+    : daIntegracao ? null
     : typeof caso.data_solicitacao !== "string" || caso.data_solicitacao < limite ? `Solicitação com mais de ${JANELA_EDICAO_DIAS} dias`
     : null;
   const statusFinal = tipo === "REENVIO" && status === "realizado";
@@ -156,6 +160,7 @@ export function editabilidade(caso: CasoGold, agora: number, papel: Papel = "edi
       cancelavel,
       comoAdmin: null,
     };
+  if (daIntegracao) return { editavel: true, bloqueio: null, campos: [...todos, "valor"], cancelavel, comoAdmin: null };
   return { editavel: true, bloqueio: null, campos: statusFinal ? todos.filter(c => c !== "status_execucao") : todos, cancelavel, comoAdmin: null };
 }
 
@@ -172,7 +177,7 @@ const ETAPA: Record<Exclude<SituacaoEdicao, "recusado">, number> = { pendente: 0
 // nova vence, como na DAG). A recusada não se aplica: só aparece como aviso. O que se edita é decidido sobre esse
 // estado, para quem está logado: o caso marcado aqui mesmo como Cancelado (ou, no reembolso, Realizado) já trava (a
 // edição pendente ainda se desfaz).
-export function comEdicoes(caso: CasoGold, edicoes: EdicaoGuardada[], agora: number, papel: Papel = "editor"): Solicitacao {
+export function comEdicoes(caso: CasoGold, edicoes: EdicaoGuardada[], agora: number, papel: QuemEdita = "editor"): Solicitacao {
   const efetivo: CasoGold = { ...caso };
   const validas = edicoes.filter(e => e.situacao !== "recusado");
   for (const e of validas)
@@ -318,7 +323,7 @@ export async function detalheDoCaso(
   const chave = String(caso.chave_unica);
   const tipo = caso.tipo as Tipo;
   const edicoes = (await edicoesDasChaves(c.db, [chave])).get(chave) ?? [];
-  const atual = comEdicoes(caso, edicoes, c.agora, papelDe(c));
+  const atual = comEdicoes(caso, edicoes, c.agora, quemEdita(c));
   const libera = new Set(atual.campos);
   const comItens = libera.has("valor") || (TIPOS.includes(tipo) && camposDeItens(tipo).some(d => libera.has(d.campo)));
   const [cliente, motivos, pedido, catalogo, sigilo] = await Promise.all([
@@ -381,7 +386,8 @@ const reais = (v: number) => `R$ ${v.toFixed(2).replace(".", ",")}`;
 //   - escopo do reembolso e os SKUs do reenvio: nunca digitados; saem dos itens do pedido marcados ("itens"), sempre
 //     o item do kit, nunca o SKU do kit; o mimo do reenvio, do catálogo da marca (o que já estava registrado fica);
 //   - valor do reembolso: sai dos mesmos itens marcados do escopo; só se digita com exceção à política (e aí os itens
-//     mudam só o escopo), e nunca acima do total do pedido.
+//     mudam só o escopo), e nunca acima do total do pedido;
+//   - valor do reenvio (só a integração, na Ápice): o da NF que o robô emitiu, digitado, até o total do pedido.
 export async function registrarEdicao(c: Contexto, m: ConfigMetabase, chave: string): Promise<Response> {
   const problema = problemaNaEscrita(c);
   if (problema) return erro(403, "FORBIDDEN", problema);
@@ -397,11 +403,12 @@ export async function registrarEdicao(c: Contexto, m: ConfigMetabase, chave: str
   // Como a tela mostra: com as edições guardadas por cima (o caso marcado aqui como Cancelado ou Realizado já trava), e
   // para quem está logado (o admin passa as travas do caso finalizado e do antigo).
   const guardadas = (await edicoesDasChaves(c.db, [chave])).get(chave) ?? [];
-  const atual = comEdicoes(caso, guardadas, c.agora, papelDe(c));
+  const atual = comEdicoes(caso, guardadas, c.agora, quemEdita(c));
   if (!atual.campos.length && !atual.cancelavel) return erro(422, "NOT_EDITABLE", atual.bloqueio || "Esta solicitação não se edita.");
   const tipo = caso.tipo as Tipo;
 
-  const defs = new Map(camposDoTipo(tipo).map(d => [d.campo, d]));
+  // Os do tipo e os que só esta linha libera (o valor no reenvio, para a integração).
+  const defs = new Map([...camposDoTipo(tipo).map(d => d.campo), ...atual.campos].map(k => [k, CAMPO_POR_NOME.get(k)!]));
   const desconhecidos = Object.keys(brutos).filter(k => !defs.has(k));
   if (desconhecidos.length) return erro(400, "INVALID_REQUEST", `Campo que não se edita em ${tipo.toLowerCase()}: ${desconhecidos.join(", ")}.`);
   const foraDoTipo = [...selecoes.keys()].filter(k => !defs.has(k));
@@ -413,7 +420,7 @@ export async function registrarEdicao(c: Contexto, m: ConfigMetabase, chave: str
   const travados = [...Object.keys(brutos), ...selecoes.keys()].filter(k => !liberados.has(k) && !(k === "status_execucao" && cancela));
   if (travados.length) return erro(422, "NOT_EDITABLE", porQueNao(atual, travados));
   const excecao = caso.excecao_politica === true;
-  if ("valor" in brutos && !excecao)
+  if ("valor" in brutos && tipo === "REEMBOLSO" && !excecao)
     return erro(400, "INVALID_REQUEST", "O valor do reembolso sai dos itens marcados; só se digita com exceção à política.");
 
   // O que precisa de fora, lido uma vez e reaproveitado no detalhe da resposta.
@@ -433,8 +440,10 @@ export async function registrarEdicao(c: Contexto, m: ConfigMetabase, chave: str
       if (!motivos.motivos.includes(String(n.valor))) return erro(400, "INVALID_REQUEST", "Motivo fora da lista da rota de dados.");
     }
     if (def.formato === "valor") {
-      if (!pedido?.pedido) return erro(422, "NOT_EDITABLE", pedido?.erro ?? "Sem o pedido no Data Mart, o valor não se edita.");
-      if (Number(n.valor) > pedido.pedido.total)
+      // No reenvio, a NF já saiu: o pedido que o Data Mart ainda não tem não segura o valor, e o arredondamento dos itens
+      // passa do total em centavos. O teto só pega o erro de digitação.
+      if (!pedido?.pedido && tipo === "REEMBOLSO") return erro(422, "NOT_EDITABLE", pedido?.erro ?? "Sem o pedido no Data Mart, o valor não se edita.");
+      if (pedido?.pedido && Number(n.valor) > pedido.pedido.total + (tipo === "REENVIO" ? 1 : 0))
         return erro(400, "INVALID_REQUEST", `O valor passa do total do pedido (${reais(pedido.pedido.total)}).`);
     }
     if (!mesmoValor(def, atual[def.coluna], n.valor)) campos[nome] = n.valor;
