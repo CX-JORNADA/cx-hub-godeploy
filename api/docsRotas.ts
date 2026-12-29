@@ -11792,7 +11792,7 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "campos.valor",
           "type": "number | string",
           "required": "condicional",
-          "description": "Número (212.42) ou texto no formato 1.234,56 (\"212.42\" em texto é recusado), maior que zero. No reembolso, só com exceção à política (`excecao_politica`) e até o total do pedido; sem a exceção, sai dos itens marcados no escopo. No reenvio, só na Ápice e com o `x-backoffice-dados-token`: é o valor da NF de reenvio, até o total do pedido (com folga de R$ 1 para o arredondamento), e vale mesmo que o pedido ainda não esteja no Data Mart."
+          "description": "Número (212.42) ou texto no formato 1.234,56 (\"212.42\" em texto é recusado), maior que zero. No reembolso, só com exceção à política (`excecao_politica`) e até o total do pedido; sem a exceção, sai dos itens marcados no escopo. No reenvio, só na Ápice e com o `x-backoffice-dados-token`: é o valor da NF de reenvio, até 5% acima do total do pedido (ou R$ 1, o que for maior; acima disso, 400 com o motivo no `message`), e vale mesmo que o pedido ainda não esteja no Data Mart."
         },
         {
           "name": "itens",

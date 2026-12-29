@@ -374,8 +374,8 @@ cliente seguem a `uf`.
   aceita a `situacao_nfd`.
 - **SKUs:** nunca se digitam. Saem dos itens do pedido no Data Mart; do kit, sempre os itens.
 - **Valor do reembolso:** sai dos mesmos itens e nunca passa do total do pedido. Só se digita com exceção à política.
-- **Valor do reenvio:** só a integração, na Ápice. É o da NF de reenvio, até o total do pedido mais R$ 1 (os centavos do
-  arredondamento), e o pedido fora do Data Mart não o segura.
+- **Valor do reenvio:** só a integração, na Ápice. É o da NF de reenvio, até 5% acima do total do pedido, ou R$ 1 (2026-12-29:
+  a NF copia a NFD, que o Olist emite com outro desconto quando o SKU se repete), e o pedido fora do Data Mart não o segura.
 - **Mimo:** só do catálogo da marca, de 1 a 10 unidades.
 - **Dados do cliente** do reenvio: ficam **só** no `env.DB` (`bo_clientes`), porque o Metabase não guarda dado pessoal.
   Desde 2026-12-24, cifrados, por 60 dias, e só se leem ou editam com um dos dois tokens. Na Ápice, o registro do reenvio

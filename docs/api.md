@@ -1118,8 +1118,9 @@ em `backoffice/ORIGEM.md`; as regras de negócio, no `CLAUDE.md` deste repositó
 - **A integração no reenvio da Ápice (v68, decisão de 2026-12-28):** quem manda o `x-backoffice-dados-token` é editor, menos
   no reenvio da Ápice. Lá, edita o caso com mais de 30 dias, muda o status do Realizado e grava o `valor` (o
   `valor_nf_tratado`, que os robôs punham na coluna AC da planilha e só chegava ao Metabase pela carga final). O Cancelado
-  segue travado. O `valor` vai até o total do pedido mais R$ 1: em 633 reenvios de dezembro, 2 passaram do total, por até
-  R$ 0,04. O pedido que o Data Mart ainda não tem não segura o valor, porque a NF já saiu. O app não confere o ERP: quem
+  segue travado. O `valor` vai até 5% acima do total do pedido, ou R$ 1 (decisão de 2026-12-29; era só R$ 1): a NF do
+  reenvio copia a NFD, e o Olist a emite com outro desconto quando o SKU se repete em linhas de preço diferente. Em 7.036
+  reenvios de dezembro, 36 passaram de R$ 1 até 5%, e 7 de 17% ou mais. O pedido que o Data Mart ainda não tem não segura o valor, porque a NF já saiu. O app não confere o ERP: quem
   volta um Realizado a Pendente confere antes se o reenvio já existe. O `/api/backoffice/eu` segue dizendo `editor`.
 - **O admin no reenvio do Cosmos (decisão de 2026-12-15, deste app):** até ali, nem o admin mudava o status e a data de
   execução do reenvio que o Cosmos registrou. Agora muda. O Cosmos não muda com isso, e com o `-R-n` lá o dbt volta a

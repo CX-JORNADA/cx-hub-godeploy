@@ -440,11 +440,12 @@ export async function registrarEdicao(c: Contexto, m: ConfigMetabase, chave: str
       if (!motivos.motivos.includes(String(n.valor))) return erro(400, "INVALID_REQUEST", "Motivo fora da lista da rota de dados.");
     }
     if (def.formato === "valor") {
-      // No reenvio, a NF já saiu: o pedido que o Data Mart ainda não tem não segura o valor, e o arredondamento dos itens
-      // passa do total em centavos. O teto só pega o erro de digitação.
+      // No reenvio, a NF já saiu: o pedido que o Data Mart ainda não tem não segura o valor, e ela copia a NFD, que o Olist
+      // emite com outro desconto quando o SKU se repete em linhas de preço diferente. O teto só pega o erro de digitação.
       if (!pedido?.pedido && tipo === "REEMBOLSO") return erro(422, "NOT_EDITABLE", pedido?.erro ?? "Sem o pedido no Data Mart, o valor não se edita.");
-      if (pedido?.pedido && Number(n.valor) > pedido.pedido.total + (tipo === "REENVIO" ? 1 : 0))
-        return erro(400, "INVALID_REQUEST", `O valor passa do total do pedido (${reais(pedido.pedido.total)}).`);
+      const total = pedido?.pedido?.total;
+      if (total !== undefined && Number(n.valor) > (tipo === "REENVIO" ? Math.max(total * 1.05, total + 1) : total))
+        return erro(400, "INVALID_REQUEST", `O valor passa ${tipo === "REENVIO" ? "em mais de 5% " : ""}do total do pedido (${reais(total)}).`);
     }
     if (!mesmoValor(def, atual[def.coluna], n.valor)) campos[nome] = n.valor;
   }

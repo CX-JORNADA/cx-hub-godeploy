@@ -103,11 +103,13 @@ describe("a integração no reenvio da Ápice (decisão de 2026-12-28)", () => {
     expect((await editar(a, caminho, { valor: 100 }, SEM_TOKEN)).status).toBe(400);
   });
 
-  it("com o pedido lido, o valor vai até o total dele, com folga para os centavos do arredondamento", async () => {
+  it("com o pedido lido, o valor vai até 5% acima do total dele (ao menos R$ 1), e a recusa diz o motivo", async () => {
     const { a, caminho } = await comReenvio({ ...AP, numero_pedido: "SH777AP" });
     await a.datamart.pedidoShopify({ loja: "apice", numero: 777, total: 100, frete: 0, desconto: 0, itens: [{ id: 1, sku: "AP1", quantidade: 1, preco: 100 }] });
-    expect((await editar(a, caminho, { valor: 1000 })).status).toBe(400);
-    expect((await editar(a, caminho, { valor: 100.04 })).status).toBe(200);
+    const recusa = await editar(a, caminho, { valor: 105.01 });
+    expect(recusa.status).toBe(400);
+    expect(recusa.json.message).toMatch(/passa em mais de 5% do total do pedido \(R\$\s100,00\)/);
+    expect((await editar(a, caminho, { valor: 105 })).status).toBe(200);
   });
 
   it("o Cancelado, o reembolso e as outras marcas seguem como o editor", async () => {
