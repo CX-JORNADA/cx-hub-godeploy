@@ -15,6 +15,7 @@ vi.mock('@shared/lib/sheets/gravarLinha', async (importOriginal) => ({
 
 import { problemaNoCaso } from '@shared/lib/airflow';
 import { enfileirarCasos, prazoDaFila, solicitacaoRecenteNoRegistro } from '@shared/lib/fila';
+import { semTextoEmClaro } from '@shared/lib/fila/client';
 import { gravarNasPlanilhas } from '@shared/lib/sheets/gravarLinha';
 import { processRefund } from '@modules/reembolsos/actions/processRefund';
 import { processResend } from '@modules/reenvios/actions/processResend';
@@ -22,6 +23,7 @@ import type { RefundSubmissionData } from '@modules/reembolsos/types';
 import { RESEND_DATA } from '../helpers/resend-fixtures';
 import { REGISTRO_ENV } from '../helpers/registro-env';
 import { semOTextoEmClaro } from '../helpers/texto-em-claro';
+import { chaveDaCifra, decifrar } from '../../../servidor/cifra';
 
 const buscar = vi.mocked(solicitacaoRecenteNoRegistro);
 const enfileirar = vi.mocked(enfileirarCasos);
@@ -150,15 +152,26 @@ describe('processRefund — Gobeaute', () => {
         expect(problemaNoCaso(semOTextoEmClaro(casos[0]))).toBeNull();
     });
 
-    it('não lê a chave Pix (sem planilha): nem a recusa, nem a leva para a fila', async () => {
+    // Até 2026-12-30 a chave das duas marcas sem planilha era descartada sem aviso.
+    it.each([['gobeaute', 'SH1042GB'], ['bncachos', 'SH40133BN']] as const)('%s: a chave Pix vai à fila, e só cifrada; vazia, passa', async (marca, pedido) => {
         vi.stubEnv('CHAVE_PIX_OBRIGATORIA', 'on');
-        const semChave = await processRefund('gobeaute', { ...REEMBOLSO, pixKey: '' }, { agora: AGORA });
+        const semChave = await processRefund(marca, { ...REEMBOLSO, brand: marca, ecommerceOrderId: pedido, pixKey: '' }, { agora: AGORA });
         expect(semChave.status).toBe(200);
+        expect(enfileirar.mock.calls[0][0][0]).not.toHaveProperty('chave_pix');
 
         enfileirar.mockClear();
-        await processRefund('gobeaute', { ...REEMBOLSO, ecommerceOrderId: 'SH1042GB', pixKey: 'segredo-da-cliente' }, { agora: AGORA });
-        expect(JSON.stringify(enfileirar.mock.calls)).not.toContain('segredo-da-cliente');
+        await processRefund(marca, { ...REEMBOLSO, brand: marca, ecommerceOrderId: pedido, pixKey: ' chave-da-cliente ' }, { agora: AGORA });
+        const [caso] = enfileirar.mock.calls[0][0];
+        expect(caso.chave_pix).toBe('chave-da-cliente');
         expect(planilhas).not.toHaveBeenCalled();
+
+        // O que o cliente da fila manda à rede: a cifra, que abre com a chave do app, e nunca o texto.
+        const segredo = btoa('k'.repeat(32));
+        vi.stubEnv('CIFRA_CASO_KEY', segredo);
+        const naRede = await semTextoEmClaro(caso, false, 'teste');
+        expect(JSON.stringify(naRede)).not.toContain('chave-da-cliente');
+        expect(problemaNoCaso(naRede)).toBeNull();
+        expect(await decifrar(naRede.chave_pix_cifrada!, (await chaveDaCifra(segredo))!)).toBe('chave-da-cliente');
     });
 
     it('fila incerta ⇒ 504 API_TIMEOUT com o id, sem falar de planilha, para NÃO repetir', async () => {

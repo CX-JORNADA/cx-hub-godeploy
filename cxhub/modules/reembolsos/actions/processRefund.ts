@@ -116,26 +116,20 @@ export async function processRefund(
         };
     }
 
-    // ─── Chave Pix (toda marca com planilha): gravada como veio, normalizada só se vier o tipo e bater ──
+    // ─── Chave Pix (toda marca): gravada como veio, normalizada só se vier o tipo e bater ──────────
     // Antes de qualquer leitura: é o corpo. A chave nunca vai ao log (LGPD); o erro não a repete. Só Ápice, Yenzah e
-    // Denavita a exigem (com `CHAVE_PIX_OBRIGATORIA=on`); nas 6 do Cosmos é sempre opcional. A Gobeaute não a lê. Com as
-    // planilhas desligadas ela continua lida: vai cifrada à fila (v45), e a tela do backoffice-hub a mostra decifrada.
-    let dados = data;
-    if (temPlanilha(brand)) {
-        const pix = chavePixDoReembolso(data, pedeChavePixNoReembolso(brand) && chavePixObrigatoria());
-        if (!pix.ok) {
-            // A chave que não vale não vai para a linha (a agente a digita de novo).
-            return semExecucao({ body: { code: 'UNKNOWN_ERROR', message: `${pix.erro} Nada foi registrado.` }, status: 422 }, {
-                desfecho: 'nao_realizado',
-                status: 'Reembolso não realizado (chave Pix inválida)',
-                proximoPasso: `${pix.erro} Corrija a chave e ${ENVIE_DE_NOVO.charAt(0).toLowerCase()}${ENVIE_DE_NOVO.slice(1)}`,
-            }, { ...data, pixKey: '' });
-        }
-        dados = { ...data, pixKey: pix.chave };
-    } else {
-        // Sem planilha, a chave não é conferida: também não vai à fila (cifrada) como se tivesse sido.
-        dados = { ...data, pixKey: null };
+    // Denavita a exigem (com `CHAVE_PIX_OBRIGATORIA=on`); nas outras é sempre opcional. Com ou sem planilha, ela vai
+    // cifrada à fila (v45), e a tela do backoffice-hub a mostra decifrada (a Gobeaute e a BN Cachos, desde 2026-12-30).
+    const pix = chavePixDoReembolso(data, pedeChavePixNoReembolso(brand) && chavePixObrigatoria());
+    if (!pix.ok) {
+        // A chave que não vale não vai para a linha (a agente a digita de novo).
+        return semExecucao({ body: { code: 'UNKNOWN_ERROR', message: `${pix.erro} Nada foi registrado.` }, status: 422 }, {
+            desfecho: 'nao_realizado',
+            status: 'Reembolso não realizado (chave Pix inválida)',
+            proximoPasso: `${pix.erro} Corrija a chave e ${ENVIE_DE_NOVO.charAt(0).toLowerCase()}${ENVIE_DE_NOVO.slice(1)}`,
+        }, { ...data, pixKey: '' });
     }
+    let dados: RefundSubmissionData = { ...data, pixKey: pix.chave };
 
     // ─── Configuração: fila e planilha andam juntas ───────────────────────────────────────────────
     // A planilha da marca também tem de existir no ambiente (as marcas sem Cosmos ainda não têm cópia de staging). Sem

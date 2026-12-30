@@ -661,8 +661,8 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
   - **Os montadores:** `modules/reenvios/actions/casoDoReenvio.ts` (`comentarios`), `modules/reembolsos/actions/
     casoDoReembolso.ts` (`notes` e `pixKey`) e `shared/lib/cancellation/casoDoCancelamento.ts` (`Observações`): o texto
     só vai quando não está vazio.
-  - **`modules/reembolsos/actions/processRefund.ts`:** sem planilha (a Gobeaute), a chave Pix vai como `null`, para não
-    chegar à fila uma chave que ninguém conferiu.
+  - **`modules/reembolsos/actions/processRefund.ts`:** sem planilha (a Gobeaute), a chave Pix ia como `null` (até
+    2026-12-30: veja "A chave Pix em toda marca").
   - **`modules/reembolsos/actions/refundGold.ts` e `refundGestaoDeps.ts`:** as `notes` do `refund/update` vão à fila
     (vazio apaga); a planilha continua mudando só o valor e o motivo. Sem a chave da cifra, a mensagem avisa que não
     foram guardadas, e só elas no corpo dão 422 (`SEM_A_CIFRA`). As deps ganharam `cifraConfigurada`.
@@ -975,6 +975,12 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
     a segunda rodada), `modules/reenvios/actions/cotacaoDoBot.ts` (`fixa`, `vetadas`, a prévia e o log),
     `adaptBotPayload.ts` (os dois campos), `app/api/reenvio/bot/route.ts`, `modules/reenvios/types/sheets.ts` (só
     comentário) e os textos de dois avisos em `shared/lib/alerts/policy.ts`.
+- **A chave Pix em toda marca (2026-12-30, decisão do usuário):** o `/api/refund/submit` descartava, sem aviso, a chave
+  Pix da Gobeaute e da BN Cachos, porque ela só existia para ir à planilha. Desde a v45 o lugar dela é a fila cifrada, e
+  as duas passam a guardá-la como as outras. Continua opcional nelas (a `CHAVE_PIX_OBRIGATORIA` só vale na Ápice, na
+  Yenzah e na Denavita).
+  - **O que mudou em `modules/reembolsos/actions/processRefund.ts`:** saiu o `temPlanilha` da leitura da chave. Em
+    `constants.ts`, `conferenciaDoReembolso.ts`, `types/submission.ts` e `types/refund.ts`, só os comentários.
 
 ## Testes
 
@@ -1108,6 +1114,8 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
   `integration/api-reenvio-bot-cotacao.test.ts` (as duas juntas, a Intelipost fora, `fixa`, `vetadas`) e de
   `integration/api-reenvio-bot-sem-cosmos.test.ts` (a Ápice); fora do `cxhub/`, `testes/cotacaoDasDuasFontes.test.ts` (a
   ordem das perguntas, o prazo e o limite do GoAccess).
+- A chave Pix em toda marca (2026-12-30): em `reembolsos/processGobeaute.test.ts`, o caso que exigia a chave fora da fila
+  virou o contrário, na Gobeaute e na BN Cachos: ela vai, só cifrada, e a cifra abre com a chave do app.
 
 ## Atualizar para um commit novo do CX Hub
 

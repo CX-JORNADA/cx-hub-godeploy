@@ -102,7 +102,7 @@ export function aplicarConferenciaAoReembolso(
 }
 
 /**
- * A chave Pix do reembolso, em toda marca com planilha. **Nunca recusa por formato** (pedido da Maria, 16/11/2026:
+ * A chave Pix do reembolso, em toda marca. **Nunca recusa por formato** (pedido da Maria, 16/11/2026:
  * "coletar chave Pix aceitando qualquer valor"): a Central de Tickets manda o texto como a agente digitou, sem tipo.
  * - vazia: `{ ok: true, chave: null }`, ou erro se a marca a exige (`obrigatoria`, que vem de fora: Ápice, Yenzah e
  *   Denavita com `CHAVE_PIX_OBRIGATORIA=on`);

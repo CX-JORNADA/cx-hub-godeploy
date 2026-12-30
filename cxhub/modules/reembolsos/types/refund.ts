@@ -22,7 +22,7 @@ export interface RefundStep2Data {
     statusPedido: string;
     ticketTransportadora: string;
     observacoes: string;
-    chavePix: string;                          // Em toda marca com planilha; opcional, aceita qualquer texto
+    chavePix: string;                          // Em toda marca; opcional, aceita qualquer texto
 }
 
 // ─── Constants ───────────────────────────────────────────────────────

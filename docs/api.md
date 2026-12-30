@@ -148,11 +148,12 @@ quer dizer "registrado, não repita", e o chamador depende disso.
     metacampo da Shopify) respondendo sem NF;
   - o "Valor da NF de reenvio (R$)" é calculado; na Ápice e na Yenzah vai para a coluna da operação (AC), junto com as
     fórmulas;
-  - a chave Pix do reembolso **não é mais validada** (v14, 16/11/2026): é gravada como veio (`trim()`), em toda marca com
-    planilha; só vai normalizada quando vem o `pixKeyType` e a chave vale para ele. É obrigatória só na Ápice, Yenzah e
-    Denavita, com `CHAVE_PIX_OBRIGATORIA=on` (desligada neste app); nas 6 do Cosmos é sempre opcional. Colunas: Lescent W,
+  - a chave Pix do reembolso **não é mais validada** (v14, 16/11/2026): é gravada como veio (`trim()`), em toda
+    marca; só vai normalizada quando vem o `pixKeyType` e a chave vale para ele. É obrigatória só na Ápice, Yenzah e
+    Denavita, com `CHAVE_PIX_OBRIGATORIA=on` (desligada neste app); nas outras é sempre opcional. Colunas: Lescent W,
     BySamia M, Auá L, Barbours Q, Rituária K; na Kokeshi, no fim das Observações da linha (a planilha dela está
-    deslocada). Desde a v45 ela vai também à fila, só cifrada (a Gobeaute, sem planilha, não a lê nem a manda);
+    deslocada). Desde a v45 ela vai também à fila, só cifrada (na Gobeaute e na BN Cachos, sem planilha, desde
+    2026-12-30: até ali era descartada sem aviso);
   - o registro nunca depende do Data Mart: a conferência corre junto do dedup, com teto de 12 s, e o que não foi
     conferido fica com o valor que veio e a nota do motivo (`[… NÃO CONFERIDOS: DATA MART SEM RESPOSTA]` e as do item
     seguinte).
@@ -1064,8 +1065,8 @@ guarda assim. Só este app tem a chave e decifra.
   segurança. Os montadores do caso (`casoDoReenvio`, `casoDoReembolso`, `casoDoCancelamento`) só põem o texto.
 - **O que vai:** as observações (os comentários) do reenvio, do reembolso e do cancelamento, com as notas que o
   servidor põe na frente, e a chave Pix do reembolso (já normalizada). Com `PLANILHAS=on`, a planilha recebe os dois em
-  claro, como antes; desde 2026-12-11, com as planilhas desligadas, a fila cifrada é o único lugar deles. A Gobeaute
-  não lê a chave Pix e não a manda.
+  claro, como antes; desde 2026-12-11, com as planilhas desligadas, a fila cifrada é o único lugar deles. A chave Pix
+  vai em **toda** marca: até 2026-12-30, a Gobeaute e a BN Cachos a descartavam.
 - **Teto:** o texto que passa do teto da DAG cifrado (20 mil caracteres nas observações, ~14,9 mil bytes de texto) é
   cortado na fila, com aviso no log (com `PLANILHAS=on`, a planilha fica com ele inteiro).
 - **Vazio:** no caso, fica de fora. Na atualização (o `notes` do `POST /api/refund/update`), vai como cifra vazia

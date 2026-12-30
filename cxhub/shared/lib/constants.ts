@@ -65,10 +65,9 @@ export const MARCAS_SEM_COSMOS_COM_PLANILHA: readonly MarcaSemCosmosComPlanilha[
 
 /**
  * A chave Pix **pode ser exigida** no reembolso: só nas sem Cosmos com planilha (ADR-013), e ainda assim só com
- * `CHAVE_PIX_OBRIGATORIA=on`. Desde 16/11/2026 a chave é lida em toda marca com planilha (`temPlanilha`), mas nas
- * 6 do Cosmos ela é sempre opcional: o bot e a tela antiga do CX Hub não a mandam. Desde a v45 ela vai à fila só
- * cifrada (nunca em claro à fila, à gold ou ao log), e com as planilhas desligadas (2026-12-11) continua sendo lida.
- * A Gobeaute não tem planilha e não a lê (ADR-014).
+ * `CHAVE_PIX_OBRIGATORIA=on`. A chave é lida em toda marca (na Gobeaute e na BN Cachos, sem planilha, desde
+ * 2026-12-30), mas fora dessas três ela é sempre opcional: o bot e a tela antiga do CX Hub não a mandam. Desde a v45
+ * ela vai à fila só cifrada (nunca em claro à fila, à gold ou ao log).
  */
 export function pedeChavePixNoReembolso(marca: string): marca is MarcaSemCosmosComPlanilha {
     return ehMarcaSemCosmosComPlanilha(marca);

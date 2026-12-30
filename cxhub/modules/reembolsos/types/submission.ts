@@ -23,9 +23,9 @@ export interface RefundSubmissionData {
     isFullRefund: boolean;
     notes: string | null;
     /**
-     * Chave Pix da cliente, para o financeiro pagar, como a agente digitou: lida em toda marca com planilha (as do
-     * Cosmos desde 16/11/2026) e aceita com qualquer texto. **Dado pessoal sensível**: vai só para a planilha (na
-     * Kokeshi, no fim das Observações da linha) — nunca para a fila, a gold ou o log.
+     * Chave Pix da cliente, para o financeiro pagar, como a agente digitou: lida em toda marca e aceita com qualquer
+     * texto. **Dado pessoal sensível**: vai à fila e à gold só cifrada (v45) e, com `PLANILHAS=on`, à planilha da marca
+     * (na Kokeshi, no fim das Observações da linha) — nunca ao log.
      */
     pixKey?: string | null;
     /**

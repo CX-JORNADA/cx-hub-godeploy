@@ -455,7 +455,7 @@ const GUIA_HTML = `
         <code>reason: ORDER_NOT_INVOICED</code>, que não sai mais). Quando a NF não dá para conferir (o Data Mart fora, a Shopify ou a Intelipost ao vivo sem resposta, a NF já emitida
         que ainda não chegou ao Data Mart, o pedido só cancelado no Tiny), o registro segue com o que veio, e uma nota com
         o motivo vai nas observações, como <code>[NF NÃO CONFERIDA: AINDA FORA DO DATA MART]</code>. A chave Pix do
-        reembolso é gravada como veio, sem recusa por formato. O <code>GET /api/datamart/order-context</code> mostra antes o
+        reembolso é gravada como veio, sem recusa por formato e só cifrada, em toda marca. O <code>GET /api/datamart/order-context</code> mostra antes o
         que vai ser gravado, com o motivo em <code>nfMotivo</code> e a fonte da NF em <code>nfOrigem</code>. Na Vercel,
         valia o que a tela mandava.</td></tr>
       <tr><td>NF do reenvio e do reembolso das 6 marcas do Cosmos</td><td>O pedido do Cosmos V3 (desde 21/10/2026) vem sem a
