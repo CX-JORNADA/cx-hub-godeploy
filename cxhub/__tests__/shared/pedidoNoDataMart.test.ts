@@ -638,17 +638,22 @@ describe('os montadores de SQL', () => {
         expect(sql).toContain("from gold.cb_unificado_detalhe u where u.numero_pedido in (select x from unnest(string_to_array("
             + "replace(coalesce(tags, ''), ' ', ''), ',')) x where x ~ '^[0-9]{13,20}$')");
         expect(sql).toContain('from raw.cb_dossies d where d.numero_pedido in');
+        expect(sql).toContain("or upper(btrim(d.numero_pedido_loja, '# ')) = 'SH1731559YE' group by d.gateway");
         expect(sql).toContain(') c order by ordem, entrada desc nulls last limit 1) cb) as chargeback');
         expect(sql).not.toContain('cb.marca');
     });
 
-    it('a trava do chargeback lê as tags pelo índice (marca e número; o GC pelo nome) e usa a mesma consulta', () => {
-        const sql = sqlDoChargebackDoPedido('by_samia', '39996');
-        expect(sql).toContain("from (select tags from gold.fct_shopify_orders where brand = 'by_samia' and order_number = 39996 order by order_id desc limit 1) p");
+    it('a trava do chargeback lê as tags pelo índice (marca e número) e usa a mesma consulta', () => {
+        const sql = sqlDoChargebackDoPedido('by_samia', '39996', 'SH39996BS');
+        expect(sql).toContain("from (select (select tags from gold.fct_shopify_orders where brand = 'by_samia' and order_number = 39996 order by order_id desc limit 1) as tags) p");
         // Só tokens de 13 a 20 dígitos: o CPF e o id da cliente (11) também vão nas tags e não podem casar.
         expect(sql).toContain("replace(coalesce(p.tags, ''), ' ', ''), ',')) x where x ~ '^[0-9]{13,20}$')");
-        expect(sql).toContain('raw.cb_dossies');
-        expect(sqlDoChargebackDoPedido('kokeshi', 'GC104306KS')).toContain("order_name = 'GC104306KS' and created_at >= ");
+        // O dossiê também pelo nome do pedido na loja (2026-12-30): só assim o Pagar.me é achado.
+        expect(sql).toContain("or upper(btrim(d.numero_pedido_loja, '# ')) = 'SH39996BS' group by d.gateway");
+        // O GC só no dossiê: a leitura das tags pelo nome não tem índice (até 64 s em 30/12) e elas nunca têm o checkout.
+        const doGc = sqlDoChargebackDoPedido('kokeshi', 'GC104306KS', 'GC104306KS');
+        expect(doGc).not.toContain('fct_shopify_orders');
+        expect(doGc).toContain("= 'GC104306KS' group by d.gateway");
     });
 
     it('as explodidas filtram por order_id, com a subconsulta no WHERE e nunca no FROM', () => {

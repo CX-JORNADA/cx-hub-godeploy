@@ -981,6 +981,17 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
   Yenzah e na Denavita).
   - **O que mudou em `modules/reembolsos/actions/processRefund.ts`:** saiu o `temPlanilha` da leitura da chave. Em
     `constants.ts`, `conferenciaDoReembolso.ts`, `types/submission.ts` e `types/refund.ts`, só os comentários.
+- **A trava do chargeback ligada por padrão, com o modo estrito e o número da loja (2026-12-30, decisão do usuário):** só
+  `"travaChargeback": false` a desliga, com quem pediu nas observações; `"travaChargebackEstrita": true` troca o registro
+  sem conferência pelo `CHARGEBACK_NOT_CHECKED`, sem gravar nada.
+  - **O que mudou em `shared/lib/datamart/`:** em `pedidoServer.ts`, o `sqlDosChargebacks` acha o dossiê também pelo
+    `numero_pedido_loja` (e com ele o `sqlDaShopify`, do NF "0"), e o `sqlDoChargebackDoPedido` não lê as tags do GC; em
+    `pedido.ts`, o `pedidoDaPlanilha` aceita toda marca; em `chargebackServer.ts`, o `ModoDaTrava`, a nota de quem
+    desligou e a resposta do modo estrito.
+  - **O que mudou em `processResend.ts`, `processRefund.ts`, `postResendWebhook.ts` e nas três rotas:** a opção
+    `travaChargeback` virou o `ModoDaTrava` (ausente ⇒ ligada). No bot, a linha garantida depois de o Cosmos não
+    confirmar o reenvio não usa o modo estrito. Os dois tipos de `code` ganharam o `CHARGEBACK_NOT_CHECKED`, e as
+    respostas, o `retryable`.
 
 ## Testes
 
@@ -1116,6 +1127,9 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
   ordem das perguntas, o prazo e o limite do GoAccess).
 - A chave Pix em toda marca (2026-12-30): em `reembolsos/processGobeaute.test.ts`, o caso que exigia a chave fora da fila
   virou o contrário, na Gobeaute e na BN Cachos: ela vai, só cifrada, e a cifra abre com a chave do app.
+- A trava do chargeback por padrão (2026-12-30): `helpers/sem-chargeback.ts` (novo, no `setupFiles` do vitest) deixa todo
+  pedido sem chargeback, e só o `shared/travaDoChargeback.test.ts` usa a trava real. Mudaram também
+  `integration/api-checagem-cruzada`, `api-refund-submit`, `api-sheets-append` e `shared/pedidoNoDataMart`.
 
 ## Atualizar para um commit novo do CX Hub
 

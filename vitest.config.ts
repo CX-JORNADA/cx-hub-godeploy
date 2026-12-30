@@ -13,6 +13,7 @@ const raiz = (p: string) => path.resolve(__dirname, p);
 export default defineConfig({
   test: {
     include: ["testes/**/*.test.ts", "cxhub/__tests__/**/*.test.ts", "backoffice/testes/**/*.test.ts"],
+    setupFiles: ["cxhub/__tests__/helpers/sem-chargeback.ts"],
     environment: "node",
     globals: true,
     silent: "passed-only",

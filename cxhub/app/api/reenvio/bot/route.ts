@@ -23,6 +23,7 @@ import {
 import { idDaShopify } from '../../../../modules/reenvios/actions/reenvioNoBling';
 import type { MarcaCxHub, ResendSubmissionData, SheetsAppendResponse, SupportedBrand } from '../../../../modules/reenvios/types/index';
 import type { MarcaSemCosmos } from '../../../../shared/lib/constants';
+import type { ModoDaTrava } from '../../../../shared/lib/datamart/chargebackServer';
 import { ehMarcaSemCosmos } from '../../../../shared/lib/constants';
 import { adaptBotPayload, type BotResendPayload } from '../../../../modules/reenvios/actions/adaptBotPayload';
 import { isCepValido } from '../../../../shared/lib/format';
@@ -363,6 +364,9 @@ function anotarCausa(data: ResendSubmissionData, reprovacao: Reprovacao): Resend
     };
 }
 
+/** A trava do chargeback barrou (ou, no modo estrito, não deu para conferir): nada foi gravado. */
+const recusadoPelaTrava = (code: SheetsAppendResponse['code']): boolean => code === 'CHARGEBACK_EXISTS' || code === 'CHARGEBACK_NOT_CHECKED';
+
 /**
  * O desfecho de toda guarda reprovada: a linha É gravada, sem automação e sem `apiData`, com o motivo
  * na resposta E na própria linha. Nenhum token de ERP acompanha o envelope — no caminho de registro não há
@@ -372,7 +376,7 @@ async function postarSemAutomacao(input: {
     brand: MarcaCxHub;
     data: ResendSubmissionData;
     testMode?: boolean;
-    travaChargeback?: boolean;
+    travaChargeback?: ModoDaTrava;
     reprovacao: Reprovacao;
     requestId: string;
     /** A decisão da cotação que levou ao registro sem automação. */
@@ -396,7 +400,7 @@ async function postarSemAutomacao(input: {
     // Pedido com chargeback (a trava, 2026-12-04): nada foi gravado, e a recusa responde sozinha — prefixar a causa da
     // degradação ("registrado com o que o bot informou") a contradiria. É dado do pedido, não sistema quebrado: sem aviso.
     // O pedido sem NF de venda (`ORDER_NOT_INVOICED`) também respondia aqui até 2026-12-17; agora é registrado.
-    if (result.code === 'CHARGEBACK_EXISTS') return NextResponse.json(result, { status });
+    if (recusadoPelaTrava(result.code)) return NextResponse.json(result, { status });
     // Precedência do transporte: se a linha ficou INCERTA, isso importa mais do que a guarda que
     // degradou — "não sabemos se registrou" pede outra ação que "registrou sem automação".
     const reason = result.reason ?? reprovacao.reason;
@@ -607,7 +611,7 @@ async function registrarMarcaSemCosmos(input: {
     data: ResendSubmissionData;
     body: unknown;
     testMode?: boolean;
-    travaChargeback?: boolean;
+    travaChargeback?: ModoDaTrava;
     parcial: boolean;
     escolha: EscolhaDaTransportadora;
     requestId: string;
@@ -732,7 +736,7 @@ async function registrarMarcaSemCosmos(input: {
         prazoDoBling: Date.now() + 2 * tetoWebhookBot(),
     });
     // O pedido com chargeback (a trava, 2026-12-04): nada foi gravado, e a resposta é só ela.
-    if (result.code === 'CHARGEBACK_EXISTS') return NextResponse.json(result, { status });
+    if (recusadoPelaTrava(result.code)) return NextResponse.json(result, { status });
 
     // Fila incerta ou modo de teste violado: o transporte mandou o `reason`. A planilha que falhou já foi avisada por
     // quem a gravou.
@@ -813,7 +817,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<SheetsApp
     try {
         const { brand, data } = adaptBotPayload(body);
         const testMode = (body as { testMode?: unknown } | null)?.testMode;
-        // A trava do chargeback (2026-12-04): só quem pede. Roda no registro, depois do dedup (`processResend`).
+        // A trava do chargeback (2026-12-04; ligada por padrão desde 2026-12-30). Roda no registro, depois do dedup (`processResend`).
         const travaChargeback = pedeTravaChargeback(body);
 
         // RF-12 — a marca é o que determina em qual planilha a linha é gravada; sem ela não há destino.
@@ -1047,7 +1051,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<SheetsApp
             idSolicitacao: requestId,
         });
         // O pedido com chargeback (a trava, 2026-12-04): nada foi gravado, e a resposta é só ela (sem itens nem prévia).
-        if (result.code === 'CHARGEBACK_EXISTS') return NextResponse.json(result, { status });
+        if (recusadoPelaTrava(result.code)) return NextResponse.json(result, { status });
         // ADR-005 §2 — o ERP recusou (SKU sem saldo, transportadora inválida, payload que ele não
         // aceita). A recusa volta sem gravar (OQ-08: no antigo n8n a solicitação evaporava). Reposta sem
         // automação para GARANTIR a linha — a segunda chamada não reexecuta nada, porque é `stripAutomation`
@@ -1058,7 +1062,8 @@ export async function POST(request: NextRequest): Promise<NextResponse<SheetsApp
                 brand: marca,
                 data: submissionData,
                 testMode,
-                travaChargeback,
+                // A trava já deixou passar, e o Cosmos sem resposta pode ter criado o reenvio: a linha não pode se perder.
+                travaChargeback: travaChargeback === 'estrita' ? 'ligada' : travaChargeback,
                 reprovacao: {
                     reason: 'ERP_REFUSED',
                     // Sem "nenhuma remessa saiu": o mesmo `API_ERROR` vem quando o Cosmos não responde, e aí a

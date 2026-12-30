@@ -428,8 +428,8 @@ const GUIA_HTML = `
         sem planilha e sem conferência no Data Mart</strong>, e o reenvio e o reembolso são <strong>só registrados</strong>
         na fila (a operação executa; nada vai ao Bling). O pedido é <code>SH{n}BN</code>, lido pelo gateway da Shopify e,
         depois de 60 dias, pelo Data Mart. O CD de origem é sempre <strong>ES</strong>, e a sigla na gold é
-        <code>BN</code>. O bot só a aceita quando a rota dados a lista no reenvio. O
-        <code>travaChargeback</code> vale para ela, porque ela está no Data Mart.</td></tr>
+        <code>BN</code>. O bot só a aceita quando a rota dados a lista no reenvio. A
+        trava do chargeback vale para ela, porque ela está no Data Mart.</td></tr>
       <tr><td>Reenvio da Denavita e da Gobeaute (<code>/api/sheets/append</code> e o bot)</td><td>Com
         <code>REENVIO_NO_BLING=on</code> (desligado por padrão), o reenvio é <strong>criado no Bling</strong> pelo app
         bling-resender: a NFD de devolução e o pedido de reenvio, em nome do <code>x-usuario-email</code>. A NFD é pedida
@@ -571,12 +571,15 @@ const GUIA_HTML = `
         30 min maior, em vez de recusar. Todo caso passa pela fila, que guarda o gravado por 7 dias. A nova tentativa de um
         caso sem execução também é validada pela fila. Só a fila fora recusa (<span class="status s5xx">503</span>, nada
         gravado). Antes (até a v30), a raw fora também recusava.</td></tr>
-      <tr><td>Pedido com chargeback (<code>travaChargeback</code>, reenvio, bot e reembolso)</td><td>Com
-        <code>"travaChargeback": true</code> no corpo, o pedido com chargeback aberto pela operadora do cartão não ganha reenvio
+      <tr><td>Pedido com chargeback (<code>travaChargeback</code>, reenvio, bot e reembolso)</td><td>Ligada
+        por padrão desde 30/12/2026: o pedido com chargeback aberto pela operadora do cartão não ganha reenvio
         nem reembolso: <code>CHARGEBACK_EXISTS</code> com <span class="status s2xx">200</span>, depois do dedup e sem gravar
         nada (o dinheiro volta à cliente pela contestação). Só nas marcas do Data Mart (as 9 Gobeaute e a BN Cachos). Com o Data Mart fora ou lento, não barra:
-        registra, com a nota <code>[CHARGEBACK NÃO CONFERIDO: DATA MART SEM RESPOSTA]</code>. Quem não manda a flag segue como
-        antes.</td></tr>
+        registra, com a nota <code>[CHARGEBACK NÃO CONFERIDO: DATA MART SEM RESPOSTA]</code>. As chamadas
+        automáticas mandam <code>"travaChargebackEstrita": true</code>: aí, sem conferir, a resposta é
+        <code>CHARGEBACK_NOT_CHECKED</code> com <code>retryable: true</code>, e nada é gravado. Só
+        <code>"travaChargeback": false</code> desliga a trava, para o pedido que o time de chargeback liberou, e as
+        observações dizem quem pediu.</td></tr>
       <tr><td>Listas do formulário (rota dados)</td><td>O <code>/api/resend/data</code> e as marcas do bot leem de uma cache no
         <code>env.DB</code>, renovada a cada 5 min. Com a rota dados fora, servem a última resposta boa por até 24 h (na
         Vercel, a chamada falhava).</td></tr>

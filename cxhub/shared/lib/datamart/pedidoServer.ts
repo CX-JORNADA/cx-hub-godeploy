@@ -1,7 +1,7 @@
 import type { MarcaSemCosmosComPlanilha } from '../constants';
 import { consultarDataMart, literalSql, METABASE_TIMEOUT_MS } from '../metabase/index';
 import { INICIO_DOS_PEDIDOS_GC } from '../pedido/numeroDaLoja';
-import { pedidoEscolhidoNoTiny } from './pedido';
+import { pedidoDaPlanilha, pedidoEscolhidoNoTiny } from './pedido';
 import type {
     Leitura,
     LeiturasDoPedido,
@@ -101,13 +101,15 @@ order by created_iso`;
  * - `raw.cb_dossies`: o dossiê de cada chargeback, que tem o pedido também no Mercado Pago (484 casos MP da Gobeaute
  *   fora da unificada em 04/12). Não tem o motivo.
  * Só tokens de 13 a 20 dígitos: o CPF e o id da cliente, que também vão nas tags, têm 11. A unificada vem primeiro.
+ * O dossiê casa também pelo nome do pedido na loja (`numero_pedido_loja`, 2026-12-30): o Pagar.me usa um código
+ * alfanumérico que não fica nas tags, e só assim o chargeback dele é achado. `nomeNaLoja` é o de `pedidoDaPlanilha`.
  * Medida em 04/12 (SH1714289KS, SH2800795BB): 15 ms no banco. Nenhuma das duas tabelas tem a coluna `tags`.
- * shortcut: o Pagar.me usa um código alfanumérico que não fica nas tags, e o chargeback dele não é achado (igual na
- * Central); mudar só se o Pagar.me passar a gravar o número do checkout.
+ * shortcut: o dossiê sem `numero_pedido_loja` (67 dos 82 do Pagar.me em 30/12, quase todos vencidos antes de 25/11)
+ * não é achado; muda quando o painel de chargeback preencher a coluna neles.
  */
-function sqlDosChargebacks(tags: string): string {
+function sqlDosChargebacks(tags: string, nomeNaLoja: string): string {
     const tokens = `(select x from unnest(string_to_array(replace(coalesce(${tags}, ''), ' ', ''), ',')) x where x ~ '^[0-9]{13,20}$')`;
-    return `select fonte, gateway, motivo, entrada from (select 'unificada' as fonte, u.gateway, u.reason as motivo, u.data_entrada_cb::text as entrada, 0 as ordem from gold.cb_unificado_detalhe u where u.numero_pedido in ${tokens} union all select 'dossie', d.gateway, null, max(d.montado_em)::date::text, 1 from raw.cb_dossies d where d.numero_pedido in ${tokens} group by d.gateway) c order by ordem, entrada desc nulls last limit 1`;
+    return `select fonte, gateway, motivo, entrada from (select 'unificada' as fonte, u.gateway, u.reason as motivo, u.data_entrada_cb::text as entrada, 0 as ordem from gold.cb_unificado_detalhe u where u.numero_pedido in ${tokens} union all select 'dossie', d.gateway, null, max(d.montado_em)::date::text, 1 from raw.cb_dossies d where d.numero_pedido in ${tokens} or upper(btrim(d.numero_pedido_loja, '# ')) = ${literalSql(nomeNaLoja)} group by d.gateway) c order by ordem, entrada desc nulls last limit 1`;
 }
 
 /**
@@ -116,7 +118,7 @@ function sqlDosChargebacks(tags: string): string {
  * "motivo não informado". O `tags` é o do pedido.
  */
 export function sqlDaShopify(marca: MarcaSemCosmosComPlanilha, numero: string): string {
-    return `select order_id::text, created_at, value_total, value_shipment, cancelled_at is not null as cancelado, coalesce(track_code, '') <> '' as tem_rastreio, cancel_reason, financial_status, (select coalesce(cb.motivo, 'motivo não informado') from (${sqlDosChargebacks('tags')}) cb) as chargeback
+    return `select order_id::text, created_at, value_total, value_shipment, cancelled_at is not null as cancelado, coalesce(track_code, '') <> '' as tem_rastreio, cancel_reason, financial_status, (select coalesce(cb.motivo, 'motivo não informado') from (${sqlDosChargebacks('tags', pedidoDaPlanilha(marca, numero))}) cb) as chargeback
 from gold.fct_shopify_orders
 where ${filtroNaShopify(marca, numero)}
 order by order_id desc limit 1`;
@@ -125,12 +127,19 @@ order by order_id desc limit 1`;
 /**
  * O chargeback do pedido para a trava (`travaDoChargeback`): as tags do pedido pelo índice da `fct_shopify_orders` (a
  * Central lê a `api.vw_shopify_orders` pelo nome, que não tem índice; as tags são as mesmas). `marca` é a do Data Mart
- * (`by_samia`); `numero`, o de `numeroDasLeituras`.
+ * (`by_samia`); `numero`, o de `numeroDasLeituras`; `nomeNaLoja`, o de `pedidoDaPlanilha`. As tags vêm numa subconsulta
+ * escalar para o pedido que ainda não está na `fct_shopify_orders` ser procurado no dossiê pelo nome.
+ *
+ * O GC é procurado só no dossiê, pelo nome: as tags dele nunca têm o número do checkout (nenhum dos 4.885 desde
+ * 01/12/2026), e lê-las pelo `order_name`, sem índice, levou de 7 a 64 s em 30/12, muito além do `TETO_DA_TRAVA_MS`.
  */
-export function sqlDoChargebackDoPedido(marca: string, numero: string): string {
+export function sqlDoChargebackDoPedido(marca: string, numero: string, nomeNaLoja: string): string {
+    const tags = ehNomeDeGc(numero)
+        ? 'null::text'
+        : `(select tags from gold.fct_shopify_orders where ${filtroNaShopify(marca, numero)} order by order_id desc limit 1)`;
     return `select c.fonte, c.gateway, c.motivo, c.entrada
-from (select tags from gold.fct_shopify_orders where ${filtroNaShopify(marca, numero)} order by order_id desc limit 1) p,
-lateral (${sqlDosChargebacks('p.tags')}) c`;
+from (select ${tags} as tags) p,
+lateral (${sqlDosChargebacks('p.tags', nomeNaLoja)}) c`;
 }
 
 /** Os itens explodidos do mesmo pedido. A subconsulta fica no WHERE, nunca no FROM (ver o doc do arquivo). Medida: 0,33 s. */

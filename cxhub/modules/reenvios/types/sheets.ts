@@ -121,8 +121,10 @@ export type WebhookResponseCode =
     | 'DUPLICATE_RESEND'
     /** Só na rota do bot com `"crossDedup": true` (2026-11-30, `api/checagemCruzada.ts`): o pedido já tem reembolso */
     | 'REFUND_EXISTS'
-    /** Só com `"travaChargeback": true` no corpo (2026-12-04, `travaDoChargeback`): o pedido tem chargeback */
+    /** O pedido tem chargeback (2026-12-04, `travaDoChargeback`); a trava só não roda com `"travaChargeback": false` */
     | 'CHARGEBACK_EXISTS'
+    /** Só com `"travaChargebackEstrita": true` (2026-12-30): não deu para conferir o chargeback, nada gravado; repita */
+    | 'CHARGEBACK_NOT_CHECKED'
     | 'OUT_OF_STOCK'
     /**
      * Só com `"esperaDeSaldo": true` no corpo (2026-12-15, `esperaDeSaldo.ts`): faltou saldo no Cosmos, e o reenvio vai
@@ -180,6 +182,8 @@ export interface SheetsAppendResponse {
     code: WebhookResponseCode;
     message: string;
     sentToAPI: boolean;
+    /** Só no `CHARGEBACK_NOT_CHECKED`: nada foi gravado, e quem chama pode repetir */
+    retryable?: true;
     /** Só em modo de teste, e só quando a automação foi preenchida (RF-30) */
     apiPreview?: ResendApiPreview;
     /** Reenvio parcial (rota do bot): os itens que foram no reenvio, para o portal conferir */

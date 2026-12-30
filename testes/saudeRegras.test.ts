@@ -80,6 +80,9 @@ describe("desfecho dos envios (o code do corpo, como a tela e a Central leem)", 
     // A trava do chargeback (2026-12-04): o pedido tem chargeback, é dado dele.
     expect(desfechoDoEnvio("reenvio/bot", 200, { code: "CHARGEBACK_EXISTS", sentToAPI: false })).toEqual({ resultado: "neutro" });
     expect(desfechoDoEnvio("refund/submit", 200, { code: "CHARGEBACK_EXISTS" })).toEqual({ resultado: "neutro" });
+    // A trava estrita sem conferir (2026-12-30): nada gravado, e quem chama repete.
+    expect(desfechoDoEnvio("reenvio/bot", 200, { code: "CHARGEBACK_NOT_CHECKED", retryable: true, sentToAPI: false })).toEqual({ resultado: "neutro" });
+    expect(desfechoDoEnvio("refund/submit", 200, { code: "CHARGEBACK_NOT_CHECKED", retryable: true })).toEqual({ resultado: "neutro" });
     // O bot com retryNoCoverage (2026-12-08): nenhuma transportadora atende o CEP, é dado do endereço.
     expect(desfechoDoEnvio("reenvio/bot", 200, { code: "CARRIER_NO_COVERAGE", reason: "CARRIER_NO_COVERAGE", sentToAPI: false }))
       .toEqual({ resultado: "neutro" });

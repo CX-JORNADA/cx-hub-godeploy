@@ -13,18 +13,24 @@
 import { solicitacaoRecenteNoRegistro } from "../cxhub/shared/lib/fila/index";
 import { formatarCarimboSP } from "../cxhub/shared/lib/format";
 import type { MarcaCxHub } from "../cxhub/shared/lib/constants";
+import type { ModoDaTrava } from "../cxhub/shared/lib/datamart/chargebackServer";
 
 /** O corpo pede a checagem cruzada: só o `true` de verdade (a string "true" não vale, como no `testMode`). */
 export const pedeChecagemCruzada = (corpo: unknown): boolean =>
   (corpo as { crossDedup?: unknown } | null)?.crossDedup === true;
 
 /**
- * O corpo pede a trava do chargeback (2026-12-04, `travaDoChargeback` em `cxhub/shared/lib/datamart/chargebackServer.ts`):
- * só o `true` de verdade, como o `crossDedup`. Ela roda dentro do registro (`processResend`, `processRefund`), depois
- * do dedup do mesmo tipo, porque o `DUPLICATE_*` responde antes dela.
+ * O que o corpo pede da trava do chargeback (2026-12-04, `travaDoChargeback` em
+ * `cxhub/shared/lib/datamart/chargebackServer.ts`). Ligada por padrão desde 2026-12-30: só o `travaChargeback: false` de
+ * verdade a desliga (o time de chargeback liberou o pedido), e ele vence o `travaChargebackEstrita: true`, com que o que
+ * não deu para conferir não é registrado. Ela roda dentro do registro (`processResend`, `processRefund`), depois do
+ * dedup do mesmo tipo, porque o `DUPLICATE_*` responde antes dela.
  */
-export const pedeTravaChargeback = (corpo: unknown): boolean =>
-  (corpo as { travaChargeback?: unknown } | null)?.travaChargeback === true;
+export const pedeTravaChargeback = (corpo: unknown): ModoDaTrava => {
+  const pedido = corpo as { travaChargeback?: unknown; travaChargebackEstrita?: unknown } | null;
+  if (pedido?.travaChargeback === false) return "desligada";
+  return pedido?.travaChargebackEstrita === true ? "estrita" : "ligada";
+};
 
 /**
  * O corpo pede para não registrar o reenvio sem cobertura (2026-12-08, pedido do extravios-gobeaute): com a cotação

@@ -11,7 +11,7 @@ import { configuracaoQueFalta } from '../../../shared/lib/backendDireto';
 import { buildCancellationRow, prepararCancelamento } from '../../../shared/lib/cancellation/buildCancellationRow';
 import { casoDoCancelamento } from '../../../shared/lib/cancellation/casoDoCancelamento';
 import type { CancellationPayload } from '../../../shared/lib/cancellation/types';
-import { NOTA_DO_CHARGEBACK_NAO_CONFERIDO, travaDoChargeback } from '../../../shared/lib/datamart/chargebackServer';
+import { chargebackNaoConferido, notaDaTravaDesligada, NOTA_DO_CHARGEBACK_NAO_CONFERIDO, travaDoChargeback, type ModoDaTrava } from '../../../shared/lib/datamart/chargebackServer';
 import { conferirPedidoNoDataMart, prazoDaConferencia } from '../../../shared/lib/datamart/conferenciaServer';
 import { nfAusente, nfDoPedidoDoCosmos } from '../../../shared/lib/datamart/nfDaIntelipostServer';
 import { execucaoPadrao, valoresDaExecucaoPadrao } from '../../../shared/lib/execucaoPadrao';
@@ -53,8 +53,8 @@ export interface ProcessRefundOptions {
     registrarFalha?: boolean;
     /** O `idSolicitacao` da tentativa sem execução que esta refaz: o mesmo caso e a mesma linha. Só com `registrarFalha`. */
     tentativaAnterior?: string;
-    /** A trava do chargeback (2026-12-04, `travaDoChargeback`): só quem pede com `"travaChargeback": true`. */
-    travaChargeback?: boolean;
+    /** A trava do chargeback (2026-12-04, `travaDoChargeback`), pelo `pedeTravaChargeback`; ausente ⇒ ligada (2026-12-30). */
+    travaChargeback?: ModoDaTrava;
 }
 
 type Resultado = { body: RefundSubmitResponse; status: number };
@@ -159,8 +159,9 @@ export async function processRefund(
     const nfIntelipost = temOrganizacaoNoCosmos(brand) && nfAusente(data.invoiceNumber)
         ? nfDoPedidoDoCosmos(brand, String(data.ecommerceOrderId), prazoDaConferencia())
         : null;
-    // A trava do chargeback (2026-12-04), só para quem pede: também junto do dedup (as duas só leem). Nunca lança.
-    const chargeback = opcoes.travaChargeback ? travaDoChargeback(brand, String(data.ecommerceOrderId).trim()) : null;
+    // A trava do chargeback (2026-12-04), também junto do dedup (as duas só leem). Nunca lança.
+    const modoDaTrava = opcoes.travaChargeback ?? 'ligada';
+    const chargeback = modoDaTrava === 'desligada' ? null : travaDoChargeback(brand, String(data.ecommerceOrderId).trim());
     try {
         const [existente, tentativa] = await Promise.all([
             solicitacaoRecenteNoRegistro('REEMBOLSO', brand, String(data.ecommerceOrderId)),
@@ -189,10 +190,16 @@ export async function processRefund(
     }
 
     // ─── Pedido com chargeback: depois do dedup e antes de qualquer gravação, nem sem execução ────
-    // Sem conferir (Data Mart fora ou lento), não barra: a nota vai nas observações.
+    // Sem conferir (Data Mart fora ou lento), só a estrita barra: nas outras a nota vai nas observações.
     const trava = chargeback ? await chargeback : null;
     if (trava?.tipo === 'existe') return { body: { code: 'CHARGEBACK_EXISTS', message: trava.message }, status: 200 };
-    if (trava?.tipo === 'nao_conferido') dados = { ...dados, notes: [NOTA_DO_CHARGEBACK_NAO_CONFERIDO, dados.notes].filter(Boolean).join(' | ') };
+    if (trava?.tipo === 'nao_conferido' && modoDaTrava === 'estrita') {
+        return { body: chargebackNaoConferido(String(data.ecommerceOrderId).trim()), status: 200 };
+    }
+    const notaDaTrava = modoDaTrava === 'desligada'
+        ? notaDaTravaDesligada(brand, data.handledBy)
+        : trava?.tipo === 'nao_conferido' ? NOTA_DO_CHARGEBACK_NAO_CONFERIDO : null;
+    if (notaDaTrava) dados = { ...dados, notes: [notaDaTrava, dados.notes].filter(Boolean).join(' | ') };
 
     // ─── O que a conferência muda: NF e CD (ADR-018) ─────────────────────────────────────────────
     // Só recusa por fraude ou chargeback: o pedido sem NF de venda é registrado com a nota (2026-12-17).

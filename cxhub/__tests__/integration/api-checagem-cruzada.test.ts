@@ -142,30 +142,37 @@ describe('checagem cruzada nas rotas', () => {
     describe('travaChargeback', () => {
         const CHARGEBACK = { code: 'CHARGEBACK_EXISTS' as const, message: 'O pedido SH220183LC tem chargeback na Rede (…). Nada foi registrado.' };
 
-        it('o bot repassa a flag; sem ela, false (a string "true" não vale)', async () => {
-            await bot({ ...REENVIO, travaChargeback: true });
-            await bot({ ...REENVIO, travaChargeback: 'true' });
-            await bot(REENVIO);
-            expect(processResendMock.mock.calls.map(([input]) => input.travaChargeback)).toEqual([true, false, false]);
-        });
-
-        it('no bot, o CHARGEBACK_EXISTS volta sozinho: sem a causa da degradação, sem reason e sem aviso', async () => {
-            processResendMock.mockResolvedValue({ body: { ...CHARGEBACK, sentToAPI: false }, status: 200 });
-            const res = await bot({ ...REENVIO, travaChargeback: true });
-            expect(res.status).toBe(200);
-            expect(await res.json()).toEqual({ ...CHARGEBACK, sentToAPI: false });
-        });
-
-        it('o reembolso e a tela repassam a flag', async () => {
-            processRefundMock.mockResolvedValue({ body: CHARGEBACK, status: 200 });
-            const res = await reembolso({ ...REEMBOLSO, travaChargeback: true });
-            expect(await res.json()).toEqual(CHARGEBACK);
-            expect(processRefundMock.mock.calls[0][2]).toMatchObject({ travaChargeback: true });
-
+        it.each([
+            ['sem o campo', {}, 'ligada'],
+            ['com true', { travaChargeback: true }, 'ligada'],
+            ['com a string "false", que não vale', { travaChargeback: 'false' }, 'ligada'],
+            ['com false', { travaChargeback: false }, 'desligada'],
+            ['estrita', { travaChargebackEstrita: true }, 'estrita'],
+            ['com a string "true" na estrita, que não vale', { travaChargebackEstrita: 'true' }, 'ligada'],
+            ['false vence a estrita', { travaChargeback: false, travaChargebackEstrita: true }, 'desligada'],
+        ])('as três rotas repassam a trava %s', async (_, campos, modo) => {
+            await bot({ ...REENVIO, ...campos });
+            await reembolso({ ...REEMBOLSO, ...campos });
             await postTela(createRequest('http://localhost/api/sheets/append', {
-                method: 'POST', body: { brand: 'lescent', data: { numeroPedido: 'SH220183LC' }, travaChargeback: true },
+                method: 'POST', body: { brand: 'lescent', data: { numeroPedido: 'SH220183LC' }, ...campos },
             }));
-            expect(processResendMock.mock.calls[0][0]).toMatchObject({ travaChargeback: true });
+            expect(processResendMock.mock.calls.map(([input]) => input.travaChargeback)).toEqual([modo, modo]);
+            expect(processRefundMock.mock.calls[0][2]).toMatchObject({ travaChargeback: modo });
+        });
+
+        const NAO_CONFERIDO = { code: 'CHARGEBACK_NOT_CHECKED' as const, message: 'Não deu para conferir (…)', retryable: true as const };
+
+        it.each([['CHARGEBACK_EXISTS', CHARGEBACK], ['CHARGEBACK_NOT_CHECKED', NAO_CONFERIDO]])(
+            'no bot, o %s volta sozinho: sem a causa da degradação, sem reason e sem aviso', async (_, recusa) => {
+                processResendMock.mockResolvedValue({ body: { ...recusa, sentToAPI: false }, status: 200 });
+                const res = await bot({ ...REENVIO, travaChargebackEstrita: true });
+                expect(res.status).toBe(200);
+                expect(await res.json()).toEqual({ ...recusa, sentToAPI: false });
+            });
+
+        it('o reembolso devolve a recusa como veio', async () => {
+            processRefundMock.mockResolvedValue({ body: CHARGEBACK, status: 200 });
+            expect(await (await reembolso(REEMBOLSO)).json()).toEqual(CHARGEBACK);
         });
     });
 });

@@ -47,14 +47,18 @@ export type RefundWebhookResponseCode =
     | 'DUPLICATE_REFUND'
     /** Só com `"crossDedup": true` no corpo (2026-11-30, `api/checagemCruzada.ts`): o pedido já tem reenvio */
     | 'RESEND_EXISTS'
-    /** Só com `"travaChargeback": true` no corpo (2026-12-04, `travaDoChargeback`): o pedido tem chargeback */
+    /** O pedido tem chargeback (2026-12-04, `travaDoChargeback`); a trava só não roda com `"travaChargeback": false` */
     | 'CHARGEBACK_EXISTS'
+    /** Só com `"travaChargebackEstrita": true` (2026-12-30): não deu para conferir o chargeback, nada gravado; repita */
+    | 'CHARGEBACK_NOT_CHECKED'
     | 'API_TIMEOUT'
     | 'UNKNOWN_ERROR';
 
 export interface RefundSubmitResponse {
     code: RefundWebhookResponseCode;
     message: string;
+    /** Só no `CHARGEBACK_NOT_CHECKED`: nada foi gravado, e quem chama pode repetir */
+    retryable?: true;
     /**
      * `SHEET_WRITE_FAILED` (ADR-010): a fila do Metabase guardou e só a linha da planilha falhou — a solicitação ESTÁ
      * registrada e não deve ser repetida. Ausente nos demais casos (inclusive o `SHEETS_ERROR` de fila que recusou, em

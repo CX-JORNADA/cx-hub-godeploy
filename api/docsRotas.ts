@@ -2556,7 +2556,13 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "travaChargeback",
           "type": "boolean",
           "required": false,
-          "description": "Só true tem efeito (2026-12-04): pedido com chargeback não tem reenvio nem reembolso. Depois de o dedup (DUPLICATE_RESEND responde antes) e antes de qualquer gravação (fila, planilha, Cosmos), confere no Data Mart se a operadora do cartão abriu chargeback para o pedido (qualquer motivo e situação, na gold.cb_unificado_detalhe ou no dossiê (raw.cb_dossies), ligado pelo número do checkout nas tags do pedido, sem filtro de marca) e, com um, responde CHARGEBACK_EXISTS sem gravar nada, nem com a trava REGISTRAR_FALHA_DA_TELA. Vale também no modo de teste. Só nas marcas que estão no Data Mart: as 9 Gobeaute e a bncachos (na gobeaute não roda). Com o Data Mart fora ou sem resposta em 3 s, não barra: registra, com a nota [CHARGEBACK NÃO CONFERIDO: DATA MART SEM RESPOSTA] nas observações. O chargeback do Pagar.me não é achado (o código dele não fica nas tags). Quem não manda segue como antes."
+          "description": "Ligada por padrão desde 2026-12-30 (até ali, só com true): pedido com chargeback não tem reenvio nem reembolso. Só o false (booleano) a desliga, para o pedido que o time de chargeback liberou, e o registro leva a nota [TRAVA DO CHARGEBACK DESLIGADA A PEDIDO DE <quem pediu>] nas observações. Depois de o dedup (DUPLICATE_RESEND responde antes) e antes de qualquer gravação (fila, planilha, Cosmos), confere no Data Mart se a operadora do cartão abriu chargeback para o pedido (qualquer motivo e situação, na gold.cb_unificado_detalhe ou no dossiê (raw.cb_dossies), ligado pelo número do checkout nas tags do pedido ou, no dossiê, pelo número da loja (2026-12-30: assim o Pagar.me também é achado), sem filtro de marca) e, com um, responde CHARGEBACK_EXISTS sem gravar nada, nem com a trava REGISTRAR_FALHA_DA_TELA. Vale também no modo de teste. Só nas marcas que estão no Data Mart: as 9 Gobeaute e a bncachos (na gobeaute não roda). Com o Data Mart fora ou sem resposta em 3 s, não barra: registra, com a nota [CHARGEBACK NÃO CONFERIDO: DATA MART SEM RESPOSTA] nas observações. (com travaChargebackEstrita true, não registra). O dossiê do Pagar.me sem o número da loja, quase todos anteriores a 25/11/2026, não é achado."
+        },
+        {
+          "name": "travaChargebackEstrita",
+          "type": "boolean",
+          "required": false,
+          "description": "Só true tem efeito (2026-12-30; para as chamadas automáticas): quando a trava do chargeback não consegue conferir (Data Mart fora, sem resposta em 3 s ou número do pedido ilegível), responde CHARGEBACK_NOT_CHECKED com retryable true e não grava nada, em vez de registrar com a nota. Na gobeaute, que não está no Data Mart, não tem efeito. Com travaChargeback false, a trava não roda e este campo é ignorado."
         },
         {
           "name": "esperaDeSaldo",
@@ -3160,7 +3166,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 200,
-        "description": "CHARGEBACK_EXISTS (só com travaChargeback true, 2026-12-04): o pedido tem chargeback na gold.cb_unificado_detalhe ou no dossiê (raw.cb_dossies), ligado pelo número do checkout nas tags do pedido, sem filtro de marca; o dinheiro volta à cliente pela contestação. Vem depois do DUPLICATE_RESEND, também no modo de teste; nada foi registrado nem enviado ao Cosmos; não repita.",
+        "description": "CHARGEBACK_EXISTS (2026-12-04; desde 2026-12-30, em toda chamada sem travaChargeback false): o pedido tem chargeback na gold.cb_unificado_detalhe ou no dossiê (raw.cb_dossies), ligado pelo número do checkout nas tags do pedido ou, no dossiê, pelo número da loja (2026-12-30: assim o Pagar.me também é achado), sem filtro de marca; o dinheiro volta à cliente pela contestação. Vem depois do DUPLICATE_RESEND, também no modo de teste; nada foi registrado nem enviado ao Cosmos; não repita.",
         "fields": [
           {
             "name": "code",
@@ -3187,6 +3193,45 @@ export const ENDPOINTS: Endpoint[] = [
         "example": {
           "code": "CHARGEBACK_EXISTS",
           "message": "O pedido SH1029384KS tem chargeback na Rede (Mercadoria com defeito, aberto em 23/11/2026): o dinheiro volta à cliente pela contestação. Nada foi registrado.",
+          "sentToAPI": false
+        }
+      },
+      {
+        "status": 200,
+        "description": "CHARGEBACK_NOT_CHECKED (só com travaChargebackEstrita true, 2026-12-30): não deu para conferir o chargeback do pedido (Data Mart fora, sem resposta em 3 s ou número ilegível). Vem no lugar do CHARGEBACK_EXISTS, na mesma ordem; nada foi registrado nem enviado ao Cosmos por esta chamada; pode repetir em alguns minutos.",
+        "fields": [
+          {
+            "name": "code",
+            "type": "string",
+            "required": true,
+            "description": "Desfecho da solicitação.",
+            "enum": [
+              "CHARGEBACK_NOT_CHECKED"
+            ]
+          },
+          {
+            "name": "message",
+            "type": "string",
+            "required": true,
+            "description": "Diz o pedido e que nada foi registrado."
+          },
+          {
+            "name": "sentToAPI",
+            "type": "boolean",
+            "required": true,
+            "description": "Sempre false."
+          },
+          {
+            "name": "retryable",
+            "type": "boolean",
+            "required": true,
+            "description": "Sempre true: repetir é seguro."
+          }
+        ],
+        "example": {
+          "code": "CHARGEBACK_NOT_CHECKED",
+          "message": "Não deu para conferir se o pedido SH1029384KS tem chargeback. Nada foi registrado: tente de novo em alguns minutos.",
+          "retryable": true,
           "sentToAPI": false
         }
       },
@@ -3649,7 +3694,7 @@ export const ENDPOINTS: Endpoint[] = [
     "notes": [
       "Decida pelo code (e pelo reason) do corpo, não pelo status HTTP: DUPLICATE_RESEND, OUT_OF_STOCK, API_ERROR e SHEETS_ERROR chegam como 200.",
       "A rota não confere credencial própria: o token do Cosmos vai no corpo (token), e o header x-cosmos-token não é lido aqui.",
-      "Ordem do processamento: configuração → dedup de 24 h (só pela fila com o Data Mart fora, 2026-12-01; com a conferência no Data Mart junto, na apice, na yenzah e na denavita, a busca da NF que não veio e a do reenvio que o pedido já tem, nas do Cosmos) → com travaChargeback true, o chargeback do pedido (CHARGEBACK_EXISTS, 2026-12-04) → a troca do SKU antigo pelo atual e a conferência do nome, do telefone e do endereço de entrega (2026-12-15) → POST /resend no Cosmos, só sem reenvio anterior (na denavita e na gobeaute com REENVIO_NO_BLING=on, o reenvio no Bling) → fila do Metabase (→ planilha, só com PLANILHAS=on); recusa ou silêncio do Cosmos voltam sem registro nenhum (diferente do /api/reenvio/bot, que garante o registro), a não ser com a trava REGISTRAR_FALHA_DA_TELA ou, na falta de saldo, com esperaDeSaldo true (WAITING_STOCK).",
+      "Ordem do processamento: configuração → dedup de 24 h (só pela fila com o Data Mart fora, 2026-12-01; com a conferência no Data Mart junto, na apice, na yenzah e na denavita, a busca da NF que não veio e a do reenvio que o pedido já tem, nas do Cosmos) → o chargeback do pedido, sem travaChargeback false (CHARGEBACK_EXISTS ou, com travaChargebackEstrita true, CHARGEBACK_NOT_CHECKED) → a troca do SKU antigo pelo atual e a conferência do nome, do telefone e do endereço de entrega (2026-12-15) → POST /resend no Cosmos, só sem reenvio anterior (na denavita e na gobeaute com REENVIO_NO_BLING=on, o reenvio no Bling) → fila do Metabase (→ planilha, só com PLANILHAS=on); recusa ou silêncio do Cosmos voltam sem registro nenhum (diferente do /api/reenvio/bot, que garante o registro), a não ser com a trava REGISTRAR_FALHA_DA_TELA ou, na falta de saldo, com esperaDeSaldo true (WAITING_STOCK).",
       "A troca do SKU antigo pelo atual (2026-12-15, a pedido do Cosmos): quando a marca renomeia o SKU de uma variante da Shopify, o catálogo do Cosmos guarda os dois produtos, e o reenvio com o antigo travava no ERP dele (a loja do CD não tem mais variante com aquele SKU). Nas 6 marcas do Cosmos, antes do POST /resend, a rota procura no Data Mart os itens do pedido (gold.shopify_order_items) cuja variante tem hoje outro SKU no catálogo da Shopify (raw.shopify_products, extraído todo dia; desde a v54, no lugar da regra das vendas de 120 dias, que passava de 12 s). A comparação é pela variant_id, nunca pelo texto do SKU. Só troca quando o SKU atual existe ativo no catálogo do Cosmos; a remessa vai com o product_id dele, e os comentários da linha levam \"[CXHub] SKU antigo trocado pelo atual (a variante da Shopify mudou de SKU): <antigo> → <atual>\". A troca tem teto de 4 s, contado junto do dedup (2026-12-15, v53): sem resposta do Data Mart ou do Cosmos nesse tempo, o reenvio segue com os SKUs do pedido. Os componentes de kit e os pedidos GC não são trocados (não têm variante própria no pedido).",
       "O telefone e o endereço de entrega (2026-12-15): o ERP do Cosmos recusa o reenvio sem o nome da cliente, sem o telefone com DDD (10 dígitos ou mais), sem a rua, a cidade e a UF ou sem o CEP de 8 dígitos, e o reenvio ficava travado, sem NF. A rota confere antes do POST /resend e, sem um deles, responde API_ERROR (\"Falta <dado>…\") sem chamar o Cosmos. O número e o bairro continuam opcionais.",
       "A solicitação sem execução (trava REGISTRAR_FALHA_DA_TELA=on, desligada por padrão; 2026-11-27, depois de o Cosmos lento barrar reenvios na Black sem deixar rastro), só nas 6 marcas do Cosmos (2026-12-07: nas outras, o reenvio é da operação, e a linha \"não realizado\" o tirava do fluxo): o caso vai à fila sem automação e com status_execucao Cancelado e responsavel_execucao \"CX Hub\" (a DAG só aceita Realizado, Cancelado e Pendente), o que tira o caso dos indicadores e libera o dedup. O \"a conferir\" (o Cosmos não respondeu depois do POST) vai Pendente: se o reenvio foi criado, a gold casa o -R-n do Cosmos e o mostra Realizado. A nota [CXHub] <status>: <o que fazer> vai nas observações do caso (e, com PLANILHAS=on, a linha vai à planilha sem os campos da automação, com o status na célula de status). A nova tentativa (com o idSolicitacao ou, sem ele, pelo pedido: o caso sem execução mais recente dele nas últimas 24 h, 2026-12-07) atualiza o mesmo caso (Pendente, com \"Automação\" de responsável quando o Cosmos fez o reenvio) (e, com PLANILHAS=on, reescreve a mesma linha); ela passa de novo pela consulta do reenvio que o pedido já tem, então o \"a conferir\" que o Cosmos criou é só registrado. O \"a conferir\" também se resolve sozinho (2026-12-07): depois de cada rodada do lote, o cron pergunta ao Cosmos se o pedido tem um reenvio criado desde o caso (e antes do caso seguinte do mesmo pedido, se ele foi refeito em outra linha); com ele, o caso vira Pendente com \"Automação\"; sem ele 1 h depois do envio, Cancelado com \"CX Hub\" (com PLANILHAS=on, a linha acompanha: Realizado com a automação, ou \"Reenvio não realizado (o Cosmos não criou o reenvio)\", mudando só a célula de status que ainda diz \"a conferir\" e a nota [CXHub]; e a fila que recusa não tira a linha da planilha, ROW_UNCERTAIN). Com as planilhas desligadas, a fila que recusa deixa a falha sem registro, e a resposta é a de antes. A falta de saldo fica de fora (2026-12-15, decisão do usuário): o OUT_OF_STOCK, do Cosmos na hora ou do reenvio travado sem saldo, volta sem nada gravado, nem na fila nem na planilha. Sem a trava, nada disso muda.",
@@ -3761,7 +3806,13 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "travaChargeback",
           "type": "boolean",
           "required": false,
-          "description": "Só true tem efeito (2026-12-04): pedido com chargeback não tem reenvio nem reembolso. Depois de o crossDedup e do dedup do registro (REFUND_EXISTS e DUPLICATE_RESEND respondem antes), depois da busca do pedido, e antes de qualquer gravação (fila, planilha, Cosmos), confere no Data Mart se a operadora do cartão abriu chargeback para o pedido (qualquer motivo e situação, na gold.cb_unificado_detalhe ou no dossiê (raw.cb_dossies), ligado pelo número do checkout nas tags do pedido, sem filtro de marca) e, com um, responde CHARGEBACK_EXISTS sem gravar nada, nem com a trava REGISTRAR_FALHA_DA_TELA. Vale também no modo de teste. Só nas marcas que estão no Data Mart: as 9 Gobeaute e a bncachos (na gobeaute não roda). Com o Data Mart fora ou sem resposta em 3 s, não barra: registra, com a nota [CHARGEBACK NÃO CONFERIDO: DATA MART SEM RESPOSTA] nas observações. O chargeback do Pagar.me não é achado (o código dele não fica nas tags). Quem não manda segue como antes."
+          "description": "Ligada por padrão desde 2026-12-30 (até ali, só com true): pedido com chargeback não tem reenvio nem reembolso. Só o false (booleano) a desliga, para o pedido que o time de chargeback liberou, e o registro leva a nota [TRAVA DO CHARGEBACK DESLIGADA A PEDIDO DE <quem pediu>] nas observações. Depois de o crossDedup e do dedup do registro (REFUND_EXISTS e DUPLICATE_RESEND respondem antes), depois da busca do pedido, e antes de qualquer gravação (fila, planilha, Cosmos), confere no Data Mart se a operadora do cartão abriu chargeback para o pedido (qualquer motivo e situação, na gold.cb_unificado_detalhe ou no dossiê (raw.cb_dossies), ligado pelo número do checkout nas tags do pedido ou, no dossiê, pelo número da loja (2026-12-30: assim o Pagar.me também é achado), sem filtro de marca) e, com um, responde CHARGEBACK_EXISTS sem gravar nada, nem com a trava REGISTRAR_FALHA_DA_TELA. Vale também no modo de teste. Só nas marcas que estão no Data Mart: as 9 Gobeaute e a bncachos (na gobeaute não roda). Com o Data Mart fora ou sem resposta em 3 s, não barra: registra, com a nota [CHARGEBACK NÃO CONFERIDO: DATA MART SEM RESPOSTA] nas observações. (com travaChargebackEstrita true, não registra). O dossiê do Pagar.me sem o número da loja, quase todos anteriores a 25/11/2026, não é achado."
+        },
+        {
+          "name": "travaChargebackEstrita",
+          "type": "boolean",
+          "required": false,
+          "description": "Só true tem efeito (2026-12-30; para as chamadas automáticas): quando a trava do chargeback não consegue conferir (Data Mart fora, sem resposta em 3 s ou número do pedido ilegível), responde CHARGEBACK_NOT_CHECKED com retryable true e não grava nada, em vez de registrar com a nota. Na gobeaute, que não está no Data Mart, não tem efeito. Com travaChargeback false, a trava não roda e este campo é ignorado."
         },
         {
           "name": "retryNoCoverage",
@@ -4447,7 +4498,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 200,
-        "description": "CHARGEBACK_EXISTS (só com travaChargeback true, 2026-12-04): o pedido tem chargeback na gold.cb_unificado_detalhe ou no dossiê (raw.cb_dossies), ligado pelo número do checkout nas tags do pedido, sem filtro de marca; o dinheiro volta à cliente pela contestação. Vem depois do REFUND_EXISTS e do DUPLICATE_RESEND, também no modo de teste e com executeResend false; a resposta vem sem reason, itens nem apiPreview; nada foi registrado nem enviado ao Cosmos; não repita.",
+        "description": "CHARGEBACK_EXISTS (2026-12-04; desde 2026-12-30, em toda chamada sem travaChargeback false): o pedido tem chargeback na gold.cb_unificado_detalhe ou no dossiê (raw.cb_dossies), ligado pelo número do checkout nas tags do pedido ou, no dossiê, pelo número da loja (2026-12-30: assim o Pagar.me também é achado), sem filtro de marca; o dinheiro volta à cliente pela contestação. Vem depois do REFUND_EXISTS e do DUPLICATE_RESEND, também no modo de teste e com executeResend false; a resposta vem sem reason, itens nem apiPreview; nada foi registrado nem enviado ao Cosmos; não repita.",
         "fields": [
           {
             "name": "code",
@@ -4474,6 +4525,45 @@ export const ENDPOINTS: Endpoint[] = [
         "example": {
           "code": "CHARGEBACK_EXISTS",
           "message": "O pedido SH1029384KS tem chargeback na Rede (Mercadoria com defeito, aberto em 23/11/2026): o dinheiro volta à cliente pela contestação. Nada foi registrado.",
+          "sentToAPI": false
+        }
+      },
+      {
+        "status": 200,
+        "description": "CHARGEBACK_NOT_CHECKED (só com travaChargebackEstrita true, 2026-12-30): não deu para conferir o chargeback do pedido (Data Mart fora, sem resposta em 3 s ou número ilegível). Vem no lugar do CHARGEBACK_EXISTS, na mesma ordem; nada foi registrado nem enviado ao Cosmos por esta chamada; pode repetir em alguns minutos.",
+        "fields": [
+          {
+            "name": "code",
+            "type": "string",
+            "required": true,
+            "description": "Desfecho da solicitação.",
+            "enum": [
+              "CHARGEBACK_NOT_CHECKED"
+            ]
+          },
+          {
+            "name": "message",
+            "type": "string",
+            "required": true,
+            "description": "Diz o pedido e que nada foi registrado."
+          },
+          {
+            "name": "sentToAPI",
+            "type": "boolean",
+            "required": true,
+            "description": "Sempre false."
+          },
+          {
+            "name": "retryable",
+            "type": "boolean",
+            "required": true,
+            "description": "Sempre true: repetir é seguro."
+          }
+        ],
+        "example": {
+          "code": "CHARGEBACK_NOT_CHECKED",
+          "message": "Não deu para conferir se o pedido SH1029384KS tem chargeback. Nada foi registrado: tente de novo em alguns minutos.",
+          "retryable": true,
           "sentToAPI": false
         }
       },
@@ -5120,11 +5210,11 @@ export const ENDPOINTS: Endpoint[] = [
     ],
     "notes": [
       "Decida pelo code e pelo reason do corpo, nunca pelo status HTTP nem pelo texto do message: DUPLICATE_RESEND, OUT_OF_STOCK, WAITING_STOCK e SHEETS_ERROR chegam como 200, e o message muda de redação.",
-      "Ordem das checagens: segredo configurado (503) → x-bot-secret (401) → JSON (400) → brand presente e aceita (400) → testMode booleano (400) → reshipment.carrier.fixa e vetadas (400) → order.ecommerceOrderId fora do teste (400) → reenvio parcial com itens (422) → com crossDedup true, o reembolso do pedido nas 24 h (REFUND_EXISTS, ou 503 se o registro não responder) → busca do pedido e guardas → com COTACAO_NO_BOT ligado, a cotação (424 CARRIER_QUOTE_UNAVAILABLE, ou o registro sem automação CARRIER_NO_COVERAGE; com retryNoCoverage ou reshipment.carrier.fixa true, 200 CARRIER_NO_COVERAGE sem gravar) → no registro: dedup (DUPLICATE_RESEND) → com travaChargeback true, o chargeback do pedido (CHARGEBACK_EXISTS, 2026-12-04) → a troca do SKU antigo pelo atual e a conferência do nome, do telefone e do endereço de entrega (2026-12-15, as mesmas do /api/sheets/append) → Cosmos (na denavita e na gobeaute com REENVIO_NO_BLING=on, o Bling; com esperaDeSaldo true, a falta de saldo responde WAITING_STOCK) → fila → planilha (só com PLANILHAS=on).",
+      "Ordem das checagens: segredo configurado (503) → x-bot-secret (401) → JSON (400) → brand presente e aceita (400) → testMode booleano (400) → reshipment.carrier.fixa e vetadas (400) → order.ecommerceOrderId fora do teste (400) → reenvio parcial com itens (422) → com crossDedup true, o reembolso do pedido nas 24 h (REFUND_EXISTS, ou 503 se o registro não responder) → busca do pedido e guardas → com COTACAO_NO_BOT ligado, a cotação (424 CARRIER_QUOTE_UNAVAILABLE, ou o registro sem automação CARRIER_NO_COVERAGE; com retryNoCoverage ou reshipment.carrier.fixa true, 200 CARRIER_NO_COVERAGE sem gravar) → no registro: dedup (DUPLICATE_RESEND) → o chargeback do pedido, sem travaChargeback false (CHARGEBACK_EXISTS ou, com travaChargebackEstrita true, CHARGEBACK_NOT_CHECKED) → a troca do SKU antigo pelo atual e a conferência do nome, do telefone e do endereço de entrega (2026-12-15, as mesmas do /api/sheets/append) → Cosmos (na denavita e na gobeaute com REENVIO_NO_BLING=on, o Bling; com esperaDeSaldo true, a falta de saldo responde WAITING_STOCK) → fila → planilha (só com PLANILHAS=on).",
       "Cotação do frete (COTACAO_NO_BOT, 2026-12-08, decisão deste app): só no reenvio que iria ao Cosmos, depois das guardas, e, desde 2026-12-23, no reenvio da apice que sairia pela Loggi. Nele, a cotação só muda a transportadora do registro, a resposta traz o cotacao com decisao troca e porque desativada e, sem opção do site ou sem resposta, vale Correios Sedex, sem 424. Desde 2026-12-28 são a Intelipost e o site juntos (a nota seguinte); esta descreve a parte do site e a decisão com a Intelipost fora. O site, desde 2026-12-10, é a API de cotação do site da Gobeaute, a mesma do checkout (POST cotacao.gobeaute.com.br/api/v1/quote/{marca}, com a chave COTACAO_GOBEAUTE_API_KEY no x-api-key), porque a Intelipost dava respostas inconsistentes; de 08 a 10/12 era a Intelipost pelo GoAccess. Uma pergunta por reenvio, com o CEP de entrega e os SKUs, com o peso da remessa do pedido no Data Mart (sem ela, 1 kg); o CD de origem quem escolhe é o site. O site só devolve o que o checkout venderia para o CEP: a melhor opção de cada modalidade (Normal e Expresso). A original dos Correios (Sedex ou PAC) fica sempre, sem perguntar, porque os Correios atendem todo CEP. A original que o site trouxe segue; a que ele não trouxe é trocada pela opção de menor frete do site que tem cadastro no mapa do CX Hub (empate: o menor prazo), e os comentários da linha ganham \"Original X não atende o CEP 01310-xxx na cotação do site; reenvio por Y (cotação: frete R$ 6,90, 3 dias)\". A resposta do site vale 3 dias para a mesma marca e o mesmo CEP, inclusive em outro pedido; a sem nenhuma opção não vale, e o site é perguntado de novo (2026-12-24); a falta de resposta nunca é guardada, e o 5xx, o 429 e o tempo esgotado têm uma nova tentativa. Em simular, a cotação roda depois da resposta e não muda nada; no modo de teste, roda antes e a decisão vem no cotacao e no apiPreview.cotacao. Desligado, ou sem o secret, nada muda. Os serviços desativados (a DiasLog SP, desde 2026-12-08, porque o CD SP fechou em 03/2026, e a Loggi, desde 2026-12-23, porque não coleta mais na Estoca) nunca são escolhidos, nem quando o site os traz: a original desativada vai à troca (porque: desativada), e a anotação diz \"Original X: DiasLog SP desativada (CD SP fechado em 03/2026); reenvio por Y (…)\", sem o CEP. Sem a cotação, o reenvio com ela é registrado sem automação (reason CARRIER_DISABLED). A cotação usa o que sobra da fase do Cosmos (até 25 s), sem tocar na reserva das postagens: o orçamento de 150 s não muda.",
       "As duas fontes da cotação (2026-12-28, decisão deste app): em 24/12/2026, um lote pediu J&T em 580 reenvios, e 14 saíram por outra transportadora, porque o site só devolve a melhor opção de cada modalidade, e a ausência da J&T foi lida como falta de cobertura. Desde então, a Intelipost (POST {INTELIPOST_GATEWAY_URL}/{marca}/quote_by_product, pelo GoAccess: uma pergunta só pela transportadora pedida e uma pelas opções da conta) e o site são perguntados ao mesmo tempo, dentro do mesmo prazo. A pedida atende se a Intelipost a cotou ou se o site a trouxe, e então fica, mesmo mais cara. Só é trocada quando a Intelipost diz que ela não atende e o site não a trouxe, pela opção de menor custo da Intelipost (empate: o menor prazo). A opção que só o site trouxe tem o custo perguntado numa segunda rodada; sem ele, fica no fim da lista, pelo prazo. O preço do site nunca é comparado com o custo da Intelipost. Se a Intelipost falhar, vale o site, como na nota acima. Se só o site falhar, decide a Intelipost, e só troca se ela disser que a pedida não atende. Sem resposta das duas, 424. O GoAccess aceita 10 consultas a cada 10 s, e o que não couber no prazo fica sem custo. A resposta da Intelipost não é guardada.",
       "reshipment.carrier.fixa e reshipment.carrier.vetadas (2026-12-28, decisão deste app) servem ao lote que não pode ser trocado à revelia.",
-      "A decisão da cotação na resposta (cotacao, 2026-12-08, pedido do extravios-gobeaute): sempre que a cotação roda antes da resposta (COTACAO_NO_BOT ligado, ou o modo de teste), toda resposta que sai depois dela traz o campo cotacao (o sucesso, o registro sem automação, o DUPLICATE_RESEND, o CARRIER_NO_COVERAGE e o 424), menos o CHARGEBACK_EXISTS, que volta sozinho. Nunca leva o CEP nem a chave. Em simular fora do modo de teste não vem, e as marcas sem Cosmos não são cotadas.",
+      "A decisão da cotação na resposta (cotacao, 2026-12-08, pedido do extravios-gobeaute): sempre que a cotação roda antes da resposta (COTACAO_NO_BOT ligado, ou o modo de teste), toda resposta que sai depois dela traz o campo cotacao (o sucesso, o registro sem automação, o DUPLICATE_RESEND, o CARRIER_NO_COVERAGE e o 424), menos o CHARGEBACK_EXISTS e o CHARGEBACK_NOT_CHECKED, que voltam sozinhos. Nunca leva o CEP nem a chave. Em simular fora do modo de teste não vem, e as marcas sem Cosmos não são cotadas.",
       "retryNoCoverage (2026-12-08, decisão deste app): é opcional porque o Typebot e a tela tratam o \"nenhuma atende\" pelo registro sem automação (reason CARRIER_NO_COVERAGE); quem manda é o extravios-gobeaute, que prefere tentar de novo a deixar uma linha para tratativa manual.",
       "crossDedup (2026-11-30, decisão deste app): reenvio e reembolso do mesmo pedido não andam juntos. É opcional porque a tela do CX Hub, o Typebot e o Portal não conhecem o REFUND_EXISTS; quem manda é o extravios-gobeaute. O espelho no /api/refund/submit é o RESEND_EXISTS.",
       "As marcas aceitas vêm da rota dados (as mesmas do formulário de reenvio da tela); se ela não responder em 5 s, valem as 11 marcas do enum.",
@@ -5249,7 +5339,13 @@ export const ENDPOINTS: Endpoint[] = [
           "name": "travaChargeback",
           "type": "boolean",
           "required": false,
-          "description": "Só true tem efeito (2026-12-04): pedido com chargeback não tem reenvio nem reembolso. Depois de o crossDedup e do dedup do reembolso (RESEND_EXISTS e DUPLICATE_REFUND respondem antes) e antes de qualquer gravação (fila, planilha, Cosmos), confere no Data Mart se a operadora do cartão abriu chargeback para o pedido (qualquer motivo e situação, na gold.cb_unificado_detalhe ou no dossiê (raw.cb_dossies), ligado pelo número do checkout nas tags do pedido, sem filtro de marca) e, com um, responde CHARGEBACK_EXISTS sem gravar nada, nem com a trava REGISTRAR_FALHA_DA_TELA. Vale também no modo de teste. Só nas marcas que estão no Data Mart: as 9 Gobeaute e a bncachos (na gobeaute não roda). Com o Data Mart fora ou sem resposta em 3 s, não barra: registra, com a nota [CHARGEBACK NÃO CONFERIDO: DATA MART SEM RESPOSTA] nas observações. O chargeback do Pagar.me não é achado (o código dele não fica nas tags). Quem não manda segue como antes."
+          "description": "Ligada por padrão desde 2026-12-30 (até ali, só com true): pedido com chargeback não tem reenvio nem reembolso. Só o false (booleano) a desliga, para o pedido que o time de chargeback liberou, e o registro leva a nota [TRAVA DO CHARGEBACK DESLIGADA A PEDIDO DE <quem pediu>] nas observações. Depois de o crossDedup e do dedup do reembolso (RESEND_EXISTS e DUPLICATE_REFUND respondem antes) e antes de qualquer gravação (fila, planilha, Cosmos), confere no Data Mart se a operadora do cartão abriu chargeback para o pedido (qualquer motivo e situação, na gold.cb_unificado_detalhe ou no dossiê (raw.cb_dossies), ligado pelo número do checkout nas tags do pedido ou, no dossiê, pelo número da loja (2026-12-30: assim o Pagar.me também é achado), sem filtro de marca) e, com um, responde CHARGEBACK_EXISTS sem gravar nada, nem com a trava REGISTRAR_FALHA_DA_TELA. Vale também no modo de teste. Só nas marcas que estão no Data Mart: as 9 Gobeaute e a bncachos (na gobeaute não roda). Com o Data Mart fora ou sem resposta em 3 s, não barra: registra, com a nota [CHARGEBACK NÃO CONFERIDO: DATA MART SEM RESPOSTA] nas observações. (com travaChargebackEstrita true, não registra). O dossiê do Pagar.me sem o número da loja, quase todos anteriores a 25/11/2026, não é achado."
+        },
+        {
+          "name": "travaChargebackEstrita",
+          "type": "boolean",
+          "required": false,
+          "description": "Só true tem efeito (2026-12-30; para as chamadas automáticas): quando a trava do chargeback não consegue conferir (Data Mart fora, sem resposta em 3 s ou número do pedido ilegível), responde CHARGEBACK_NOT_CHECKED com retryable true e não grava nada, em vez de registrar com a nota. Na gobeaute, que não está no Data Mart, não tem efeito. Com travaChargeback false, a trava não roda e este campo é ignorado."
         },
         {
           "name": "data.brand",
@@ -5515,7 +5611,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 200,
-        "description": "CHARGEBACK_EXISTS (só com travaChargeback true, 2026-12-04): o pedido tem chargeback na gold.cb_unificado_detalhe ou no dossiê (raw.cb_dossies), ligado pelo número do checkout nas tags do pedido, sem filtro de marca; o dinheiro volta à cliente pela contestação. Vem depois do RESEND_EXISTS e do DUPLICATE_REFUND; nada foi registrado; não repita.",
+        "description": "CHARGEBACK_EXISTS (2026-12-04; desde 2026-12-30, em toda chamada sem travaChargeback false): o pedido tem chargeback na gold.cb_unificado_detalhe ou no dossiê (raw.cb_dossies), ligado pelo número do checkout nas tags do pedido ou, no dossiê, pelo número da loja (2026-12-30: assim o Pagar.me também é achado), sem filtro de marca; o dinheiro volta à cliente pela contestação. Vem depois do RESEND_EXISTS e do DUPLICATE_REFUND; nada foi registrado; não repita.",
         "fields": [
           {
             "name": "code",
@@ -5536,6 +5632,38 @@ export const ENDPOINTS: Endpoint[] = [
         "example": {
           "code": "CHARGEBACK_EXISTS",
           "message": "O pedido SH1029384KS tem chargeback na Rede (Mercadoria com defeito, aberto em 23/11/2026): o dinheiro volta à cliente pela contestação. Nada foi registrado."
+        }
+      },
+      {
+        "status": 200,
+        "description": "CHARGEBACK_NOT_CHECKED (só com travaChargebackEstrita true, 2026-12-30): não deu para conferir o chargeback do pedido (Data Mart fora, sem resposta em 3 s ou número ilegível). Vem no lugar do CHARGEBACK_EXISTS, na mesma ordem; nada foi registrado; pode repetir em alguns minutos.",
+        "fields": [
+          {
+            "name": "code",
+            "type": "string",
+            "required": true,
+            "description": "Desfecho da solicitação.",
+            "enum": [
+              "CHARGEBACK_NOT_CHECKED"
+            ]
+          },
+          {
+            "name": "message",
+            "type": "string",
+            "required": true,
+            "description": "Diz o pedido e que nada foi registrado."
+          },
+          {
+            "name": "retryable",
+            "type": "boolean",
+            "required": true,
+            "description": "Sempre true: repetir é seguro."
+          }
+        ],
+        "example": {
+          "code": "CHARGEBACK_NOT_CHECKED",
+          "message": "Não deu para conferir se o pedido SH1029384KS tem chargeback. Nada foi registrado: tente de novo em alguns minutos.",
+          "retryable": true
         }
       },
       {
@@ -5820,7 +5948,7 @@ export const ENDPOINTS: Endpoint[] = [
       },
       {
         "status": 422,
-        "description": "UNKNOWN_ERROR, só apice, yenzah e denavita (decisão de 2026-12-04): o pedido pago foi cancelado na Shopify antes de faturar, sem remessa na Intelipost, e a operadora do cartão abriu um chargeback para ele (qualquer motivo, na gold.cb_unificado_detalhe ou no dossiê (raw.cb_dossies), ligado pelo número do checkout nas tags do pedido, sem filtro de marca: a mesma consulta do travaChargeback, desde 2026-12-04). O dinheiro já volta à cliente pela contestação: o reembolso não é registrado por aqui; nada foi gravado.",
+        "description": "UNKNOWN_ERROR, só apice, yenzah e denavita (decisão de 2026-12-04): o pedido pago foi cancelado na Shopify antes de faturar, sem remessa na Intelipost, e a operadora do cartão abriu um chargeback para ele (qualquer motivo, na gold.cb_unificado_detalhe ou no dossiê (raw.cb_dossies), ligado pelo número do checkout nas tags do pedido ou, no dossiê, pelo número da loja (2026-12-30: assim o Pagar.me também é achado), sem filtro de marca: a mesma consulta do travaChargeback, desde 2026-12-04). O dinheiro já volta à cliente pela contestação: o reembolso não é registrado por aqui; nada foi gravado.",
         "fields": [
           {
             "name": "code",
@@ -5923,7 +6051,7 @@ export const ENDPOINTS: Endpoint[] = [
       "Não há testMode nesta rota: um \"testMode\": true no corpo é ignorado e a chamada registra de verdade.",
       "Decida pelo code (e pelo reason), não só pelo HTTP: DUPLICATE_REFUND e os dois SHEETS_ERROR vêm com 200.",
       "crossDedup (2026-11-30, decisão deste app): reenvio e reembolso do mesmo pedido não andam juntos. É opcional porque a tela do CX Hub não conhece o RESEND_EXISTS (mostraria \"erro de conexão\"); quem manda é o extravios-gobeaute. A checagem roda antes do dedup do reembolso; o espelho no /api/reenvio/bot é o REFUND_EXISTS.",
-      "Só brand, data, idSolicitacao, crossDedup e travaChargeback são lidos; outros campos no topo (ex.: assincrono) e campos extras em data são ignorados.",
+      "Só brand, data, idSolicitacao, crossDedup, travaChargeback e travaChargebackEstrita são lidos; outros campos no topo (ex.: assincrono) e campos extras em data são ignorados.",
       "O reembolso sem execução (trava REGISTRAR_FALHA_DA_TELA=on, desligada por padrão; 2026-11-27): os 422 (pedido cancelado antes de faturar por fraude ou com chargeback, chave Pix exigida e ausente), o 503 do dedup fora do ar e a fila que recusa deixam de terminar sem registro. O caso vai à fila com status_execucao Cancelado e responsavel_execucao \"CX Hub\", fora dos indicadores e do dedup; com PLANILHAS=on, a linha vai à planilha com a nota [CXHub] <status>: <o que fazer> nas observações e o status na coluna de onde o financeiro decide o que pagar (a de status das 6 do Cosmos, \"Status Reembolso\" na yenzah e na denavita, que não têm observações). A apice fica de fora (2026-12-07, a mesma regra do reenvio das marcas sem Cosmos): a linha com a nota \"Envie de novo pela Central\" fazia a agente mandar de novo, e lá a falha volta sem registro. A nova tentativa (com o idSolicitacao ou, sem ele, pelo pedido: o caso sem execução mais recente dele nas últimas 24 h, 2026-12-07) atualiza o mesmo caso (Pendente) e, com PLANILHAS=on, reescreve a mesma linha, com o status limpo. A chave Pix recusada não vai para a linha. O reembolso do Bot fica de fora. Antes de ligar: alinhar com o financeiro o texto do status, e os indicadores (Monitor da Black, backoffice) precisam ignorar o Cancelado do \"CX Hub\".",
       "Os campos obrigatórios só não podem faltar nem ser null: string vazia passa na validação.",
       "Dedup: mesmo tipo (REEMBOLSO), mesma marca e mesmos dígitos do pedido, criado nas últimas 24 h, na fila ou na raw; um reembolso já cancelado não conta. O lado também conta: o pedido da Gocreators (GC104306BB) só barra o GC, e o #104306 só barra o SH/#n. Com o Data Mart fora (2026-12-01), vale só a fila, com a janela 30 min maior: todo caso passa por ela, que guarda o gravado por 7 dias.",
@@ -5933,7 +6061,7 @@ export const ENDPOINTS: Endpoint[] = [
       "O responsável padrão da apice (decisão do usuário de 2026-12-22): o reembolso da apice nasce Pendente, com o \"Grok Bot\" de responsável da execução: é a automação que trata os casos da apice logo depois do registro. Na fila, isso vai numa atualização da execução (status_execucao Pendente, responsavel_execucao \"Grok Bot\") logo depois do caso, só quando a fila aceitou o caso. Com PLANILHAS=on, a linha sai com \"Pendente\" no Reembolso Feito e \"Grok Bot\" no Responsável Reembolso. O data.handledBy (quem pediu) não muda, nem o caso CANCELAMENTO do handledBy \"Bot\". A falha ao enfileirar a atualização vai ao log e não muda a resposta. A yenzah, a denavita e as outras marcas não mudam. A env RESPONSAVEL_PADRAO=off volta ao de antes sem deploy: o caso sai sem status nem responsável da execução.",
       "Planilhas das marcas (desde 2026-12-11): desligadas por padrão, porque as agentes deixaram de usá-las. O registro termina na fila, nenhuma planilha é lida nem gravada, e as respostas e os avisos de planilha (SHEET_WRITE_FAILED) não acontecem. Os códigos de contrato ficam: SHEETS_ERROR sem reason é a fila que recusou, e API_TIMEOUT é a fila incerta. A env PLANILHAS=on religa tudo sem deploy, e as regras de planilha desta rota voltam a valer.",
       "Com PLANILHAS=on, toda marca com planilha grava a pixKey na planilha; em toda marca, ela vai cifrada à fila (dado sensível: nunca vai em claro à fila nem ao log); na kokeshi ela vai no fim das Observações da linha, porque a planilha dela está deslocada. A planilha da apice, yenzah e denavita recebe fórmulas de prazo e SLA, e é daí que vem a variante \"sem as fórmulas\" do SHEET_WRITE_FAILED.",
-      "Ordem nas sem Cosmos com planilha (ADR-018): chave Pix obrigatória que faltou (422) → configuração → dedup de 24 h, com a conferência no Data Mart junto (teto de 12 s; sem a NF no Data Mart, o metacampo da Shopify e a Intelipost ao vivo no mesmo teto) → com travaChargeback true, o chargeback do pedido (CHARGEBACK_EXISTS, nas 9 marcas Gobeaute e na bncachos) → pedido cancelado antes de faturar por fraude ou com chargeback (422) → pedido sem NF de venda, com a prova do Data Mart e as fontes de fora sem NF: registrado com a nota [SEM NF DE VENDA: PEDIDO NÃO FATURADO] (até 2026-12-17, 422; o pago e cancelado na Shopify sem remessa segue com a NF \"0\") → fila → planilha (só com PLANILHAS=on). A conferência nunca impede o registro: o que não deu para conferir fica com o valor que veio, e a nota com o motivo vai nas observações. As 6 marcas do Cosmos e a gobeaute não passam por ela.",
+      "Ordem nas sem Cosmos com planilha (ADR-018): chave Pix obrigatória que faltou (422) → configuração → dedup de 24 h, com a conferência no Data Mart junto (teto de 12 s; sem a NF no Data Mart, o metacampo da Shopify e a Intelipost ao vivo no mesmo teto) → o chargeback do pedido, sem travaChargeback false (CHARGEBACK_EXISTS ou, com travaChargebackEstrita true, CHARGEBACK_NOT_CHECKED; nas 9 marcas Gobeaute e na bncachos) → pedido cancelado antes de faturar por fraude ou com chargeback (422) → pedido sem NF de venda, com a prova do Data Mart e as fontes de fora sem NF: registrado com a nota [SEM NF DE VENDA: PEDIDO NÃO FATURADO] (até 2026-12-17, 422; o pago e cancelado na Shopify sem remessa segue com a NF \"0\") → fila → planilha (só com PLANILHAS=on). A conferência nunca impede o registro: o que não deu para conferir fica com o valor que veio, e a nota com o motivo vai nas observações. As 6 marcas do Cosmos e a gobeaute não passam por ela.",
       "A chave Pix só é obrigatória (apice, yenzah e denavita) com a env CHAVE_PIX_OBRIGATORIA=on, desligada neste app até a Central de Tickets e o reembolso do Bot mandarem a chave. Nas outras marcas é sempre opcional.",
       "Pior caso calculado no código ≈ 73 s (dedup + fila até 16 s + planilha até 25 s, esta só com PLANILHAS=on); a rota declara maxDuration de 120 s, então use um timeout de cliente de pelo menos 120 s.",
       "Método diferente de POST responde 405 {\"code\": \"METHOD_NOT_ALLOWED\", \"message\": \"Use POST nesta rota.\"} (roteador)."

@@ -1,4 +1,5 @@
 import { MARCAS_SEM_COSMOS } from '../../../shared/lib/constants';
+import type { ModoDaTrava } from '../../../shared/lib/datamart/chargebackServer';
 import type {
     MarcaCxHub,
     ResendSubmissionData,
@@ -57,8 +58,8 @@ export interface PostResendWebhookInput {
     /** Só a tela (`/api/sheets/append`): ver `ProcessResendInput`. */
     registrarFalha?: boolean;
     tentativaAnterior?: string;
-    /** A trava do chargeback (`ProcessResendInput`): o bot e a tela, quando o corpo pede. */
-    travaChargeback?: boolean;
+    /** A trava do chargeback (`ProcessResendInput`): o que o corpo pede, no bot e na tela. */
+    travaChargeback?: ModoDaTrava;
     /** A espera de saldo (`ProcessResendInput`): o bot e a tela, quando o corpo pede. */
     esperaDeSaldo?: boolean;
     /** Reenvio no Bling (Denavita e Gobeaute): ver `ProcessResendInput`. */

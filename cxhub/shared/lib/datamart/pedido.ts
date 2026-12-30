@@ -1,7 +1,7 @@
 import { repartirPeloMaiorResto } from '../centavos';
-import { SUFIXO_DO_PEDIDO, type MarcaSemCosmosComPlanilha } from '../constants';
+import type { MarcaCxHub, MarcaSemCosmosComPlanilha } from '../constants';
 import { temNfNaShopify, type OrigemDaNf } from '../nfDaVenda';
-import { lerNumeroDaLoja, nomeDoGc, pareceGc } from '../pedido/numeroDaLoja';
+import { lerNumeroDaLoja, nomeDoGc, pareceGc, siglaDaMarcaNoPedido } from '../pedido/numeroDaLoja';
 import type {
     BaseDoValorDaNf,
     CampoConferido,
@@ -74,8 +74,8 @@ export function numeroDasLeituras(texto: string | null | undefined, marca?: stri
 }
 
 /** O número do pedido como a planilha o guarda: `1731559` na Ápice vira `SH1731559AP`; o GC fica inteiro. */
-export function pedidoDaPlanilha(marca: MarcaSemCosmosComPlanilha, numero: string): string {
-    return pareceGc(numero) ? numero : `SH${numero}${SUFIXO_DO_PEDIDO[marca]}`;
+export function pedidoDaPlanilha(marca: MarcaCxHub, numero: string): string {
+    return pareceGc(numero) ? numero : `SH${numero}${siglaDaMarcaNoPedido(marca)}`;
 }
 
 /** Os kits do pedido, na ordem em que aparecem: cada um com os componentes únicos e as unidades de cada um em UM kit. */

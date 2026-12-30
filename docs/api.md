@@ -65,9 +65,9 @@ não é `gdk_`.
 | GET | `/api/datamart/products?brand=apice\|yenzah\|denavita` | O catálogo de produtos avulsos da marca no Data Mart, no formato dos produtos do Cosmos: o mimo e a troca do reenvio das marcas sem Cosmos. Na Ápice, só o SKU com prova de que existe no Tiny do varejo (ativo na cópia do cadastro ou vendido no varejo em 180 dias; desde 2026-11-30). Sai da cópia do `env.DB`, que o cron renova de hora em hora (ver "Cópia do catálogo") |
 | GET | `/api/datamart/order-context?brand=apice\|yenzah\|denavita&order=` | O que o servidor vai gravar para o pedido (ADR-018): `nf` e `nfStatus` (`achada`, com o `nfOrigem`: `datamart`, `shopify` ou `intelipost`; `ausente`; ou `desconhecida`, com o `nfMotivo`: `sem_resposta`, `nf_fora_do_data_mart` ou `pedido_cancelado_no_tiny`), `cd`, `statusSugerido`, `avisos`, a composição dos `kits` e o que ficou em `naoConferidos`. Data Mart fora dá 200 com `desconhecida`, não erro. Sem cache |
 | GET | `/api/resend/data?origin=reenvio\|reembolso\|logistica` | Os dropdowns do formulário (app `rota-dados-cxhub`) |
-| POST | `/api/sheets/append` | Registra um reenvio da tela: dedup de 24 h (com a conferência no Data Mart junto, nas três sem Cosmos com planilha), Cosmos (`POST /resend`) e fila (a planilha só com `PLANILHAS=on`; veja "Planilhas das marcas desligadas"). `testMode: true` não grava. O `data.fotoAvaria` (booleano, opcional) vai à fila como `foto_avaria`. `travaChargeback: true` barra o pedido com chargeback (`CHARGEBACK_EXISTS`, veja abaixo). `esperaDeSaldo: true` registra a falta de saldo em espera, com 3 novas tentativas pelo cron (`WAITING_STOCK`, veja "O reenvio que espera saldo") |
-| POST | `/api/reenvio/bot` | O reenvio do Typebot: busca o pedido, aplica as guardas e registra; toda dúvida vira registro sem automação. `testMode: true` não grava. `crossDedup: true` barra o pedido com reembolso (`REFUND_EXISTS`, veja abaixo). `travaChargeback: true` barra o pedido com chargeback (`CHARGEBACK_EXISTS`). Com a cotação ligada, `retryNoCoverage: true` faz o "nenhuma transportadora atende" responder `CARRIER_NO_COVERAGE` sem gravar nada, e a decisão da cotação volta no `cotacao`; `reshipment.carrier.fixa` e `.vetadas` limitam a troca (veja "A cotação do reenvio do bot"). `esperaDeSaldo: true`, como no `/api/sheets/append` (`WAITING_STOCK`) |
-| POST | `/api/refund/submit` | Registra um reembolso: chave Pix como veio (cifrada na fila), dedup de 24 h com a conferência no Data Mart junto e fila (a planilha só com `PLANILHAS=on`). O `data.damagePhotoSent` (booleano, opcional) vai à fila como `foto_avaria`. `crossDedup: true` barra o pedido com reenvio (`RESEND_EXISTS`, veja abaixo). `travaChargeback: true` barra o pedido com chargeback (`CHARGEBACK_EXISTS`) |
+| POST | `/api/sheets/append` | Registra um reenvio da tela: dedup de 24 h (com a conferência no Data Mart junto, nas três sem Cosmos com planilha), Cosmos (`POST /resend`) e fila (a planilha só com `PLANILHAS=on`; veja "Planilhas das marcas desligadas"). `testMode: true` não grava. O `data.fotoAvaria` (booleano, opcional) vai à fila como `foto_avaria`. O pedido com chargeback é barrado (`CHARGEBACK_EXISTS`), a não ser com `travaChargeback: false`; com `travaChargebackEstrita: true`, o não conferido também (`CHARGEBACK_NOT_CHECKED`, veja abaixo). `esperaDeSaldo: true` registra a falta de saldo em espera, com 3 novas tentativas pelo cron (`WAITING_STOCK`, veja "O reenvio que espera saldo") |
+| POST | `/api/reenvio/bot` | O reenvio do Typebot: busca o pedido, aplica as guardas e registra; toda dúvida vira registro sem automação. `testMode: true` não grava. `crossDedup: true` barra o pedido com reembolso (`REFUND_EXISTS`, veja abaixo). A trava do chargeback, como no `/api/sheets/append` (`CHARGEBACK_EXISTS`, `CHARGEBACK_NOT_CHECKED`). Com a cotação ligada, `retryNoCoverage: true` faz o "nenhuma transportadora atende" responder `CARRIER_NO_COVERAGE` sem gravar nada, e a decisão da cotação volta no `cotacao`; `reshipment.carrier.fixa` e `.vetadas` limitam a troca (veja "A cotação do reenvio do bot"). `esperaDeSaldo: true`, como no `/api/sheets/append` (`WAITING_STOCK`) |
+| POST | `/api/refund/submit` | Registra um reembolso: chave Pix como veio (cifrada na fila), dedup de 24 h com a conferência no Data Mart junto e fila (a planilha só com `PLANILHAS=on`). O `data.damagePhotoSent` (booleano, opcional) vai à fila como `foto_avaria`. `crossDedup: true` barra o pedido com reenvio (`RESEND_EXISTS`, veja abaixo). A trava do chargeback, como no `/api/sheets/append` (`CHARGEBACK_EXISTS`, `CHARGEBACK_NOT_CHECKED`) |
 | POST | `/api/cancellation/submit` | Registra um cancelamento junto do reenvio ou do reembolso: fila (a planilha só com `PLANILHAS=on`) |
 | POST | `/api/refund/cancel` | Cancela o reembolso mais recente do pedido (fila; depois a planilha, só com `PLANILHAS=on`) |
 | POST | `/api/refund/update` | Edita valor, motivo, observações e status do reembolso mais recente do pedido, também o Realizado e o Cancelado (veja "Editar o reembolso finalizado e o status") |
@@ -510,28 +510,37 @@ quer dizer "registrado, não repita", e o chamador depende disso.
     reenvio ela mostraria o resultado em branco, e no reembolso "erro de conexão". O Typebot e o Portal também não os
     conhecem. Quem manda o campo é o extravios-gobeaute.
   - **Código:** `api/checagemCruzada.ts`, chamado pelas duas rotas.
-- **Pedido com chargeback não tem reenvio nem reembolso, para quem pede (2026-12-04, `travaChargeback`).**
+- **Pedido com chargeback não tem reenvio nem reembolso (2026-12-04, `travaChargeback`; ligada por padrão desde 2026-12-30).**
   - **O problema:** a operadora do cartão devolve o dinheiro à cliente pela contestação; reenviar ou reembolsar paga
     duas vezes. A Central de Tickets (v509) já barra na tela dela; faltava quem chama o CX Hub direto (o
     extravios-gobeaute e, no futuro, outros clientes).
-  - **O que faz:** com `"travaChargeback": true` no corpo do `POST /api/reenvio/bot`, do `POST /api/sheets/append` ou do
+  - **O que faz:** no `POST /api/reenvio/bot`, no `POST /api/sheets/append` e no
     `POST /api/refund/submit`, o registro consulta o chargeback do pedido no Data Mart e, com um (qualquer motivo,
     qualquer situação), responde `200` com `CHARGEBACK_EXISTS` e a mensagem com a operadora, o motivo e a data, sem
     gravar nada (nem a tentativa sem execução). No reenvio, `sentToAPI: false`.
   - **A consulta (a da Central):** as tags do pedido pelo índice da `gold.fct_shopify_orders`; delas, os tokens de 13 a
     20 dígitos (o número do checkout; o CPF e o id da cliente têm 11). Com eles, a `gold.cb_unificado_detalhe` (com o
     motivo) e o dossiê `raw.cb_dossies`, que tem o pedido do Mercado Pago (na unificada, o MP lança o caso na marca da
-    conta e quase sempre sem o pedido). Sem filtro de marca. ~15 ms no banco. O chargeback do Pagar.me não é achado: o
-    código dele é alfanumérico e não fica nas tags.
+    conta e quase sempre sem o pedido). Sem filtro de marca. ~15 ms no banco. O dossiê
+    casa também pelo `numero_pedido_loja` (`SH{n}{sigla}`, 2026-12-30): o código do Pagar.me é alfanumérico e não fica
+    nas tags. Medida em 30/12 com um pedido de cada uma das 9 marcas: de 15 a 35 ms no banco. O dossiê sem o número da
+    loja (67 dos 82 do Pagar.me, quase todos anteriores a 25/11) não é achado. O GC é procurado só no dossiê: as tags
+    dele nunca têm o número do checkout, e lê-las pelo nome, sem índice, levou de 7 a 64 s.
   - **Quando roda:** dentro do registro (`processResend`, `processRefund`), começa junto do dedup e responde depois
     dele: o `DUPLICATE_*` e o `*_EXISTS` do `crossDedup` vêm antes. Vem antes de qualquer gravação (fila, planilha,
     Cosmos, registro sem execução) e da recusa por falta de NF. Também no modo de teste. Só nas marcas do Data Mart (`MARCA_NO_DATA_MART`: as 9 Gobeaute e,
     desde 2026-12-22, a BN Cachos): a `gobeaute` não está lá.
   - **Data Mart fora ou lento (teto de 3 s):** não barra, como na Central. O log diz `chargeback não conferido`, e a
     nota `[CHARGEBACK NÃO CONFERIDO: DATA MART SEM RESPOSTA]` vai na frente das observações da linha.
-  - **Por que é opcional:** o mesmo motivo do `crossDedup`: a tela do CX Hub, o Typebot e o Portal não conhecem o
-    código. Quem não manda segue como antes. A v35 já ignorava o campo, então o cliente pode mandá-lo antes da v36.
-  - **Na saúde:** o `CHARGEBACK_EXISTS` é neutro (dado do pedido), como o `REFUND_EXISTS`.
+  - **O modo estrito (`"travaChargebackEstrita": true`, 2026-12-30):** para as chamadas automáticas. Sem conferir (Data
+    Mart fora, lento ou número ilegível), responde `200` com `CHARGEBACK_NOT_CHECKED` e `retryable: true`, sem gravar
+    nada. No bot, a exceção é a linha garantida depois de o Cosmos não confirmar o reenvio (`ERP_REFUSED`): a trava já
+    tinha deixado passar, e o reenvio pode existir, então ela vai com a nota.
+  - **Ligada por padrão (decisão do usuário de 2026-12-30):** até ali era opcional, e desde 01/10 25 pedidos com
+    chargeback ganharam reenvio ou reembolso. Só `"travaChargeback": false` a desliga, para o pedido que o time de
+    chargeback liberou, e as observações levam `[TRAVA DO CHARGEBACK DESLIGADA A PEDIDO DE <quem pediu>]` (o `handledBy`
+    ou, no `/api/sheets/append`, o `data.responsavel`).
+  - **Na saúde:** o `CHARGEBACK_EXISTS` e o `CHARGEBACK_NOT_CHECKED` são neutros, como o `REFUND_EXISTS`.
   - **Código:** `cxhub/shared/lib/datamart/chargebackServer.ts` (`travaDoChargeback`), a consulta em `pedidoServer.ts`
     (`sqlDoChargebackDoPedido`, que o NF "0" também usa) e `pedeTravaChargeback` em `api/checagemCruzada.ts`.
 - **A transportadora do reenvio do bot sai do serviço do pedido (2026-12-07).**
@@ -606,7 +615,7 @@ quer dizer "registrado, não repita", e o chamador depende disso.
     Intelipost e saíram; o `preco` passou a ser o frete do checkout. Vem em toda resposta que sai depois da
     cotação: o sucesso, o registro sem automação (o `CARRIER_NO_COVERAGE`, com ou sem o `retryNoCoverage`, e também o
     `ERP_REFUSED` depois de uma troca), o `DUPLICATE_RESEND` e o 424. No `testMode` vem também no `apiPreview.cotacao`,
-    como antes. Só a recusa do chargeback (`CHARGEBACK_EXISTS`) volta sozinha, sem ela. Nunca leva o CEP nem a chave (a
+    como antes. Só a recusa do chargeback (`CHARGEBACK_EXISTS`, `CHARGEBACK_NOT_CHECKED`) volta sozinha, sem ela. Nunca leva o CEP nem a chave (a
     mensagem do site que repetir o CEP sai mascarada). Em `simular` fora do `testMode` não vem, porque a cotação roda
     depois da resposta; nas marcas sem Cosmos também não, porque não há cotação.
   - **A memória (`env.DB`, `api/cacheDaCotacao.ts`):** a resposta do site vale 3 dias por marca e CEP
@@ -1215,7 +1224,7 @@ Como cada desfecho é medido (código em `api/saude/`):
 
 - **Onde a função termina, nunca pelo HTTP da rota.** Os envios e o bot pelo `code` do corpo, com a mesma régua do
   `desfechoEnvioCxHub` da Central (`SHEET_WRITE_FAILED` é registro, porque a fila guardou). O que é dado de quem chama
-  (400, 409, 422, duplicado, estoque, os `*_EXISTS`, o `CHARGEBACK_EXISTS` e o `CARRIER_NO_COVERAGE` do bot) é neutro, e o ensaio (`testMode`) não conta. O `WAITING_STOCK` (v52) conta como registro quando traz o caso (`idSolicitacao`) e é neutro sem ele (o reenvio travado sem saldo, nada gravado). A busca pelo pedido achado. A rodada
+  (400, 409, 422, duplicado, estoque, os `*_EXISTS`, o `CHARGEBACK_EXISTS`, o `CHARGEBACK_NOT_CHECKED` e o `CARRIER_NO_COVERAGE` do bot) é neutro, e o ensaio (`testMode`) não conta. O `WAITING_STOCK` (v52) conta como registro quando traz o caso (`idSolicitacao`) e é neutro sem ele (o reenvio travado sem saldo, nada gravado). A busca pelo pedido achado. A rodada
   do lote e a da cache pelo resumo que devolvem. O backoffice pelo status (o 4xx é a regra de edição).
 - **A `fila_entrega` não grava nada:** é lida de `casos`, `atualizacoes`, `lotes` e `controle.ultima_rodada` a cada
   chamada. O item mais antigo esperando pega qualquer causa de fila parada, inclusive a rodada que "dá certo" sem

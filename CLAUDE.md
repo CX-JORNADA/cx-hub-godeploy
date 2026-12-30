@@ -289,14 +289,20 @@ O contrato é o da Vercel: os mesmos caminhos, métodos, corpos e respostas de s
   - é opcional de propósito: a tela, o Typebot e o Portal não conhecem os códigos. Não ligue para todos sem atualizar a
     tela (`rpaiagogroup/cx-hub`) antes.
 - **Pedido com chargeback não tem reenvio nem reembolso (`travaChargeback`, decisão de 2026-12-04):**
-  - com `"travaChargeback": true` no corpo do bot, do `/api/sheets/append` ou do `/api/refund/submit`, o pedido com
-    chargeback (qualquer motivo e situação) responde `CHARGEBACK_EXISTS` (200) e nada é gravado. Roda no registro,
-    depois do dedup e antes de qualquer gravação, também no `testMode`, e só nas 9 marcas Gobeaute
-    (`cxhub/shared/lib/datamart/chargebackServer.ts`);
-  - a consulta é a da Central de Tickets: o número do checkout nas tags (tokens de 13 a 20 dígitos), na
-    `gold.cb_unificado_detalhe` e no dossiê `raw.cb_dossies`, sem filtro de marca. O NF "0" do reembolso usa a mesma;
+  - **ligada por padrão (decisão do usuário de 2026-12-30):** no bot, no `/api/sheets/append` e no `/api/refund/submit`,
+    o pedido com chargeback (qualquer motivo e situação) responde `CHARGEBACK_EXISTS` (200) e nada é gravado. O motivo:
+    desde 01/10, 25 pedidos com chargeback ganharam reenvio ou reembolso porque quem chamava não pedia a trava. Roda no
+    registro, depois do dedup e antes de qualquer gravação, também no `testMode`, e só nas marcas do Data Mart (as 9
+    Gobeaute e a BN Cachos; `cxhub/shared/lib/datamart/chargebackServer.ts`);
+  - só `"travaChargeback": false` a desliga, para o pedido que o time de chargeback liberou, com
+    `[TRAVA DO CHARGEBACK DESLIGADA A PEDIDO DE <quem pediu>]` nas observações (o `handledBy` ou o `responsavel` do corpo);
+  - a consulta: o número do checkout nas tags (tokens de 13 a 20 dígitos), na `gold.cb_unificado_detalhe` e no dossiê
+    `raw.cb_dossies`, sem filtro de marca, e o dossiê também pelo `numero_pedido_loja` (`SH{n}{sigla}`), o único jeito de
+    achar o Pagar.me. O dossiê sem esse número (67 dos 82 do Pagar.me em 30/12) não é achado. O NF "0" do reembolso usa
+    a mesma. O GC é procurado só no dossiê: as tags dele não têm checkout, e lê-las pelo nome passa dos 3 s;
   - Data Mart fora ou lento (3 s) não barra: registra com `[CHARGEBACK NÃO CONFERIDO: DATA MART SEM RESPOSTA]` nas
-    observações. O Pagar.me não é achado (o código dele não fica nas tags). Opcional pelo mesmo motivo do `crossDedup`.
+    observações. Com `"travaChargebackEstrita": true` (as chamadas automáticas), responde `CHARGEBACK_NOT_CHECKED` (200,
+    `retryable: true`) e não grava nada.
 - **Dedup com o Data Mart fora (decisão de 2026-12-01):**
   - quando o Metabase falha na raw (`MetabaseError`), o dedup decide só pela fila, com a janela 30 min maior
     (`lerARaw` em `cxhub/shared/lib/fila/estado.ts`). A nova tentativa de um caso sem execução também é validada assim;

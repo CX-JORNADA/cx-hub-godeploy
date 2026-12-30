@@ -1,6 +1,6 @@
 import type { MarcaCxHub } from '../constants';
 import { consultarDataMart } from '../metabase/index';
-import { numeroDasLeituras } from './pedido';
+import { numeroDasLeituras, pedidoDaPlanilha } from './pedido';
 import { MARCA_NO_DATA_MART } from './pedidoDaShopifyServer';
 import { sqlDoChargebackDoPedido } from './pedidoServer';
 
@@ -9,13 +9,15 @@ import { sqlDoChargebackDoPedido } from './pedidoServer';
  * reembolso"; a Central de Tickets v509 já barra na tela dela). A operadora do cartão devolve o dinheiro à cliente pela
  * contestação: reenviar ou reembolsar pagaria duas vezes. Vale para qualquer motivo e qualquer situação do chargeback.
  *
- * Só roda para quem pede, com `"travaChargeback": true` (`pedeTravaChargeback`, em `api/checagemCruzada.ts`), e só nas
+ * Ligada por padrão desde 2026-12-30 (até ali, só para quem mandava `"travaChargeback": true`): só o `false` explícito a
+ * desliga (`pedeTravaChargeback`, em `api/checagemCruzada.ts`), e a linha leva quem pediu. Só roda nas
  * marcas do Data Mart (`MARCA_NO_DATA_MART`: as 9 Gobeaute e, desde 2026-12-22, a BN Cachos): a `gobeaute` (o site
  * multimarca) não está lá.
  *
  * ⚠️ Server-only (lê a `METABASE_API_KEY`). **Nunca lança, e nunca segura o envio:** o Data Mart fora, lento
  * (`TETO_DA_TRAVA_MS`) ou o número que não dá para ler não barram. Voltam `nao_conferido`, e a linha segue com a nota
- * `NOTA_DO_CHARGEBACK_NAO_CONFERIDO`, como na Central.
+ * `NOTA_DO_CHARGEBACK_NAO_CONFERIDO`, como na Central. No modo estrito (`"travaChargebackEstrita": true`, as chamadas
+ * automáticas), quem registra responde `CHARGEBACK_NOT_CHECKED` e não grava nada.
  */
 
 const LOG = '[Trava do chargeback]';
@@ -25,6 +27,20 @@ export const TETO_DA_TRAVA_MS = 3_000;
 
 /** A nota nas observações quando não deu para conferir, no formato das notas da conferência no Data Mart. */
 export const NOTA_DO_CHARGEBACK_NAO_CONFERIDO = '[CHARGEBACK NÃO CONFERIDO: DATA MART SEM RESPOSTA]';
+
+/** O que o corpo pede da trava (`pedeTravaChargeback`). */
+export type ModoDaTrava = 'ligada' | 'estrita' | 'desligada';
+
+/** A nota de quem mandou `"travaChargeback": false`; `null` na marca em que a trava não rodaria. */
+export const notaDaTravaDesligada = (marca: MarcaCxHub, quemPediu: string | null | undefined): string | null =>
+    MARCA_NO_DATA_MART.has(marca) ? `[TRAVA DO CHARGEBACK DESLIGADA A PEDIDO DE ${quemPediu?.trim() || 'NÃO INFORMADO'}]` : null;
+
+/** A resposta do modo estrito quando não deu para conferir: nada foi gravado, e repetir é seguro. */
+export const chargebackNaoConferido = (pedido: string) => ({
+    code: 'CHARGEBACK_NOT_CHECKED' as const,
+    message: `Não deu para conferir se o pedido ${pedido || '(sem número)'} tem chargeback. Nada foi registrado: tente de novo em alguns minutos.`,
+    retryable: true as const,
+});
 
 /** O `gateway` das tabelas dos chargebacks, como a mensagem diz. */
 const OPERADORA: Record<string, string> = {
@@ -40,7 +56,7 @@ export type ResultadoDaTrava =
     | { tipo: 'livre' }
     /** A rota responde 200 com `CHARGEBACK_EXISTS` e esta `message`, sem gravar nada */
     | { tipo: 'existe'; message: string }
-    /** Não deu para conferir: o envio segue, com a nota nas observações */
+    /** Não deu para conferir: o envio segue, com a nota nas observações; no modo estrito, `chargebackNaoConferido` */
     | { tipo: 'nao_conferido'; motivo: string };
 
 const texto = (valor: unknown): string | null => (valor === null || valor === undefined ? null : String(valor).trim() || null);
@@ -59,7 +75,7 @@ export async function travaDoChargeback(
     if (!numero) return naoConferido(marca, pedido, 'número do pedido ilegível');
     let linha: unknown[] | undefined;
     try {
-        [linha] = await consultar(sqlDoChargebackDoPedido(marcaNoDataMart, numero), { timeoutMs: TETO_DA_TRAVA_MS });
+        [linha] = await consultar(sqlDoChargebackDoPedido(marcaNoDataMart, numero, pedidoDaPlanilha(marca, numero)), { timeoutMs: TETO_DA_TRAVA_MS });
     } catch (erro) {
         return naoConferido(marca, pedido, (erro instanceof Error ? erro.message : String(erro)).slice(0, 200));
     }
@@ -78,6 +94,6 @@ export async function travaDoChargeback(
 }
 
 function naoConferido(marca: MarcaCxHub, pedido: string, motivo: string): ResultadoDaTrava {
-    console.warn(`${LOG} chargeback não conferido (${marca}, pedido ${pedido}): ${motivo} — segue sem barrar`);
+    console.warn(`${LOG} chargeback não conferido (${marca}, pedido ${pedido}): ${motivo}`);
     return { tipo: 'nao_conferido', motivo };
 }

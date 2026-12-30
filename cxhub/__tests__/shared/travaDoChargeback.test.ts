@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 // A trava do chargeback (2026-12-04, decisão do usuário). O Data Mart é substituído na fonte (`consultarDataMart`): a
 // trava é a real, e o registro também. O dedup, a fila, a planilha e a consulta ao Cosmos antes do POST /resend são os
 // simulados de sempre (cada um tem testes próprios); o POST /resend é o `fetch`.
+vi.unmock('@shared/lib/datamart/chargebackServer');
 vi.mock('@shared/lib/metabase', async (importOriginal) => ({
     ...(await importOriginal<typeof import('@shared/lib/metabase')>()),
     consultarDataMart: vi.fn(),
@@ -43,6 +44,7 @@ const planilhas = vi.mocked(gravarNasPlanilhas);
 
 /** As linhas da consulta (`fonte, gateway, motivo, entrada`), como o Metabase as devolve. */
 const DA_UNIFICADA = [['unificada', 'rede', 'Mercadoria com Defeito', '2026-11-23']];
+const DO_PAGARME = [['dossie', 'pagarme', null, '2026-12-30']];
 const SO_DO_DOSSIE = [['dossie', 'mp', null, '2026-12-04']];
 const MENSAGEM_DA_UNIFICADA = 'O pedido #SHOPIFY220183 tem chargeback na Rede (Mercadoria com Defeito, aberto em 23/11/2026): '
     + 'o dinheiro volta à cliente pela contestação. Nada foi registrado.';
@@ -52,7 +54,7 @@ const chargebackResponde = (linhas: unknown[][]) =>
     dataMart.mockImplementation(async (sql) => (sql.includes('raw.cb_dossies') ? linhas : []));
 
 const AGORA = new Date(Date.UTC(2026, 11, 4, 18, 0, 0));
-const REENVIO: ProcessResendInput = { brand: 'kokeshi', data: RESEND_DATA, token: 'cosmos-token', agora: AGORA, travaChargeback: true };
+const REENVIO: ProcessResendInput = { brand: 'kokeshi', data: RESEND_DATA, token: 'cosmos-token', agora: AGORA };
 const REEMBOLSO: RefundSubmissionData = {
     brand: 'barbours', data_criacao: '20/10/2026', handledBy: 'Ana', sourceChannel: 'Chat Atendimento', supportTicketId: 'T-1',
     originWarehouse: 'SP', customerName: 'Cliente Fictícia', invoiceNumber: '555', nfeAccessKey: 'CHAVE', batchNumber: null,
@@ -107,6 +109,17 @@ describe('travaDoChargeback', () => {
         });
     });
 
+    it('o Pagar.me, só pelo nome do pedido na loja (com a sigla da marca), junto do caminho das tags', async () => {
+        chargebackResponde(DO_PAGARME);
+
+        expect(await travaDoChargeback('barbours', '#2800795')).toMatchObject({
+            tipo: 'existe', message: expect.stringContaining('tem chargeback no Pagar.me (dossiê de 30/12/2026)'),
+        });
+        const [sql] = dataMart.mock.calls[0];
+        expect(sql).toContain("upper(btrim(d.numero_pedido_loja, '# ')) = 'SH2800795BB'");
+        expect(sql).toContain('d.numero_pedido in (select x from unnest(');
+    });
+
     it('sem chargeback ⇒ livre', async () => {
         expect(await travaDoChargeback('kokeshi', 'SH1714289KS')).toEqual({ tipo: 'livre' });
     });
@@ -127,7 +140,7 @@ describe('a trava no reenvio (bot e /api/sheets/append, pelo processResend)', ()
     it.each([
         ['da unificada', DA_UNIFICADA, 'na Rede (Mercadoria com Defeito, aberto em 23/11/2026)'],
         ['só do dossiê', SO_DO_DOSSIE, 'no Mercado Pago (dossiê de 04/12/2026)'],
-    ])('com a flag e chargeback %s ⇒ 200 CHARGEBACK_EXISTS, sem Cosmos, fila nem planilha', async (_, linhas, onde) => {
+    ])('sem o campo e com chargeback %s ⇒ 200 CHARGEBACK_EXISTS, sem Cosmos, fila nem planilha', async (_, linhas, onde) => {
         chargebackResponde(linhas);
         const cosmos = vi.spyOn(global, 'fetch');
 
@@ -144,15 +157,40 @@ describe('a trava no reenvio (bot e /api/sheets/append, pelo processResend)', ()
         expect(planilhas).not.toHaveBeenCalled();
     });
 
-    it('sem a flag, nada muda: nem consulta o chargeback', async () => {
+    it('desligada: nem consulta o chargeback, e registra com quem pediu nas observações', async () => {
         chargebackResponde(DA_UNIFICADA);
         vi.spyOn(global, 'fetch').mockResolvedValue(new Response(JSON.stringify({ id: 99 }), { status: 201 }));
 
-        const { body } = await processResend({ ...REENVIO, travaChargeback: undefined });
+        const { body } = await processResend({ ...REENVIO, travaChargeback: 'desligada' });
 
         expect(body.code).toBe('SUCCESS');
         // O Data Mart só é lido para o SKU atual (2026-12-15, `skuAtual.ts`), nunca para o chargeback.
         expect(dataMart.mock.calls.filter(([sql]) => sql.includes('cb_'))).toEqual([]);
+        expect(JSON.stringify(planilhas.mock.calls[0][0]))
+            .toContain(`[TRAVA DO CHARGEBACK DESLIGADA A PEDIDO DE ${RESEND_DATA.responsavel}] | COMENT`);
+    });
+
+    it.each([['com o Data Mart fora', RESEND_DATA.numeroPedido], ['sem o número do pedido', '']])(
+        'estrita, %s ⇒ 200 CHARGEBACK_NOT_CHECKED, sem Cosmos, fila nem planilha', async (_, numeroPedido) => {
+            dataMart.mockRejectedValue(new MetabaseError(0, 'Metabase não respondeu em 3s'));
+            const cosmos = vi.spyOn(global, 'fetch');
+
+            const { body, status } = await processResend({
+                ...REENVIO, data: { ...RESEND_DATA, numeroPedido }, registrarFalha: true, travaChargeback: 'estrita',
+            });
+
+            expect(status).toBe(200);
+            expect(body).toMatchObject({ code: 'CHARGEBACK_NOT_CHECKED', retryable: true, sentToAPI: false });
+            expect(cosmos).not.toHaveBeenCalled();
+            expect(enfileirar).not.toHaveBeenCalled();
+            expect(atualizar).not.toHaveBeenCalled();
+            expect(planilhas).not.toHaveBeenCalled();
+        });
+
+    it('estrita e conferido sem chargeback ⇒ segue como sempre', async () => {
+        vi.spyOn(global, 'fetch').mockResolvedValue(new Response(JSON.stringify({ id: 99 }), { status: 201 }));
+
+        expect((await processResend({ ...REENVIO, travaChargeback: 'estrita' })).body.code).toBe('SUCCESS');
     });
 
     it('o duplicado responde antes: DUPLICATE_RESEND', async () => {
@@ -189,10 +227,10 @@ describe('a trava no reenvio (bot e /api/sheets/append, pelo processResend)', ()
 });
 
 describe('a trava no reembolso (/api/refund/submit, pelo processRefund)', () => {
-    it('com a flag e chargeback ⇒ 200 CHARGEBACK_EXISTS, sem fila nem planilha', async () => {
+    it('sem o campo e com chargeback ⇒ 200 CHARGEBACK_EXISTS, sem fila nem planilha', async () => {
         chargebackResponde(SO_DO_DOSSIE);
 
-        const { body, status } = await processRefund('barbours', REEMBOLSO, { agora: AGORA, travaChargeback: true });
+        const { body, status } = await processRefund('barbours', REEMBOLSO, { agora: AGORA });
 
         expect(status).toBe(200);
         expect(body).toEqual({
@@ -204,19 +242,31 @@ describe('a trava no reembolso (/api/refund/submit, pelo processRefund)', () => 
         expect(planilhas).not.toHaveBeenCalled();
     });
 
-    it('sem a flag, nada muda; o duplicado responde antes', async () => {
+    it('desligada, registra com quem pediu nas observações; ligada, o duplicado responde antes', async () => {
         chargebackResponde(SO_DO_DOSSIE);
-        expect((await processRefund('barbours', REEMBOLSO, { agora: AGORA })).body.code).toBe('SUCCESS');
+        expect((await processRefund('barbours', REEMBOLSO, { agora: AGORA, travaChargeback: 'desligada' })).body.code).toBe('SUCCESS');
         expect(dataMart).not.toHaveBeenCalled();
+        expect(JSON.stringify(planilhas.mock.calls[0][0])).toContain('[TRAVA DO CHARGEBACK DESLIGADA A PEDIDO DE Ana] | NOTA');
 
         buscar.mockResolvedValue({ idSolicitacao: 'id-0', pedido: '2800795', responsavel: 'Bia', solicitadoEm: '2026-12-04T16:00:00Z' });
-        expect((await processRefund('barbours', REEMBOLSO, { agora: AGORA, travaChargeback: true })).body.code).toBe('DUPLICATE_REFUND');
+        expect((await processRefund('barbours', REEMBOLSO, { agora: AGORA })).body.code).toBe('DUPLICATE_REFUND');
     });
 
     it('Data Mart fora ⇒ não barra: registra, com a nota nas observações', async () => {
         dataMart.mockRejectedValue(new MetabaseError(0, 'Metabase não respondeu em 3s'));
 
-        expect((await processRefund('barbours', REEMBOLSO, { agora: AGORA, travaChargeback: true })).body.code).toBe('SUCCESS');
+        expect((await processRefund('barbours', REEMBOLSO, { agora: AGORA })).body.code).toBe('SUCCESS');
         expect(JSON.stringify(planilhas.mock.calls[0][0])).toContain(`${NOTA_DO_CHARGEBACK_NAO_CONFERIDO} | NOTA`);
+    });
+
+    it('estrita e Data Mart fora ⇒ 200 CHARGEBACK_NOT_CHECKED, sem fila nem planilha', async () => {
+        dataMart.mockRejectedValue(new MetabaseError(0, 'Metabase não respondeu em 3s'));
+
+        const { body, status } = await processRefund('barbours', REEMBOLSO, { agora: AGORA, registrarFalha: true, travaChargeback: 'estrita' });
+
+        expect(status).toBe(200);
+        expect(body).toMatchObject({ code: 'CHARGEBACK_NOT_CHECKED', retryable: true });
+        expect(enfileirar).not.toHaveBeenCalled();
+        expect(planilhas).not.toHaveBeenCalled();
     });
 });

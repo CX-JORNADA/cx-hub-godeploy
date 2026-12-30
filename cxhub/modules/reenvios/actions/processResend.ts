@@ -7,7 +7,7 @@ import {
     type SupportedBrand,
 } from '../../../shared/lib/constants';
 import { configuracaoQueFalta, prazoDaRequisicao } from '../../../shared/lib/backendDireto';
-import { NOTA_DO_CHARGEBACK_NAO_CONFERIDO, travaDoChargeback } from '../../../shared/lib/datamart/chargebackServer';
+import { chargebackNaoConferido, notaDaTravaDesligada, NOTA_DO_CHARGEBACK_NAO_CONFERIDO, travaDoChargeback, type ModoDaTrava } from '../../../shared/lib/datamart/chargebackServer';
 import { conferirPedidoNoDataMart, prazoDaConferencia } from '../../../shared/lib/datamart/conferenciaServer';
 import { nfAusente, nfDoPedidoDoCosmos } from '../../../shared/lib/datamart/nfDaIntelipostServer';
 import { guardarEnderecoDoReenvio } from '../../../shared/lib/enderecoDoReenvio';
@@ -103,8 +103,8 @@ export interface ProcessResendInput {
     registrarFalha?: boolean;
     /** O `idSolicitacao` da tentativa sem execução que esta refaz: o mesmo caso e a mesma linha. Só com `registrarFalha`. */
     tentativaAnterior?: string;
-    /** A trava do chargeback (2026-12-04, `travaDoChargeback`): só quem pede com `"travaChargeback": true`. */
-    travaChargeback?: boolean;
+    /** A trava do chargeback (2026-12-04, `travaDoChargeback`), pelo `pedeTravaChargeback`; ausente ⇒ ligada (2026-12-30). */
+    travaChargeback?: ModoDaTrava;
     /**
      * A espera de saldo (2026-12-15, `esperaDeSaldo.ts`): só quem pede com `"esperaDeSaldo": true`. O `OUT_OF_STOCK` do
      * Cosmos vira um registro "Esperando Cosmos liberar saldo" que o cron tenta de novo, e a resposta é o `WAITING_STOCK`.
@@ -264,8 +264,12 @@ export async function processResend(input: ProcessResendInput): Promise<{ body: 
     const reenvioAnterior = executar && temOrganizacaoNoCosmos(brand)
         ? reenvioRecenteNoCosmos(brand, data.numeroPedido, token, prazo, agora)
         : null;
-    // A trava do chargeback (2026-12-04), só para quem pede: também junto do dedup (as duas só leem). Nunca lança.
-    const chargeback = input.travaChargeback && data.numeroPedido ? travaDoChargeback(brand, data.numeroPedido.trim()) : null;
+    // A trava do chargeback (2026-12-04), também junto do dedup (as duas só leem). Nunca lança. Sem o número, só a estrita
+    // roda: ela não registra o que não conferiu.
+    const modoDaTrava = input.travaChargeback ?? 'ligada';
+    const chargeback = modoDaTrava === 'estrita' || (modoDaTrava === 'ligada' && data.numeroPedido)
+        ? travaDoChargeback(brand, (data.numeroPedido || '').trim())
+        : null;
     // O SKU renomeado na Shopify (2026-12-15, `skuAtual.ts`), também junto do dedup, com teto próprio de 4 s contado
     // daqui (v53), dentro do da conferência: só lê, e nunca lança. Sem conferir, o reenvio segue como veio.
     const trocasDeSku = executar && temOrganizacaoNoCosmos(brand)
@@ -307,14 +311,18 @@ export async function processResend(input: ProcessResendInput): Promise<{ body: 
     }
 
     // ─── 1a. Pedido com chargeback: depois do dedup e antes de qualquer gravação, nem sem execução ──
-    // Também no modo de teste. Sem conferir (Data Mart fora ou lento), não barra: a nota vai nas observações.
+    // Também no modo de teste. Sem conferir (Data Mart fora ou lento), só a estrita barra: nas outras a nota vai nas observações.
     const trava = chargeback ? await chargeback : null;
     if (trava?.tipo === 'existe') {
         return { body: { code: 'CHARGEBACK_EXISTS', message: trava.message, sentToAPI: false }, status: 200 };
     }
-    let dados = trava?.tipo === 'nao_conferido'
-        ? { ...data, comentarios: [NOTA_DO_CHARGEBACK_NAO_CONFERIDO, data.comentarios].filter(Boolean).join(' | ') }
-        : data;
+    if (trava?.tipo === 'nao_conferido' && modoDaTrava === 'estrita') {
+        return { body: { ...chargebackNaoConferido(data.numeroPedido), sentToAPI: false }, status: 200 };
+    }
+    const notaDaTrava = modoDaTrava === 'desligada'
+        ? notaDaTravaDesligada(brand, data.responsavel)
+        : trava?.tipo === 'nao_conferido' ? NOTA_DO_CHARGEBACK_NAO_CONFERIDO : null;
+    let dados = notaDaTrava ? { ...data, comentarios: [notaDaTrava, data.comentarios].filter(Boolean).join(' | ') } : data;
 
     // ─── 1b. O que a conferência muda: NF, CD e o valor da NF de reenvio (ADR-018) ───────────────
     // Nunca recusa: o pedido sem NF de venda é registrado com a nota (2026-12-17, a Shopify é a fonte do pedido).
