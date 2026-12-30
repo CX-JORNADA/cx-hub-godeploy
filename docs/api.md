@@ -773,7 +773,8 @@ quer dizer "registrado, não repita", e o chamador depende disso.
     validada só pela fila. Continuam exigindo o Data Mart: a gestão do reembolso (concluir, cancelar, atualizar,
     sincronizar) e o `GET /api/reenvio/existente`, que lê a lista do registro na raw.
   - **Código:** `cxhub/shared/lib/fila/estado.ts` (`lerARaw`) e `semExecucao.ts`.
-- **O reenvio da Denavita e da Gobeaute criado no Bling (2026-12-08, `REENVIO_NO_BLING=on`, desligado por padrão).**
+- **O reenvio da Denavita, da Gobeaute e da BN Cachos criado no Bling (2026-12-08; a BN Cachos, 2026-12-30;
+  `REENVIO_NO_BLING=on`, desligado por padrão).**
   - **O que muda:** antes, essas marcas só registravam, e a operação emitia a NFD de devolução e criava o reenvio à mão. Agora o
     `/api/sheets/append` e o bot chamam o app bling-resender (`BLING_RESENDER_URL`, `BLING_RESENDER_API_KEY`), que faz
     as duas coisas. O caminho fica no `processResend`, fora do modo de teste, depois do dedup e da trava do chargeback e
@@ -816,7 +817,11 @@ quer dizer "registrado, não repita", e o chamador depende disso.
       bling-resender, porque desde a v43 dele (2026-12-10) quer dizer o pedido com mais de um pedido no Bling **ou** a
       NFD que já existe; sem texto, o motivo diz os dois. O 409 da busca e do reenvio continua "o pedido da Shopify tem
       mais de um pedido no Bling";
-    - a Gobeaute não tem planilha: o desfecho fica no caso e na resposta;
+    - a NFD criada no Bling e **não transmitida**, porque a natureza de operação da conta está errada (o 422 com
+      `stage: natureza`, 2026-12-30), vai à operação com o id da nota no Bling: ela corrige essa nota, sem emitir outra.
+      Sai também o aviso `BLING_UNAVAILABLE`, porque a causa é a conta, não o pedido. O 202 do reenvio leva o motivo do
+      bling-resender ao pendente, e as tentativas param em 24 h;
+    - a Gobeaute e a BN Cachos não têm planilha: o desfecho fica no caso e na resposta;
     - o COD NFD fica vazio, porque o bling-resender devolve o id da NF no Bling, não o número.
   - **O cron** (`api/reenviosNoBling.ts`, no `waitUntil` do lote, com teto de 25 s): pega até 10 pendentes por rodada,
     cada um a cada 9 min no máximo.
@@ -864,8 +869,8 @@ quer dizer "registrado, não repita", e o chamador depende disso.
 ## A BN Cachos (`bncachos`, 2026-12-22)
 
 A 11ª marca, decisão do usuário de 2026-12-22: entra **como a Gobeaute** (sem Cosmos, sem planilha, sem a
-conferência no Data Mart, sem reenvio no Bling). O reenvio e o reembolso são só registrados na fila, e a operação
-executa.
+conferência no Data Mart). O reembolso é só registrado na fila, e a operação executa. O reenvio também era, até o
+bling-resender aceitar a marca: desde 2026-12-30, com `REENVIO_NO_BLING=on`, ele é criado no Bling.
 
 - **O pedido:** `SH{n}BN` (desde 26/11/2026). Vem do gateway da Shopify (a loja `bncachos`) e, depois de 60 dias ou com
   o gateway fora, do Data Mart, onde a marca é `bn_cachos` (`MARCA_NO_DATA_MART`). A grafia do Data Mart não é a marca:

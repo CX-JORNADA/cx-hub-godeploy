@@ -425,18 +425,19 @@ const GUIA_HTML = `
         <strong>Data Mart</strong>, no mesmo formato. Na Vercel, o das sem Cosmos voltava como não encontrado. A Gobeaute
         não está no Data Mart e continua com o limite.</td></tr>
       <tr><td>A BN Cachos (<code>bncachos</code>, desde 22/12/2026)</td><td>Entra como a Gobeaute: <strong>sem Cosmos,
-        sem planilha e sem conferência no Data Mart</strong>, e o reenvio e o reembolso são <strong>só registrados</strong>
-        na fila (a operação executa; nada vai ao Bling). O pedido é <code>SH{n}BN</code>, lido pelo gateway da Shopify e,
+        sem planilha e sem conferência no Data Mart</strong>, e o reembolso é <strong>só registrado</strong>
+        na fila (a operação executa). O reenvio, desde 30/12/2026, sai no Bling, como na linha abaixo. O pedido é <code>SH{n}BN</code>, lido pelo gateway da Shopify e,
         depois de 60 dias, pelo Data Mart. O CD de origem é sempre <strong>ES</strong>, e a sigla na gold é
         <code>BN</code>. O bot só a aceita quando a rota dados a lista no reenvio. A
         trava do chargeback vale para ela, porque ela está no Data Mart.</td></tr>
-      <tr><td>Reenvio da Denavita e da Gobeaute (<code>/api/sheets/append</code> e o bot)</td><td>Com
+      <tr><td>Reenvio da Denavita, da Gobeaute e da BN Cachos (<code>/api/sheets/append</code> e o bot)</td><td>Com
         <code>REENVIO_NO_BLING=on</code> (desligado por padrão), o reenvio é <strong>criado no Bling</strong> pelo app
         bling-resender: a NFD de devolução e o pedido de reenvio, em nome do <code>x-usuario-email</code>. A NFD é pedida
         <strong>uma vez só</strong> por solicitação, e o reenvio sai logo depois, mesmo sem a confirmação dela. Quando
         sai, a resposta é <code>SUCCESS</code> com <code>sentToAPI: true</code>. O reenvio que o Bling ainda não aceita,
         porque a NFD não foi autorizada, fica pendente (<code>SUCCESS_SHEETS_ONLY</code>, com a mensagem pedindo para não
-        criar à mão), e o cron termina o reenvio em até 24 h, sem pedir outra NFD. Outra solicitação do mesmo pedido enquanto o Bling trabalha volta <code>DUPLICATE_RESEND</code>.</td></tr>
+        criar à mão), e o cron termina o reenvio em até 24 h, sem pedir outra NFD. A NFD criada no Bling e não
+        transmitida, por causa da natureza de operação da conta, vai para a operação corrigir, sem outra NFD e com aviso no Slack. Outra solicitação do mesmo pedido enquanto o Bling trabalha volta <code>DUPLICATE_RESEND</code>.</td></tr>
       <tr><td>Reenvio e reembolso da Ápice (<code>/api/sheets/append</code>, <code>/api/refund/submit</code> e o bot,
         desde 22/12/2026)</td><td>O caso nasce <strong>Pendente</strong>, com o <strong>Grok Bot</strong> de responsável
         da execução: é a automação que trata os casos da Ápice logo depois do registro. Na fila, isso vai numa
@@ -698,7 +699,7 @@ const GUIA_HTML = `
         fila (as do CX Hub e as edições do backoffice), confere na raw as edições gravadas e, em segundo plano, pergunta ao
         Cosmos pelos reenvios da tela que ficaram "a conferir", confere no Cosmos se o ERP aceitou os reenvios que o CX Hub
         criou (com <code>ERP_DO_COSMOS=on</code>, o travado vira não realizado, com o motivo, por até 30 dias) e termina no
-        Bling os reenvios da Denavita e da Gobeaute que ficaram pendentes (a NFD de devolução ainda sem autorização, ou o
+        Bling os reenvios da Denavita, da Gobeaute e da BN Cachos que ficaram pendentes (a NFD de devolução ainda sem autorização, ou o
         bling-resender sem resposta), por até 24 h, sem pedir outra NFD. Também tenta de novo no Cosmos os reenvios que
         esperam saldo (<code>esperaDeSaldo</code>): até 3 vezes, de 6 em 6 h, conferindo antes se o reenvio já existe. E grava
         na planilha a linha que não entrou na hora (até 6 por rodada, por até 3 dias, conferindo antes se ela já está lá)</td></tr>

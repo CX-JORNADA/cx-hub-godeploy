@@ -18,7 +18,7 @@ export const maxDuration = 120;
  * Cosmos se o reenvio apareceu. O pior caso da rota: 40 + 20 + 16 da fila + 25 da planilha = 101 s, abaixo dos 120 s e
  * dos 125 s da Central de Tickets. O bot continua com o teto dele.
  *
- * O reenvio no Bling (Denavita e Gobeaute, 2026-12-08) usa os mesmos 40 s: as marcas dele não chamam o Cosmos, então o
+ * O reenvio no Bling (Denavita, Gobeaute e BN Cachos, 2026-12-08) usa os mesmos 40 s: as marcas dele não chamam o Cosmos, então o
  * pior caso continua o mesmo.
  */
 const PRAZO_DO_COSMOS_NA_TELA_MS = 40_000;

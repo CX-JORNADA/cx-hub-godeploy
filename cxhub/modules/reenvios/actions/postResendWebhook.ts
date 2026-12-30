@@ -62,7 +62,7 @@ export interface PostResendWebhookInput {
     travaChargeback?: ModoDaTrava;
     /** A espera de saldo (`ProcessResendInput`): o bot e a tela, quando o corpo pede. */
     esperaDeSaldo?: boolean;
-    /** Reenvio no Bling (Denavita e Gobeaute): ver `ProcessResendInput`. */
+    /** Reenvio no Bling (Denavita, Gobeaute e BN Cachos): ver `ProcessResendInput`. */
     emNomeDe?: string;
     shopifyOrderId?: string;
     prazoDoBling?: number;

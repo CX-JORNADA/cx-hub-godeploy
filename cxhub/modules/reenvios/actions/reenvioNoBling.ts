@@ -20,8 +20,9 @@ import { buscarPedidoNoGatewayOuNoDataMart } from '../../../shared/lib/shopify/b
 import type { ResendSubmissionData } from '../types/index';
 
 /**
- * O reenvio da Denavita e da Gobeaute criado no Bling pelo bling-resender (decisão deste app em 2026-12-08), em vez de só
- * registrado para a operação fazer à mão. Liga com `REENVIO_NO_BLING=on`, lido a cada chamada (desliga sem deploy).
+ * O reenvio da Denavita, da Gobeaute e da BN Cachos (esta desde 2026-12-30) criado no Bling pelo bling-resender (decisão
+ * deste app em 2026-12-08), em vez de só registrado para a operação fazer à mão. Liga com `REENVIO_NO_BLING=on`, lido a
+ * cada chamada (desliga sem deploy).
  *
  * O caminho, dentro do `processResend`, depois do dedup e antes da fila:
  * 1. o plano: os SKUs do "produto a reenviar" como vieram (com troca e mimo: decisão do usuário; o bling-resender não
@@ -39,7 +40,7 @@ import type { ResendSubmissionData } from '../types/index';
 
 const LOG = '[Reenvio no Bling]';
 
-export const MARCAS_NO_BLING = ['denavita', 'gobeaute'] as const;
+export const MARCAS_NO_BLING = ['denavita', 'gobeaute', 'bncachos'] as const;
 export type MarcaNoBling = (typeof MARCAS_NO_BLING)[number];
 
 export function ehMarcaNoBling(marca: string): marca is MarcaNoBling {
@@ -123,7 +124,7 @@ export interface EstadoNoBling {
 export type DesfechoNoBling =
     | { tipo: 'criado'; pedidoNovo: string | null; nfd: NfdNoBling | null; reenviosAntes: number }
     | { tipo: 'pendente'; motivo: string; reenviosAntes: number | null }
-    /** `avisar`: a causa é do sistema (a chave recusada), não do pedido: vai ao Slack (ADR-005). */
+    /** `avisar`: a causa é do sistema (a chave recusada, a natureza de operação da conta), não do pedido: vai ao Slack (ADR-005). */
     | { tipo: 'manual'; motivo: string; reenviosAntes: number | null; avisar: boolean };
 
 export interface OpcoesDaEtapa {
@@ -150,7 +151,7 @@ function manualPelaRecusa(r: Recusado, reenviosAntes: number | null, naEmissaoDa
     }
     if (r.status === 404) return { tipo: 'manual', motivo: 'o pedido não foi achado no Bling', reenviosAntes, avisar: false };
     if (r.status === 409 && !naEmissaoDaNfd) return { tipo: 'manual', motivo: 'o pedido da Shopify tem mais de um pedido no Bling', reenviosAntes, avisar: false };
-    return { tipo: 'manual', motivo: r.motivo, reenviosAntes, avisar: false };
+    return { tipo: 'manual', motivo: r.motivo, reenviosAntes, avisar: r.avisar ?? false };
 }
 
 /**
@@ -216,7 +217,7 @@ export async function levarAoBling(c: ChamadaAoBling, estado: EstadoNoBling, opc
             }
             if (reenvio.tipo === 'recusado') return manualPelaRecusa(reenvio, antes);
             if (Date.now() + intervalo > fimDaEspera) {
-                return { tipo: 'pendente', motivo: `a NFD de devolução ainda não foi autorizada (${situacaoDaNfd(nfd)})`, reenviosAntes: antes };
+                return { tipo: 'pendente', motivo: `a NFD de devolução ainda não foi autorizada (${situacaoDaNfd(nfd)}${reenvio.mensagem ? `; ${reenvio.mensagem}` : ''})`, reenviosAntes: antes };
             }
             await dormir(intervalo);
         }
@@ -530,7 +531,7 @@ export function comentarioGeralDoPendente(hoje: string): string {
     return `${hoje} ${COMENTARIO_DO_PENDENTE_NO_BLING}`;
 }
 
-/** As colunas da operação que o CX Hub preenche quando o reenvio sai no Bling (na Denavita; a Gobeaute não tem planilha). */
+/** As colunas da operação que o CX Hub preenche quando o reenvio sai no Bling (na Denavita; a Gobeaute e a BN Cachos não têm planilha). */
 export const COLUNAS_DA_OPERACAO_NO_BLING = {
     feito: 'Reenvio Feito',
     dataExecucao: 'Data de Execução',

@@ -146,9 +146,9 @@ O contrato é o da Vercel: os mesmos caminhos, métodos, corpos e respostas de s
   "Automação" e os comentários caíam em colunas da operação): não volte à paridade com o n8n nelas.
 - **Marcas sem Cosmos:** Ápice, Yenzah e Denavita leem a Shopify pelo gateway, que só enxerga os últimos 60 dias. A
   Gobeaute registra só na fila. As marcas que o bot aceita vêm da rota dados (ADR-015).
-- **A BN Cachos (`bncachos`, decisão do usuário de 2026-12-22):** entra como a Gobeaute: sem Cosmos, sem planilha, sem
-  a conferência no Data Mart e sem o Bling, e o reenvio e o reembolso são só registrados (a operação executa). O pedido
-  é `SH{n}BN`, do gateway (loja `bncachos`) e do Data Mart (`bn_cachos`, com sublinhado: a fila recusa essa grafia). O
+- **A BN Cachos (`bncachos`, decisão do usuário de 2026-12-22):** entra como a Gobeaute: sem Cosmos, sem planilha e
+  sem a conferência no Data Mart. O reembolso é só registrado (a operação executa); o reenvio, desde 2026-12-30, sai no
+  Bling pelo bling-resender, como na Denavita e na Gobeaute (`MARCAS_NO_BLING`, `REENVIO_NO_BLING=on`). O pedido é `SH{n}BN`, do gateway (loja `bncachos`) e do Data Mart (`bn_cachos`, com sublinhado: a fila recusa essa grafia). O
   CD é sempre ES, o ERP é Bling e a sigla da gold é `BN`. Está no Data Mart, então a trava do chargeback vale para ela.
   O bot só a aceita quando a rota dados a lista.
 - **A NF nunca impede o registro (decisão do usuário de 2026-12-17: "o banco de dados precisa ser a Shopify"):** o

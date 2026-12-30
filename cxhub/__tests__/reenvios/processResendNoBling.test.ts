@@ -204,8 +204,8 @@ describe('processResend — reenvio no Bling', () => {
         expect(body.message).toMatch(/^O reenvio #1021-R-1 foi criado no Bling, com a NFD de devolução, porém houve um erro ao registrar/);
     });
 
-    it('na Gobeaute, sem planilha: o registro termina na fila, com a mesma resposta', async () => {
-        const { body } = await processResend({ ...BASE, brand: 'gobeaute', data: { ...DADOS, numeroPedido: 'SH1234567GB' } });
+    it.each([['gobeaute', 'SH1234567GB'], ['bncachos', 'SH40133BN']] as const)('%s, sem planilha: o registro termina na fila, com a mesma resposta', async (brand, numeroPedido) => {
+        const { body } = await processResend({ ...BASE, brand, data: { ...DADOS, numeroPedido } });
 
         expect(bling).toHaveBeenCalledTimes(1);
         expect(body).toMatchObject({ code: 'SUCCESS', sentToAPI: true });

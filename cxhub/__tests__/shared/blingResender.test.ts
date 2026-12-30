@@ -118,6 +118,15 @@ describe('emitirNfdNoBling', () => {
         expect(await emitirNfdNoBling(chamada(), '42')).toMatchObject({ tipo: 'recusado', status: 422 });
     });
 
+    it('o 422 com stage natureza diz qual nota corrigir, sem emitir outra, e pede o aviso', async () => {
+        fetchFalso.mockResolvedValueOnce(resposta(422, { stage: 'natureza', returnInvoiceId: 8, blingNfeId: 555, message: 'natureza' }));
+        expect(await emitirNfdNoBling(chamada(), '42')).toEqual({
+            tipo: 'recusado', status: 422, avisar: true,
+            motivo: 'a NFD de devolução (id 555 no Bling) foi criada, mas não transmitida: a natureza de operação da conta está errada. '
+                + 'Corrija e transmita essa nota, sem emitir outra',
+        });
+    });
+
     it('o 409 leva o texto do bling-resender; sem texto, diz os dois sentidos (mais de um pedido ou a NFD que já existe)', async () => {
         fetchFalso.mockResolvedValueOnce(resposta(409, { error: 'NFD de devolução já emitida para este pedido' }));
         expect(await emitirNfdNoBling(chamada(), '42')).toEqual({

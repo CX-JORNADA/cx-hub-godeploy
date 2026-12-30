@@ -74,7 +74,7 @@ const LOG = '[Resend Direct]';
 
 export interface ProcessResendInput {
     /**
-     * As marcas sem Cosmos (ADR-013) nunca chamam o Cosmos, nem com automação no corpo. A Denavita e a Gobeaute, com
+     * As marcas sem Cosmos (ADR-013) nunca chamam o Cosmos, nem com automação no corpo. A Denavita, a Gobeaute e a BN Cachos, com
      * `REENVIO_NO_BLING=on`, criam o reenvio no Bling (`reenvioNoBling.ts`); as outras só registram.
      */
     brand: MarcaCxHub;
@@ -111,7 +111,7 @@ export interface ProcessResendInput {
      */
     esperaDeSaldo?: boolean;
     /**
-     * Reenvio no Bling (Denavita e Gobeaute, 2026-12-08, `reenvioNoBling.ts`): o e-mail de quem pediu, que o
+     * Reenvio no Bling (Denavita, Gobeaute e BN Cachos, 2026-12-08, `reenvioNoBling.ts`): o e-mail de quem pediu, que o
      * bling-resender exige no `X-On-Behalf-Of`. A tela manda o do `x-usuario-email` ou o do login; o bot, o do dono da chave.
      */
     emNomeDe?: string;
@@ -120,7 +120,7 @@ export interface ProcessResendInput {
     /** O instante-limite da etapa do Bling; ausente ⇒ o mesmo prazo do dedup (na tela, 40 s do início). */
     prazoDoBling?: number;
     /**
-     * Por que esta solicitação da Denavita ou da Gobeaute não vai ao Bling: o bot que degradou para o registro (o pedido
+     * Por que esta solicitação da Denavita, da Gobeaute ou da BN Cachos não vai ao Bling: o bot que degradou para o registro (o pedido
      * não foi lido, ou a montagem falhou) só registra, pela régua do INV-05. A linha leva a nota para a operação fazer.
      */
     foraDoBling?: string;
@@ -156,7 +156,7 @@ export const A_CONFERIR_NO_COSMOS: SemExecucao = {
  *    é aqui que mora o INV-02). Antes do `POST /resend`, o Cosmos é perguntado se o pedido já tem reenvio das últimas
  *    24 h (`reenvioRecenteNoCosmos`, 2026-11-22, decisão deste app): com um, a solicitação é registrada com ele, sem
  *    criar outro; sem dar para saber, nada é criado nem registrado (`API_ERROR`, e repetir é seguro);
- * 2b. **reenvio no Bling** (Denavita e Gobeaute, `REENVIO_NO_BLING=on`, 2026-12-08, `reenvioNoBling.ts`), fora do modo
+ * 2b. **reenvio no Bling** (Denavita, Gobeaute e BN Cachos, `REENVIO_NO_BLING=on`, 2026-12-08, `reenvioNoBling.ts`), fora do modo
  *    de teste: a NFD de devolução e o reenvio pelo bling-resender. O que saiu vai como executado (`SUCCESS`); o que ficou
  *    pendente (a NFD sem autorização) é registrado e o cron do lote termina; o resto é registrado como antes, com a nota
  *    para a operação fazer à mão. Outra solicitação do mesmo pedido no Bling agora ⇒ `DUPLICATE_RESEND`, sem registro;
@@ -442,7 +442,7 @@ export async function processResend(input: ProcessResendInput): Promise<{ body: 
     const id = anterior?.idSolicitacao ?? idSolicitacao;
     const criadoEm = anterior?.criadoEm ?? agora;
 
-    // ─── 2b. Reenvio no Bling (Denavita e Gobeaute, `REENVIO_NO_BLING=on`, 2026-12-08) ───────────
+    // ─── 2b. Reenvio no Bling (Denavita, Gobeaute e BN Cachos, `REENVIO_NO_BLING=on`, 2026-12-08) ───────────
     // Depois do dedup e do ensaio, antes do registro: o caso e a linha dizem o que o Bling fez. O que não saiu vai como
     // antes (a operação faz à mão), com a nota; o que ficou pendente (a NFD sem autorização) o cron do lote termina.
     const bling: ResultadoNoBling | null = !reenviaNoBling(brand)

@@ -394,7 +394,7 @@ async function postarSemAutomacao(input: {
         timeoutMs: tetoWebhookBot(),
         // O `requestId` é o id do caso: casa o caso da fila com o card do Chat e o log da Vercel.
         idSolicitacao: requestId,
-        // Na Denavita e na Gobeaute, o registro sem automação também não vai ao Bling (INV-05): a operação faz.
+        // Na Denavita, na Gobeaute e na BN Cachos, o registro sem automação também não vai ao Bling (INV-05): a operação faz.
         foraDoBling: 'o bot não confirmou o pedido na Shopify',
     });
     // Pedido com chargeback (a trava, 2026-12-04): nada foi gravado, e a recusa responde sozinha — prefixar a causa da
@@ -615,7 +615,7 @@ async function registrarMarcaSemCosmos(input: {
     parcial: boolean;
     escolha: EscolhaDaTransportadora;
     requestId: string;
-    /** O e-mail de quem chama (o dono da `gdk_`), para o reenvio no Bling da Denavita e da Gobeaute */
+    /** O e-mail de quem chama (o dono da `gdk_`), para o reenvio no Bling da Denavita, da Gobeaute e da BN Cachos */
     emNomeDe?: string;
 }): Promise<NextResponse<SheetsAppendResponse>> {
     const { marca, body, testMode, travaChargeback, parcial, escolha, requestId } = input;

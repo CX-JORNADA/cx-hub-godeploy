@@ -34,9 +34,9 @@ export type SupportedBrand = 'lescent' | 'kokeshi' | 'bysamia' | 'aua' | 'barbou
  * como marca própria, **sem planilha** (ADR-014) — ver `MarcaComPlanilha`.
  *
  * A `bncachos` (BN Cachos, decisão deste app em 2026-12-22) entra como a Gobeaute: sem Cosmos, sem planilha, sem
- * conferência no Data Mart e sem reenvio no Bling. O pedido (`SH{n}BN`, desde 26/11/2026) vem do gateway da Shopify
- * (loja `bncachos`) e do Data Mart (`bn_cachos`), e o reenvio e o reembolso só são registrados na fila: a operação
- * executa.
+ * conferência no Data Mart. O pedido (`SH{n}BN`, desde 26/11/2026) vem do gateway da Shopify
+ * (loja `bncachos`) e do Data Mart (`bn_cachos`), e o reembolso só é registrado na fila. O reenvio, desde
+ * 2026-12-30, sai no Bling (`reenvioNoBling.ts`).
  */
 export type MarcaSemCosmos = 'apice' | 'yenzah' | 'denavita' | 'gobeaute' | 'bncachos';
 

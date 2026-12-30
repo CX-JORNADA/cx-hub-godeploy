@@ -5,7 +5,7 @@
 //     gold + raw (+ os casos ainda na fila) por cursor e as edições com as regras de lá. A edição é uma atualização da
 //     fila acima e sobe no lote dela; a rodada do cron da fila confere as edições gravadas (posRodada). Depois da
 //     resposta do cron, o "a conferir" dos reenvios da tela é resolvido no Cosmos (api/conferenciaDoCosmos.ts), o
-//     reenvio da Denavita e da Gobeaute que ficou pendente no Bling é terminado (api/reenviosNoBling.ts), o reenvio
+//     reenvio da Denavita, da Gobeaute e da BN Cachos que ficou pendente no Bling é terminado (api/reenviosNoBling.ts), o reenvio
 //     que esperava saldo no Cosmos é tentado de novo (api/esperaDeSaldo.ts), e a linha da planilha que não entrou na
 //     hora é gravada de novo (api/linhasPendentes.ts).
 //   - /api/interno/rota-dados: a rodada do cron que renova a cache da rota dados no env.DB (api/cacheDaRotaDados.ts) e,
@@ -104,7 +104,7 @@ usarFonteDaRotaDados(origem => buscarDadosDoFormulario(origem, 8_000));
 usarGuardaDoCatalogo(guardaNoBanco(() => depsDoIsolate().db));
 // A memória da cotação do bot (a resposta do site por marca e CEP, 3 dias): o próximo pedido do mesmo CEP não pergunta.
 usarGuardaDaCotacao(guardaDaCotacaoNoBanco(() => depsDoIsolate().db, () => relogioDoSistema.agora()));
-// O reenvio no Bling da Denavita e da Gobeaute: a reserva de cada pedido e o que ficou pendente, no env.DB.
+// O reenvio no Bling da Denavita, da Gobeaute e da BN Cachos: a reserva de cada pedido e o que ficou pendente, no env.DB.
 usarGuardaDoBling(guardaDoBlingNoBanco(() => depsDoIsolate().db));
 // O reenvio sem saldo que espera (2026-12-15): o corpo do POST /resend no env.DB, para o cron do lote tentar de novo.
 usarGuardaDaEspera(guardaDaEsperaNoBanco(() => depsDoIsolate().db));

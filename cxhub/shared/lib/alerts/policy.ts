@@ -39,9 +39,10 @@ export const ALERT_POLICY: Record<AlertReason, AlertPolicy> = {
     // lote tenta de novo. O aviso dele sai só quando a pendência vence (24 h) sem nenhuma resposta.
     BLING_UNAVAILABLE: {
         severidade: 'alta',
-        titulo: '🔴 O reenvio no Bling não está saindo — reenvios da Denavita e da Gobeaute indo para a mão',
+        titulo: '🔴 O reenvio no Bling não está saindo — reenvios da Denavita, da Gobeaute ou da BN Cachos indo para a mão',
         acao: 'Se o motivo é a configuração ou a chave recusada, confira no console do GoDeploy a BLING_RESENDER_URL e a '
-            + 'BLING_RESENDER_API_KEY do app cx-hub (a chave é a do bling-resender, não uma gdk_). Se é o reenvio parado há '
+            + 'BLING_RESENDER_API_KEY do app cx-hub (a chave é a do bling-resender, não uma gdk_). Se é a natureza de operação, corrija-a na conta da marca no Bling e '
+            + 'transmita a nota que já existe. Se é o reenvio parado há '
             + '24 h, confira a NFD de devolução no Bling e o /health do bling-resender. Enquanto isso, os reenvios são só '
             + 'registrados, com a nota "faça à mão" na planilha. Para parar de tentar sem deploy, troque REENVIO_NO_BLING para off.',
         agrupar: true,

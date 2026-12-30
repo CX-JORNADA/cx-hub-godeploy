@@ -1,4 +1,4 @@
-// O reenvio no Bling da Denavita e da Gobeaute (decisão deste app em 2026-12-08): a guarda no env.DB e a rodada do cron
+// O reenvio no Bling da Denavita, da Gobeaute e da BN Cachos (decisão deste app em 2026-12-08): a guarda no env.DB e a rodada do cron
 // que termina o que a chamada deixou pendente. A etapa em si mora em cxhub/modules/reenvios/actions/reenvioNoBling.ts.
 //
 // A guarda é uma linha por solicitação na tabela reenvios_no_bling:

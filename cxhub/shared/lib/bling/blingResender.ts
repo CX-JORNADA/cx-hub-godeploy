@@ -9,7 +9,8 @@
  *   não cria nada enquanto a NFD não foi autorizada.
  *
  * Cada função devolve o desfecho em três formas, porque quem chama decide de jeitos diferentes:
- * - `recusado`: o bling-resender respondeu 4xx. Com certeza nada foi feito, e repetir dá o mesmo (401 e 403 são a chave);
+ * - `recusado`: o bling-resender respondeu 4xx. Repetir dá o mesmo (401 e 403 são a chave), e nada foi feito, a não ser no
+ *   422 da natureza de operação (`emitirNfdNoBling`), em que a NFD fica criada no Bling, sem transmitir;
  * - `sem_resposta`: tempo esgotado, rede, 5xx ou corpo ilegível. Num POST, **pode** ter sido feito: quem chama confere
  *   pela busca antes de repetir;
  * - o sucesso, com o que veio.
@@ -48,13 +49,15 @@ export interface NfdNoBling {
     situacao: number | null;
 }
 
-export type Recusado = { tipo: 'recusado'; status: number; motivo: string };
+/** `avisar`: a causa é da conta no Bling, não do pedido, e vai ao Slack (ADR-005). */
+export type Recusado = { tipo: 'recusado'; status: number; motivo: string; avisar?: true };
 export type SemResposta = { tipo: 'sem_resposta'; motivo: string };
 
 export type BuscaNoBling = { tipo: 'achado'; nfd: NfdNoBling | null; reenvios: number } | Recusado | SemResposta;
 export type EmissaoNoBling = { tipo: 'emitida'; nfd: NfdNoBling } | Recusado | SemResposta;
 export type ReenvioNoBling =
     | { tipo: 'criado'; pedidoNovo: string | null; shopifyOrderIdNovo: string | null }
+    /** `mensagem`: o motivo que o bling-resender deu; vazia sem texto */
     | { tipo: 'aguardando_nfd'; mensagem: string }
     | Recusado
     | SemResposta;
@@ -169,6 +172,18 @@ export const NFD_EM_CONFLITO = 'mais de um pedido no Bling, ou a NFD de devoluç
 export async function emitirNfdNoBling(c: ChamadaAoBling, shopifyOrderId: string): Promise<EmissaoNoBling> {
     const r = await chamar(c, 'POST', `/orders/return-invoice/${caminhoDaMarca(c.marca)}`, TETO_DA_EMISSAO_MS, { shopifyOrderId });
     if (r.tipo === 'sem_resposta') return r;
+    // O 422 com `stage: natureza` (2026-12-30): a nota já existe no Bling. O motivo diz qual é, para a operação não emitir outra.
+    const recusa = (r.corpo ?? {}) as Record<string, unknown>;
+    if (r.status === 422 && recusa.stage === 'natureza') {
+        const id = textoOuNulo(recusa.blingNfeId);
+        return {
+            tipo: 'recusado',
+            status: 422,
+            motivo: `a NFD de devolução${id ? ` (id ${id} no Bling)` : ''} foi criada, mas não transmitida: a natureza de operação da conta `
+                + 'está errada. Corrija e transmita essa nota, sem emitir outra',
+            avisar: true,
+        };
+    }
     // Desde a v43 do bling-resender (2026-12-10), o 409 da emissão quer dizer também a NFD que já existe, e não só o
     // pedido da Shopify com mais de um pedido no Bling. O texto dele diz qual; sem texto, a nota diz os dois.
     if (r.status !== 200) return falha(r, 'a emissão da NFD', r.status === 409 ? NFD_EM_CONFLITO : '');
@@ -182,12 +197,12 @@ export async function criarReenvioNoBling(c: ChamadaAoBling, shopifyOrderId: str
     const r = await chamar(c, 'POST', `/orders/resend/${caminhoDaMarca(c.marca)}`, TETO_DO_REENVIO_MS, { shopifyOrderId, ...corpo });
     if (r.tipo === 'sem_resposta') return r;
     if (r.status === 202) {
-        return { tipo: 'aguardando_nfd', mensagem: mensagemDoBling(r.corpo) || 'a NFD de devolução ainda não foi autorizada' };
+        return { tipo: 'aguardando_nfd', mensagem: mensagemDoBling(r.corpo) };
     }
     if (r.status !== 200) return falha(r, 'o reenvio');
     const o = (r.corpo ?? {}) as Record<string, unknown>;
     // O 200 com `pending: true` seria o 202 com outro status: trata igual, sem afirmar um reenvio que não existe.
-    if (o.pending === true) return { tipo: 'aguardando_nfd', mensagem: mensagemDoBling(o) || 'a NFD de devolução ainda não foi autorizada' };
+    if (o.pending === true) return { tipo: 'aguardando_nfd', mensagem: mensagemDoBling(o) };
     console.log(`${LOG} ${c.marca}: reenvio criado (${textoOuNulo(o.name) ?? 'sem nome'})`);
     return { tipo: 'criado', pedidoNovo: textoOuNulo(o.name), shopifyOrderIdNovo: textoOuNulo(o.shopifyOrderId) };
 }

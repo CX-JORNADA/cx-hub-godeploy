@@ -32,8 +32,8 @@ export type AlertReason =
      */
     | 'SHOPIFY_UNAVAILABLE'
     /**
-     * Reenvio no Bling (Denavita e Gobeaute, `REENVIO_NO_BLING=on`): o bling-resender sem configuração, ou que recusou a
-     * chave do CX Hub, ou fora por 24 h. O reenvio foi registrado sem ser criado, com a nota para a operação fazer à mão.
+     * Reenvio no Bling (Denavita, Gobeaute e BN Cachos, `REENVIO_NO_BLING=on`): o bling-resender sem configuração, ou que recusou a
+     * chave do CX Hub, ou a natureza de operação errada na conta do Bling, ou fora por 24 h. O reenvio foi registrado sem ser criado, com a nota para a operação fazer à mão.
      */
     | 'BLING_UNAVAILABLE'
     /** O pedido não foi achado no Cosmos, ou na Shopify nas marcas sem Cosmos (número errado, pedido de outra marca) */

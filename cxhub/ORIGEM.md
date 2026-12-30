@@ -945,13 +945,14 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
     Agora, com o caso aceito pela fila (`enfileirado`) e fora da nova tentativa, o `enfileirarAtualizacao` leva o
     padrão; a falha vai ao log e não muda a resposta. A linha ganha os `valoresDaOperacao`.
 - **A BN Cachos, a 11ª marca (2026-12-22, decisão do usuário):** entra como a Gobeaute (sem Cosmos, sem planilha, sem a
-  conferência no Data Mart, sem reenvio no Bling): o reenvio e o reembolso são só registrados, e a operação executa. O
+  conferência no Data Mart): o reenvio e o reembolso são só registrados, e a operação executa (o reenvio, até
+  2026-12-30: veja "A BN Cachos no Bling"). O
   pedido é `SH{n}BN`, do gateway da Shopify (loja `bncachos`) e do Data Mart (`bn_cachos`). As regras e o que foi
   conferido estão em `docs/api.md` ("A BN Cachos").
   - **O que mudou em `shared/lib/constants.ts`:** `bncachos` em `MarcaSemCosmos`, `MARCAS_SEM_COSMOS`,
     `MarcaSemPlanilha`, `MARCAS_SEM_PLANILHA`, `SUFIXO_DO_PEDIDO` (`BN`) e nos dois mapas do nome ("BN Cachos"). Por
     tabela, ela entra na `VALID_RESEND_BRANDS`, na `MarcaNoGateway` e no `ehMarcaCxHub`, e fica fora da
-    `MarcaSemCosmosComPlanilha` (conferência, Pix, layout) e da `MARCAS_NO_BLING`.
+    `MarcaSemCosmosComPlanilha` (conferência, Pix, layout).
   - **O que mudou em `shared/lib/airflow/contrato.ts` e `gold.ts`:** a marca no contrato da DAG e a sigla `BN` da gold.
   - **O que mudou em `shared/lib/pedido/numeroDaLoja.ts`:** a sigla `BN` do pedido na loja.
   - **O que mudou em `shared/lib/datamart/pedidoDaShopifyServer.ts`:** `bncachos` → `bn_cachos` no
@@ -992,6 +993,15 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
     `travaChargeback` virou o `ModoDaTrava` (ausente ⇒ ligada). No bot, a linha garantida depois de o Cosmos não
     confirmar o reenvio não usa o modo estrito. Os dois tipos de `code` ganharam o `CHARGEBACK_NOT_CHECKED`, e as
     respostas, o `retryable`.
+- **A BN Cachos no Bling e a NFD não transmitida (2026-12-30, novidades do bling-resender):** a `bncachos` entrou na
+  `MARCAS_NO_BLING`. A emissão da NFD pode responder 422 com `stage: natureza`: a nota foi criada no Bling, mas não
+  transmitida, porque a natureza de operação da conta está errada. Ela já ia à operação sem repetir; agora o motivo diz
+  o id da nota e para não emitir outra, e sai o aviso no Slack (a causa é a conta, não o pedido). O motivo do 202 do
+  reenvio passou a ir ao pendente; o limite de 24 h continua o mesmo.
+  - **O que mudou:** `shared/lib/bling/blingResender.ts` (`emitirNfdNoBling`, `Recusado.avisar` e a mensagem vazia do 202
+    sem texto), `modules/reenvios/actions/reenvioNoBling.ts` (`MARCAS_NO_BLING`, `manualPelaRecusa` e o motivo do
+    pendente) e `shared/lib/alerts/policy.ts` (o texto do aviso).
+  - **Testes:** `shared/blingResender`, `reenvios/reenvioNoBling` e `reenvios/processResendNoBling`.
 
 ## Testes
 

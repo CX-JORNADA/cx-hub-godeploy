@@ -111,12 +111,13 @@ describe('o plano do reenvio', () => {
         expect(planoDoReenvioNoBling({ ...DADOS, produtoReenviar: muitos }).tipo).toBe('sem_itens');
     });
 
-    it('só a Denavita e a Gobeaute, e só com REENVIO_NO_BLING=on', () => {
+    it('só a Denavita, a Gobeaute e a BN Cachos, e só com REENVIO_NO_BLING=on', () => {
         vi.stubEnv('REENVIO_NO_BLING', 'off');
         expect(reenviaNoBling('denavita')).toBe(false);
         vi.stubEnv('REENVIO_NO_BLING', ' ON ');
         expect(reenviaNoBling('denavita')).toBe(true);
         expect(reenviaNoBling('gobeaute')).toBe(true);
+        expect(reenviaNoBling('bncachos')).toBe(true);
         expect(reenviaNoBling('apice')).toBe(false);
         expect(reenviaNoBling('kokeshi')).toBe(false);
     });
@@ -190,6 +191,25 @@ describe('levarAoBling', () => {
             tipo: 'manual', motivo: 'a emissão da NFD: HTTP 409 (NFD de devolução já emitida para este pedido)', avisar: false,
         });
         expect(chamadas.map(c => c.rota)).toEqual(['busca', 'emissao']);
+    });
+
+    it('a NFD não transmitida (422 natureza) vai à operação com aviso, sem repetir e sem o reenvio', async () => {
+        responder('busca', [200, { returnInvoice: null, reshipmentsCount: 0 }]);
+        responder('emissao', [422, { stage: 'natureza', returnInvoiceId: 1, blingNfeId: '900', message: 'natureza de operação' }]);
+
+        expect(await levarAoBling(chamada(), estado, { esperarNfdMs: 25_000, dormir: semDormir })).toMatchObject({
+            tipo: 'manual', motivo: expect.stringContaining('id 900 no Bling'), avisar: true,
+        });
+        expect(chamadas.map(c => c.rota)).toEqual(['busca', 'emissao']);
+    });
+
+    it('o pendente leva o motivo que o bling-resender deu no 202', async () => {
+        responder('busca', [200, { returnInvoice: NFD_PENDENTE, reshipmentsCount: 0 }]);
+        responder('reenvio', [202, { message: 'natureza de operação errada' }]);
+
+        expect(await levarAoBling(chamada(), estado, { esperarNfdMs: 0 })).toMatchObject({
+            tipo: 'pendente', motivo: 'a NFD de devolução ainda não foi autorizada (Pendente; natureza de operação errada)',
+        });
     });
 
     it('o 409 do reenvio continua sendo o pedido com mais de um pedido no Bling', async () => {

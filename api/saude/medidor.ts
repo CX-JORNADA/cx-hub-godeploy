@@ -69,7 +69,7 @@ export function dependenciaDaUrl(url: string, env: Ambiente = envDoProcesso()): 
   // A Shopify e a Intelipost têm URL própria (2026-11-23), e podem estar no mesmo host: as duas contam no dep_gateway.
   if (h === hostDe(env.SHOPIFY_GATEWAY_URL) || h === hostDe(env.INTELIPOST_GATEWAY_URL)) return DEPENDENCIAS.gateway;
   if (h === (hostDe(env.FORM_DATA_API_URL) ?? ROTA_DADOS_PADRAO)) return DEPENDENCIAS.rotaDados;
-  // O reenvio no Bling da Denavita e da Gobeaute (2026-12-08). Sem padrão, como o código: sem a URL, ele nem chama.
+  // O reenvio no Bling da Denavita, da Gobeaute e da BN Cachos (2026-12-08). Sem padrão, como o código: sem a URL, ele nem chama.
   if (h === hostDe(env.BLING_RESENDER_URL)) return DEPENDENCIAS.bling;
   // A cotação do frete do bot (2026-12-10). A URL é fixa no código, como na Central: não há variável a comparar.
   if (h === HOST_DA_COTACAO_SITE) return DEPENDENCIAS.cotacaoSite;

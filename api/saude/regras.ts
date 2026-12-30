@@ -75,7 +75,7 @@ export const CATALOGO: RegraComponente[] = [
   // a chave dela (SHOPIFY_GATEWAY_* e INTELIPOST_GATEWAY_*), e as duas contam aqui.
   { id: "dep_gateway", nome: "gateway de integrações (Shopify e Intelipost)", tipo: "dependencia", critico: false, lentaMs: 3000 },
   { id: "dep_rota_dados", nome: "Rota dados (rota-dados-cxhub)", tipo: "dependencia", critico: false, lentaMs: 3000 },
-  // O bling-resender, que cria o reenvio da Denavita e da Gobeaute no Bling (08/12/2026, REENVIO_NO_BLING). A emissão da
+  // O bling-resender, que cria o reenvio da Denavita, da Gobeaute e da BN Cachos no Bling (08/12/2026, REENVIO_NO_BLING). A emissão da
   // NFD passa pelo Bling e pela Sefaz, com teto de 20 s por chamada: só acima de 10 s é lenta. Com o REENVIO_NO_BLING
   // desligado ninguém o chama, e ele fica em "sem uso registrado".
   { id: "dep_bling", nome: "Reenvio no Bling (bling-resender)", tipo: "dependencia", critico: false, lentaMs: 10_000 },
