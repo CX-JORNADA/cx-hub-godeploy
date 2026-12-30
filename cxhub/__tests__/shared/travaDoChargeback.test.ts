@@ -157,19 +157,6 @@ describe('a trava no reenvio (bot e /api/sheets/append, pelo processResend)', ()
         expect(planilhas).not.toHaveBeenCalled();
     });
 
-    it('desligada: nem consulta o chargeback, e registra com quem pediu nas observações', async () => {
-        chargebackResponde(DA_UNIFICADA);
-        vi.spyOn(global, 'fetch').mockResolvedValue(new Response(JSON.stringify({ id: 99 }), { status: 201 }));
-
-        const { body } = await processResend({ ...REENVIO, travaChargeback: 'desligada' });
-
-        expect(body.code).toBe('SUCCESS');
-        // O Data Mart só é lido para o SKU atual (2026-12-15, `skuAtual.ts`), nunca para o chargeback.
-        expect(dataMart.mock.calls.filter(([sql]) => sql.includes('cb_'))).toEqual([]);
-        expect(JSON.stringify(planilhas.mock.calls[0][0]))
-            .toContain(`[TRAVA DO CHARGEBACK DESLIGADA A PEDIDO DE ${RESEND_DATA.responsavel}] | COMENT`);
-    });
-
     it.each([['com o Data Mart fora', RESEND_DATA.numeroPedido], ['sem o número do pedido', '']])(
         'estrita, %s ⇒ 200 CHARGEBACK_NOT_CHECKED, sem Cosmos, fila nem planilha', async (_, numeroPedido) => {
             dataMart.mockRejectedValue(new MetabaseError(0, 'Metabase não respondeu em 3s'));
@@ -242,12 +229,8 @@ describe('a trava no reembolso (/api/refund/submit, pelo processRefund)', () => 
         expect(planilhas).not.toHaveBeenCalled();
     });
 
-    it('desligada, registra com quem pediu nas observações; ligada, o duplicado responde antes', async () => {
+    it('o duplicado responde antes', async () => {
         chargebackResponde(SO_DO_DOSSIE);
-        expect((await processRefund('barbours', REEMBOLSO, { agora: AGORA, travaChargeback: 'desligada' })).body.code).toBe('SUCCESS');
-        expect(dataMart).not.toHaveBeenCalled();
-        expect(JSON.stringify(planilhas.mock.calls[0][0])).toContain('[TRAVA DO CHARGEBACK DESLIGADA A PEDIDO DE Ana] | NOTA');
-
         buscar.mockResolvedValue({ idSolicitacao: 'id-0', pedido: '2800795', responsavel: 'Bia', solicitadoEm: '2026-12-04T16:00:00Z' });
         expect((await processRefund('barbours', REEMBOLSO, { agora: AGORA })).body.code).toBe('DUPLICATE_REFUND');
     });

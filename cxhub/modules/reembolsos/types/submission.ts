@@ -47,7 +47,7 @@ export type RefundWebhookResponseCode =
     | 'DUPLICATE_REFUND'
     /** Só com `"crossDedup": true` no corpo (2026-11-30, `api/checagemCruzada.ts`): o pedido já tem reenvio */
     | 'RESEND_EXISTS'
-    /** O pedido tem chargeback (2026-12-04, `travaDoChargeback`); a trava só não roda com `"travaChargeback": false` */
+    /** O pedido tem chargeback (2026-12-04, `travaDoChargeback`); a trava roda sempre (2026-12-30) */
     | 'CHARGEBACK_EXISTS'
     /** Só com `"travaChargebackEstrita": true` (2026-12-30): não deu para conferir o chargeback, nada gravado; repita */
     | 'CHARGEBACK_NOT_CHECKED'

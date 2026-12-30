@@ -289,13 +289,13 @@ O contrato é o da Vercel: os mesmos caminhos, métodos, corpos e respostas de s
   - é opcional de propósito: a tela, o Typebot e o Portal não conhecem os códigos. Não ligue para todos sem atualizar a
     tela (`rpaiagogroup/cx-hub`) antes.
 - **Pedido com chargeback não tem reenvio nem reembolso (`travaChargeback`, decisão de 2026-12-04):**
-  - **ligada por padrão (decisão do usuário de 2026-12-30):** no bot, no `/api/sheets/append` e no `/api/refund/submit`,
+  - **roda sempre (decisão do usuário de 2026-12-30: "essa exceção não deve existir"):** no bot, no `/api/sheets/append` e no `/api/refund/submit`,
     o pedido com chargeback (qualquer motivo e situação) responde `CHARGEBACK_EXISTS` (200) e nada é gravado. O motivo:
     desde 01/10, 25 pedidos com chargeback ganharam reenvio ou reembolso porque quem chamava não pedia a trava. Roda no
     registro, depois do dedup e antes de qualquer gravação, também no `testMode`, e só nas marcas do Data Mart (as 9
     Gobeaute e a BN Cachos; `cxhub/shared/lib/datamart/chargebackServer.ts`);
-  - só `"travaChargeback": false` a desliga, para o pedido que o time de chargeback liberou, com
-    `[TRAVA DO CHARGEBACK DESLIGADA A PEDIDO DE <quem pediu>]` nas observações (o `handledBy` ou o `responsavel` do corpo);
+  - nada no corpo a desliga: o `travaChargeback` é ignorado (na v72 e na v73, o `false` a desligava). Não volte a criar a
+    exceção sem o usuário pedir;
   - a consulta: o número do checkout nas tags (tokens de 13 a 20 dígitos), na `gold.cb_unificado_detalhe` e no dossiê
     `raw.cb_dossies`, sem filtro de marca, e o dossiê também pelo `numero_pedido_loja` (`SH{n}{sigla}`), o único jeito de
     achar o Pagar.me. O dossiê sem esse número (67 dos 82 do Pagar.me em 30/12) não é achado. O NF "0" do reembolso usa

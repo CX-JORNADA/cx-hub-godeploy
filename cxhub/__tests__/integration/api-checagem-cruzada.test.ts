@@ -145,11 +145,10 @@ describe('checagem cruzada nas rotas', () => {
         it.each([
             ['sem o campo', {}, 'ligada'],
             ['com true', { travaChargeback: true }, 'ligada'],
-            ['com a string "false", que não vale', { travaChargeback: 'false' }, 'ligada'],
-            ['com false', { travaChargeback: false }, 'desligada'],
+            ['com false, que não a desliga', { travaChargeback: false }, 'ligada'],
             ['estrita', { travaChargebackEstrita: true }, 'estrita'],
             ['com a string "true" na estrita, que não vale', { travaChargebackEstrita: 'true' }, 'ligada'],
-            ['false vence a estrita', { travaChargeback: false, travaChargebackEstrita: true }, 'desligada'],
+            ['estrita, com o false ignorado', { travaChargeback: false, travaChargebackEstrita: true }, 'estrita'],
         ])('as três rotas repassam a trava %s', async (_, campos, modo) => {
             await bot({ ...REENVIO, ...campos });
             await reembolso({ ...REEMBOLSO, ...campos });

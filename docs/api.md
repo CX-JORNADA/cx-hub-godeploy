@@ -65,7 +65,7 @@ não é `gdk_`.
 | GET | `/api/datamart/products?brand=apice\|yenzah\|denavita` | O catálogo de produtos avulsos da marca no Data Mart, no formato dos produtos do Cosmos: o mimo e a troca do reenvio das marcas sem Cosmos. Na Ápice, só o SKU com prova de que existe no Tiny do varejo (ativo na cópia do cadastro ou vendido no varejo em 180 dias; desde 2026-11-30). Sai da cópia do `env.DB`, que o cron renova de hora em hora (ver "Cópia do catálogo") |
 | GET | `/api/datamart/order-context?brand=apice\|yenzah\|denavita&order=` | O que o servidor vai gravar para o pedido (ADR-018): `nf` e `nfStatus` (`achada`, com o `nfOrigem`: `datamart`, `shopify` ou `intelipost`; `ausente`; ou `desconhecida`, com o `nfMotivo`: `sem_resposta`, `nf_fora_do_data_mart` ou `pedido_cancelado_no_tiny`), `cd`, `statusSugerido`, `avisos`, a composição dos `kits` e o que ficou em `naoConferidos`. Data Mart fora dá 200 com `desconhecida`, não erro. Sem cache |
 | GET | `/api/resend/data?origin=reenvio\|reembolso\|logistica` | Os dropdowns do formulário (app `rota-dados-cxhub`) |
-| POST | `/api/sheets/append` | Registra um reenvio da tela: dedup de 24 h (com a conferência no Data Mart junto, nas três sem Cosmos com planilha), Cosmos (`POST /resend`) e fila (a planilha só com `PLANILHAS=on`; veja "Planilhas das marcas desligadas"). `testMode: true` não grava. O `data.fotoAvaria` (booleano, opcional) vai à fila como `foto_avaria`. O pedido com chargeback é barrado (`CHARGEBACK_EXISTS`), a não ser com `travaChargeback: false`; com `travaChargebackEstrita: true`, o não conferido também (`CHARGEBACK_NOT_CHECKED`, veja abaixo). `esperaDeSaldo: true` registra a falta de saldo em espera, com 3 novas tentativas pelo cron (`WAITING_STOCK`, veja "O reenvio que espera saldo") |
+| POST | `/api/sheets/append` | Registra um reenvio da tela: dedup de 24 h (com a conferência no Data Mart junto, nas três sem Cosmos com planilha), Cosmos (`POST /resend`) e fila (a planilha só com `PLANILHAS=on`; veja "Planilhas das marcas desligadas"). `testMode: true` não grava. O `data.fotoAvaria` (booleano, opcional) vai à fila como `foto_avaria`. O pedido com chargeback é sempre barrado (`CHARGEBACK_EXISTS`); com `travaChargebackEstrita: true`, o não conferido também (`CHARGEBACK_NOT_CHECKED`, veja abaixo). `esperaDeSaldo: true` registra a falta de saldo em espera, com 3 novas tentativas pelo cron (`WAITING_STOCK`, veja "O reenvio que espera saldo") |
 | POST | `/api/reenvio/bot` | O reenvio do Typebot: busca o pedido, aplica as guardas e registra; toda dúvida vira registro sem automação. `testMode: true` não grava. `crossDedup: true` barra o pedido com reembolso (`REFUND_EXISTS`, veja abaixo). A trava do chargeback, como no `/api/sheets/append` (`CHARGEBACK_EXISTS`, `CHARGEBACK_NOT_CHECKED`). Com a cotação ligada, `retryNoCoverage: true` faz o "nenhuma transportadora atende" responder `CARRIER_NO_COVERAGE` sem gravar nada, e a decisão da cotação volta no `cotacao`; `reshipment.carrier.fixa` e `.vetadas` limitam a troca (veja "A cotação do reenvio do bot"). `esperaDeSaldo: true`, como no `/api/sheets/append` (`WAITING_STOCK`) |
 | POST | `/api/refund/submit` | Registra um reembolso: chave Pix como veio (cifrada na fila), dedup de 24 h com a conferência no Data Mart junto e fila (a planilha só com `PLANILHAS=on`). O `data.damagePhotoSent` (booleano, opcional) vai à fila como `foto_avaria`. `crossDedup: true` barra o pedido com reenvio (`RESEND_EXISTS`, veja abaixo). A trava do chargeback, como no `/api/sheets/append` (`CHARGEBACK_EXISTS`, `CHARGEBACK_NOT_CHECKED`) |
 | POST | `/api/cancellation/submit` | Registra um cancelamento junto do reenvio ou do reembolso: fila (a planilha só com `PLANILHAS=on`) |
@@ -510,7 +510,7 @@ quer dizer "registrado, não repita", e o chamador depende disso.
     reenvio ela mostraria o resultado em branco, e no reembolso "erro de conexão". O Typebot e o Portal também não os
     conhecem. Quem manda o campo é o extravios-gobeaute.
   - **Código:** `api/checagemCruzada.ts`, chamado pelas duas rotas.
-- **Pedido com chargeback não tem reenvio nem reembolso (2026-12-04, `travaChargeback`; ligada por padrão desde 2026-12-30).**
+- **Pedido com chargeback não tem reenvio nem reembolso (2026-12-04; em toda chamada desde 2026-12-30).**
   - **O problema:** a operadora do cartão devolve o dinheiro à cliente pela contestação; reenviar ou reembolsar paga
     duas vezes. A Central de Tickets (v509) já barra na tela dela; faltava quem chama o CX Hub direto (o
     extravios-gobeaute e, no futuro, outros clientes).
@@ -536,13 +536,12 @@ quer dizer "registrado, não repita", e o chamador depende disso.
     Mart fora, lento ou número ilegível), responde `200` com `CHARGEBACK_NOT_CHECKED` e `retryable: true`, sem gravar
     nada. No bot, a exceção é a linha garantida depois de o Cosmos não confirmar o reenvio (`ERP_REFUSED`): a trava já
     tinha deixado passar, e o reenvio pode existir, então ela vai com a nota.
-  - **Ligada por padrão (decisão do usuário de 2026-12-30):** até ali era opcional, e desde 01/10 25 pedidos com
-    chargeback ganharam reenvio ou reembolso. Só `"travaChargeback": false` a desliga, para o pedido que o time de
-    chargeback liberou, e as observações levam `[TRAVA DO CHARGEBACK DESLIGADA A PEDIDO DE <quem pediu>]` (o `handledBy`
-    ou, no `/api/sheets/append`, o `data.responsavel`).
+  - **Roda sempre (decisão do usuário de 2026-12-30):** até ali era opcional, e desde 01/10 25 pedidos com
+    chargeback ganharam reenvio ou reembolso. Nada no corpo a desliga: o `travaChargeback` é
+    ignorado (na v72 e na v73, o `false` a desligava, sem que ninguém conferisse a liberação).
   - **Na saúde:** o `CHARGEBACK_EXISTS` e o `CHARGEBACK_NOT_CHECKED` são neutros, como o `REFUND_EXISTS`.
   - **Código:** `cxhub/shared/lib/datamart/chargebackServer.ts` (`travaDoChargeback`), a consulta em `pedidoServer.ts`
-    (`sqlDoChargebackDoPedido`, que o NF "0" também usa) e `pedeTravaChargeback` em `api/checagemCruzada.ts`.
+    (`sqlDoChargebackDoPedido`, que o NF "0" também usa) e `modoDaTravaDoChargeback` em `api/checagemCruzada.ts`.
 - **A transportadora do reenvio do bot sai do serviço do pedido (2026-12-07).**
   - **O problema:** em 06 e 07/12, 9 reenvios do Typebot de pedidos DiasLog Standard saíram pela DiasLog SP, outro
     serviço, que não está cadastrado em nenhuma conta da Intelipost. O Typebot manda "Diaslog", e o nome casava com a

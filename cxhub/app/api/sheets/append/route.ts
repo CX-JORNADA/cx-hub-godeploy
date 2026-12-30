@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from '../../../../../api/next-server';
 import { MarcaCxHub, ResendSubmissionData, SheetsAppendResponse } from '../../../../modules/reenvios/types/index';
 import { VALID_RESEND_BRANDS, postResendWebhook } from '../../../../modules/reenvios/actions/postResendWebhook';
 import { registrarFalhaDaTela } from '../../../../shared/lib/fila/semExecucao';
-import { pedeEsperaDeSaldo, pedeTravaChargeback } from '../../../../../api/checagemCruzada';
+import { pedeEsperaDeSaldo, modoDaTravaDoChargeback } from '../../../../../api/checagemCruzada';
 import { emailDeQuemChama } from '../../../../../api/quemChama';
 
 /**
@@ -42,10 +42,9 @@ interface AppendRequestBody {
     idSolicitacao?: string;
     /**
      * A trava do chargeback (2026-12-04): o pedido com chargeback não é registrado (`CHARGEBACK_EXISTS`), depois do dedup.
-     * Ligada sem o campo desde 2026-12-30; só o `false` a desliga, com quem pediu nas observações.
+     * Roda sempre desde 2026-12-30, e o `travaChargeback` do corpo é ignorado. Com `true` aqui, o chargeback que não deu
+     * para conferir também não é registrado (`CHARGEBACK_NOT_CHECKED`).
      */
-    travaChargeback?: boolean;
-    /** Com `true`, o chargeback que não deu para conferir também não é registrado (`CHARGEBACK_NOT_CHECKED`, 2026-12-30). */
     travaChargebackEstrita?: boolean;
 }
 
@@ -92,7 +91,7 @@ export async function POST(request: NextRequest): Promise<NextResponse<SheetsApp
             confirmarNoCosmosMs: CONFIRMACAO_NO_COSMOS_NA_TELA_MS,
             registrarFalha,
             tentativaAnterior: registrarFalha ? idSolicitacao : undefined,
-            travaChargeback: pedeTravaChargeback(body),
+            travaChargeback: modoDaTravaDoChargeback(body),
             // A espera de saldo (2026-12-15): só quem pede, porque o `WAITING_STOCK` é código novo.
             esperaDeSaldo: pedeEsperaDeSaldo(body),
             emNomeDe: emailDeQuemChama(request.headers),

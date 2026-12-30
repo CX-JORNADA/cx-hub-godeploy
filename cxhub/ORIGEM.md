@@ -383,7 +383,7 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
     opção `travaChargeback`. A consulta começa junto do dedup e responde depois dele, antes da conferência que recusa e
     de qualquer gravação: com chargeback, `CHARGEBACK_EXISTS` (200), sem passar pelo registro sem execução.
   - **O que mudou nas rotas:** `app/api/reenvio/bot/route.ts`, `app/api/sheets/append/route.ts` e
-    `app/api/refund/submit/route.ts` leem a flag (`pedeTravaChargeback`, em `api/checagemCruzada.ts`) e a repassam
+    `app/api/refund/submit/route.ts` leem a flag (`api/checagemCruzada.ts`; não existe mais desde a v74) e a repassam
     (`postResendWebhook.ts` também). No bot, o `CHARGEBACK_EXISTS` volta sozinho: sem a causa da degradação, sem aviso,
     sem itens nem `apiPreview`. Os tipos `WebhookResponseCode` e `RefundWebhookResponseCode` ganharam o código.
   - **Testes:** `shared/travaDoChargeback.test.ts` (novo), o bloco `travaChargeback` em
@@ -982,13 +982,13 @@ O GoDeploy roda no workerd sem `nodejs_compat`: sem `Buffer`, `node:crypto` nem 
   Yenzah e na Denavita).
   - **O que mudou em `modules/reembolsos/actions/processRefund.ts`:** saiu o `temPlanilha` da leitura da chave. Em
     `constants.ts`, `conferenciaDoReembolso.ts`, `types/submission.ts` e `types/refund.ts`, só os comentários.
-- **A trava do chargeback ligada por padrão, com o modo estrito e o número da loja (2026-12-30, decisão do usuário):** só
-  `"travaChargeback": false` a desliga, com quem pediu nas observações; `"travaChargebackEstrita": true` troca o registro
-  sem conferência pelo `CHARGEBACK_NOT_CHECKED`, sem gravar nada.
+- **A trava do chargeback em toda chamada, com o modo estrito e o número da loja (2026-12-30, decisão do usuário):** nada
+  no corpo a desliga (o `false`, que a desligava na v72 e na v73, saiu na v74, e a função da rota passou a se chamar
+  `modoDaTravaDoChargeback`); `"travaChargebackEstrita": true` troca o registro sem conferência pelo `CHARGEBACK_NOT_CHECKED`, sem gravar nada.
   - **O que mudou em `shared/lib/datamart/`:** em `pedidoServer.ts`, o `sqlDosChargebacks` acha o dossiê também pelo
     `numero_pedido_loja` (e com ele o `sqlDaShopify`, do NF "0"), e o `sqlDoChargebackDoPedido` não lê as tags do GC; em
-    `pedido.ts`, o `pedidoDaPlanilha` aceita toda marca; em `chargebackServer.ts`, o `ModoDaTrava`, a nota de quem
-    desligou e a resposta do modo estrito.
+    `pedido.ts`, o `pedidoDaPlanilha` aceita toda marca; em `chargebackServer.ts`, o `ModoDaTrava` e a
+    resposta do modo estrito.
   - **O que mudou em `processResend.ts`, `processRefund.ts`, `postResendWebhook.ts` e nas três rotas:** a opção
     `travaChargeback` virou o `ModoDaTrava` (ausente ⇒ ligada). No bot, a linha garantida depois de o Cosmos não
     confirmar o reenvio não usa o modo estrito. Os dois tipos de `code` ganharam o `CHARGEBACK_NOT_CHECKED`, e as

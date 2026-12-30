@@ -9,10 +9,9 @@ import { sqlDoChargebackDoPedido } from './pedidoServer';
  * reembolso"; a Central de Tickets v509 já barra na tela dela). A operadora do cartão devolve o dinheiro à cliente pela
  * contestação: reenviar ou reembolsar pagaria duas vezes. Vale para qualquer motivo e qualquer situação do chargeback.
  *
- * Ligada por padrão desde 2026-12-30 (até ali, só para quem mandava `"travaChargeback": true`): só o `false` explícito a
- * desliga (`pedeTravaChargeback`, em `api/checagemCruzada.ts`), e a linha leva quem pediu. Só roda nas
- * marcas do Data Mart (`MARCA_NO_DATA_MART`: as 9 Gobeaute e, desde 2026-12-22, a BN Cachos): a `gobeaute` (o site
- * multimarca) não está lá.
+ * Roda sempre desde 2026-12-30 (até ali, só para quem mandava `"travaChargeback": true`), e nada no corpo a desliga
+ * (decisão do usuário). Só nas marcas do Data Mart (`MARCA_NO_DATA_MART`: as 9 Gobeaute e, desde 2026-12-22, a BN
+ * Cachos): a `gobeaute` (o site multimarca) não está lá.
  *
  * ⚠️ Server-only (lê a `METABASE_API_KEY`). **Nunca lança, e nunca segura o envio:** o Data Mart fora, lento
  * (`TETO_DA_TRAVA_MS`) ou o número que não dá para ler não barram. Voltam `nao_conferido`, e a linha segue com a nota
@@ -28,12 +27,8 @@ export const TETO_DA_TRAVA_MS = 3_000;
 /** A nota nas observações quando não deu para conferir, no formato das notas da conferência no Data Mart. */
 export const NOTA_DO_CHARGEBACK_NAO_CONFERIDO = '[CHARGEBACK NÃO CONFERIDO: DATA MART SEM RESPOSTA]';
 
-/** O que o corpo pede da trava (`pedeTravaChargeback`). */
-export type ModoDaTrava = 'ligada' | 'estrita' | 'desligada';
-
-/** A nota de quem mandou `"travaChargeback": false`; `null` na marca em que a trava não rodaria. */
-export const notaDaTravaDesligada = (marca: MarcaCxHub, quemPediu: string | null | undefined): string | null =>
-    MARCA_NO_DATA_MART.has(marca) ? `[TRAVA DO CHARGEBACK DESLIGADA A PEDIDO DE ${quemPediu?.trim() || 'NÃO INFORMADO'}]` : null;
+/** O modo da trava (`modoDaTravaDoChargeback`, em `api/checagemCruzada.ts`). */
+export type ModoDaTrava = 'ligada' | 'estrita';
 
 /** A resposta do modo estrito quando não deu para conferir: nada foi gravado, e repetir é seguro. */
 export const chargebackNaoConferido = (pedido: string) => ({
